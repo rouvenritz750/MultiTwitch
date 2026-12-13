@@ -53,7 +53,14 @@
   #notes li.empty { color:var(--dim); }
   #n-count { background:#ffffff22; border-radius:10px; padding:0 7px; margin-left:4px; }
   #copy-fallback { inset:0; margin:auto; width:min(480px, calc(100% - 24px)); height:max-content; z-index:5; }
-  @media (max-width:640px){ #info { width:calc(100% - 190px); } #notes { left:10px; width:calc(100% - 20px); bottom:150px; } }
+  @media (max-width:640px){ #phys { width:calc(100% - 200px); bottom:210px; } #info { width:calc(100% - 190px); } #notes { left:10px; width:calc(100% - 20px); bottom:150px; } }
+  #phys { right:10px; bottom:56px; width:350px; padding:8px 10px; }
+  #phys .row { margin:0; }
+  #phys .btn { padding:6px 10px; min-height:36px; }
+  #phys .btn[aria-pressed="true"] { border-color:var(--accent); background:#ffb23e33; }
+  #phys:not(.ready) button { opacity:.45; pointer-events:none; }
+  #phys h4 { margin:0 0 6px; font-size:13px; color:var(--dim); font-weight:600; }
+  #p-status { font-size:12px; color:var(--dim); margin-top:6px; }
   @media (pointer:coarse){ #joy, .ud { display:block; } #hint{display:none} }
   @media (max-width:640px){ #side { width:170px; } #side p { display:none; } }
 </style>
@@ -68,7 +75,7 @@
 </div>
 <div id="start" class="panel">
   <h2>Frei bewegen</h2>
-  <div><kbd>W A S D</kbd> laufen · <kbd>Maus</kbd> umsehen<br><kbd>Leertaste</kbd> hoch · <kbd>C</kbd> runter · <kbd>Shift</kbd> schneller<br><kbd>Esc</kbd> Maus freigeben<br><kbd>Klick</kbd> auf ein Objekt (Fadenkreuz) wählt es aus</div>
+  <div><kbd>W A S D</kbd> laufen · <kbd>Maus</kbd> umsehen<br><kbd>Leertaste</kbd> hoch · <kbd>C</kbd> runter · <kbd>Shift</kbd> schneller<br><kbd>Esc</kbd> Maus freigeben<br><kbd>Klick</kbd> auf ein Objekt (Fadenkreuz) wählt es aus<br><kbd>F</kbd> werfen · <kbd>1 2 3</kbd> Kiste/Fass/Kugel · <kbd>R</kbd> aufräumen</div>
   <div class="go">Klicken zum Starten</div>
 </div>
 <div id="hint" class="panel">WASD + Maus · Leertaste/C hoch/runter · Shift schnell · Klick wählt aus</div>
@@ -85,6 +92,14 @@
   <textarea id="i-note" placeholder="z. B. Dach roter, zweites Fenster, Schornstein höher …"></textarea>
   <div class="row"><button class="btn pri" id="i-save">Notiz speichern</button><button class="btn" id="i-copy">Kopieren</button><span id="i-saved"></span></div>
 </aside>
+<div id="phys" class="panel">
+  <h4>Physik-Spielplatz</h4>
+  <div class="row">
+    <button class="btn" data-kind="crate">Kiste</button><button class="btn" data-kind="barrel">Fass</button><button class="btn" data-kind="ball">Kugel</button>
+    <button class="btn pri" id="p-throw">Werfen</button><button class="btn" id="p-reset" aria-label="Aufräumen">↺</button>
+  </div>
+  <div id="p-status">Physik lädt …</div>
+</div>
 <div id="notes" class="panel">
   <div class="row" style="margin:0"><button class="btn" id="n-toggle">Notizen<span id="n-count">0</span></button><button class="btn" id="n-copy">Alle kopieren</button></div>
   <ul id="n-list"></ul>

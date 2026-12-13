@@ -2,8 +2,12 @@ import * as THREE from 'three';
 import { createIsland, createWater, createSky, addLights } from '../shared/models.js';
 import { THEMES } from '../shared/catalog.js';
 import { createPirate } from '../shared/kit.js';
+import { createFxLayer, PIXEL_FX } from '../shared/fx.js';
+import { createPhysics, THROWABLES } from './physics.js';
 
-const SCALE = 1.8;           // Darstellungsmaßstab im Testraum (alle Objekte gleich, damit Größen vergleichbar sind)
+const SCALE = 1.8;
+const WATER_Y = -1.2;
+const PLAY_Z = 10;          // Mitte des Physik-Spielplatzes vor der ersten Reihe           // Darstellungsmaßstab im Testraum (alle Objekte gleich, damit Größen vergleichbar sind)
 const NOTES_KEY = 'testraum-notes-v1';
 
 const canvas = document.getElementById('c');
@@ -18,7 +22,7 @@ scene.fog = new THREE.Fog(0xcfe6ee, 120, 420);
 scene.add(createSky(0x4d8fc4, 0xf2e3c9));
 const sun = addLights(scene, { shadowSize: 90 });
 const water = createWater({ size: 900, seg: 70, color: 0x2a9fb5 });
-water.position.y = -1.2;
+water.position.y = WATER_Y;
 scene.add(water);
 
 /* ---------- Hilfen ---------- */
@@ -48,6 +52,7 @@ function label(text, big = false) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false }));
   const k = big ? 1.6 : 0.75; s.scale.set(w / h * k, k, 1);
+  s.userData.isLabel = true;
   return s;
 }
 function plankTexture(rep) {
@@ -119,7 +124,7 @@ for (const theme of THEMES) {
     scene.add(g);
     const st = stats(b.obj);
     let animated = false; b.obj.traverse(o => { if (o.userData.update) animated = true; });
-    exhibits.push({ ...b.it, group: g, holder, obj: b.obj, rim, size: b.size, real: b.real, stats: st, animated, spin: false,
+    exhibits.push({ ...b.it, group: g, holder, obj: b.obj, rim, ped, size: b.size, real: b.real, stats: st, animated, spin: false,
       look: new THREE.Vector3(g.position.x, 0.44 + b.size.y * 0.5, zRow), dist: Math.max(b.size.x, b.size.y, b.size.z) * 1.25 + 4 });
     x += pw + GAP;
   }
@@ -127,7 +132,7 @@ for (const theme of THEMES) {
 }
 
 // Plattform passend zu allen Reihen
-const minX = Math.min(...rows.map(r => r.x0)) - 10, maxX = -minX, minZ = zCursor + 4, maxZ = 14;
+const minX = Math.min(...rows.map(r => r.x0)) - 10, maxX = -minX, minZ = zCursor + 4, maxZ = PLAY_Z + 12;
 const deckW = maxX - minX, deckD = maxZ - minZ, midZ = (minZ + maxZ) / 2;
 const side = new THREE.MeshStandardMaterial({ color: 0x5e3b20 });
 const floor = new THREE.Mesh(new THREE.BoxGeometry(deckW, 1, deckD), [side, side, new THREE.MeshStandardMaterial({ map: plankTexture([deckW / 6, deckD / 6]), roughness: 0.85 }), side, side, side]);
@@ -184,7 +189,8 @@ function select(e) {
   $('i-name').textContent = e.name;
   $('i-theme').textContent = e.theme;
   $('i-size').textContent = `${m2(e.real.x)} × ${m2(e.real.y)} × ${m2(e.real.z)} m`;
-  $('i-tris').textContent = e.stats.tris.toLocaleString('de-DE') + ' Dreiecke · ' + e.stats.meshes + ' Teile';
+  if (e.fx) { const m = PIXEL_FX[e.fx].mod.meta; $('i-tris').textContent = `Pixel-Effekt ${m.size[0]}×${m.size[1]} px · ${m.loop ? 'Schleife' : m.duration + ' s'} · pixelfx`; }
+  else $('i-tris').textContent = e.stats.tris.toLocaleString('de-DE') + ' Dreiecke · ' + e.stats.meshes + ' Teile';
   $('i-anim').textContent = e.animated ? 'ja' : 'nein';
   $('i-spin').textContent = e.spin ? 'Drehen stoppen' : 'Drehen';
   const existing = notes.find(n => n.code === e.code);
@@ -227,11 +233,68 @@ $('n-list').onclick = e => { const b = e.target.closest('[data-del]'); if (!b) r
 $('n-toggle').onclick = () => $('notes').classList.toggle('open');
 renderNotes();
 
+/* ---------- Physik-Spielplatz (Rapier) und Pixel-Effekte (pixelfx) ---------- */
+
+const fxLayer = createFxLayer(scene);
+{
+  const sign = new THREE.Group(); sign.position.set(-14, 0, PLAY_Z - 4);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, 4, 6), new THREE.MeshStandardMaterial({ color: 0x4a2e18, flatShading: true }));
+  post.position.y = 2; sign.add(post);
+  const sl = label('P · Physik-Spielplatz (Rapier)', true); sl.position.y = 4.6; sign.add(sl);
+  scene.add(sign);
+  const sand = new THREE.Mesh(new THREE.BoxGeometry(30, 0.04, 14), new THREE.MeshStandardMaterial({ color: 0xe6cf98, roughness: 1 }));
+  sand.position.set(0, 0.02, PLAY_Z); sand.receiveShadow = true; scene.add(sand);
+}
+let phys = null, kind = 'crate';
+const physEl = $('phys');
+function setKind(k) {
+  kind = k;
+  physEl.querySelectorAll('[data-kind]').forEach(b => b.setAttribute('aria-pressed', b.dataset.kind === k));
+}
+function throwNow() {
+  if (!phys) return;
+  const dir = new THREE.Vector3(0, 0, -1).applyEuler(camera.rotation);
+  phys.throwFrom(kind, camera.position, dir);
+}
+physEl.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.kind) setKind(b.dataset.kind);
+  if (b.id === 'p-throw') throwNow();
+  if (b.id === 'p-reset') phys?.reset();
+  b.blur();
+});
+setKind('crate');
+(async () => {
+  try {
+    scene.updateMatrixWorld(true);
+    const statics = [];
+    for (const e of exhibits) {
+      statics.push(new THREE.Box3().setFromObject(e.ped));
+      if (e.fx || ['grass', 'fern'].includes(e.id)) continue;
+      const bb = bounds(e.obj), sz = bb.getSize(new THREE.Vector3());
+      bb.expandByVector(new THREE.Vector3(-sz.x * 0.12, 0, -sz.z * 0.12));
+      statics.push(bb);
+    }
+    phys = await createPhysics({
+      scene, scale: SCALE, statics, waterY: WATER_Y,
+      deck: { w: deckW, d: deckD, cz: midZ },
+      playground: { x: 0, z: PLAY_Z },
+      onSplash: p => fxLayer.play('splash', p, { scale: 1.4 }),
+      onImpact: (p, k) => fxLayer.play('poof', p.setY(Math.max(0, p.y - 0.3)), { scale: k === 'ball' ? 0.6 : 0.9 }),
+    });
+    $('p-status').textContent = 'F werfen · 1/2/3 wählen · R aufräumen';
+    physEl.classList.add('ready');
+  } catch (err) {
+    console.error(err);
+    $('p-status').textContent = 'Physik konnte nicht geladen werden.';
+  }
+})();
+
 /* ---------- Bewegung ---------- */
 
 const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 1500);
 camera.rotation.order = 'YXZ';
-const player = { pos: new THREE.Vector3(rows[0].x0 + 4, 8, 20), yaw: 0.35, pitch: -0.25 };
+const player = { pos: new THREE.Vector3(-6, 6, PLAY_Z + 14), yaw: -0.25, pitch: -0.22 };
 const keys = new Set();
 let fly = null;
 
@@ -266,7 +329,7 @@ document.addEventListener('mousemove', e => {
 const ray = new THREE.Raycaster();
 function pick(ndc) {
   ray.setFromCamera(ndc, camera);
-  const hit = ray.intersectObjects(exhibits.map(e => e.group), true).find(h => h.object.type !== 'Sprite');
+  const hit = ray.intersectObjects(exhibits.map(e => e.group), true).find(h => h.object.type !== 'Sprite' && !h.object.userData.isLabel);
   if (!hit) return null;
   return exhibits.find(e => { let o = hit.object; while (o) { if (o === e.group) return true; o = o.parent; } return false; });
 }
@@ -301,6 +364,11 @@ addEventListener('keydown', e => {
   if (typing()) return;
   keys.add(e.code);
   if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+  if (e.code === 'KeyF') throwNow();
+  if (e.code === 'KeyR' && phys) phys.reset();
+  if (e.code === 'Digit1') setKind('crate');
+  if (e.code === 'Digit2') setKind('barrel');
+  if (e.code === 'Digit3') setKind('ball');
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
@@ -359,6 +427,8 @@ function frame() {
   camera.rotation.set(player.pitch, player.yaw, 0);
 
   water.userData.update(t);
+  phys?.update(dt);
+  fxLayer.update(t);
   let near = null, best = 1e9;
   for (const e of exhibits) {
     if (e.spin) e.holder.rotation.y = t * 0.3;

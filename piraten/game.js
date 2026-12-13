@@ -4,6 +4,7 @@ import { BUILDINGS } from '../shared/catalog.js';
 import { createPathTile, createPathSample, PATH_TYPES, PATH_ORDER } from '../shared/paths.js';
 import { createGalleon } from '../shared/models-detail.js';
 import { createPirate } from '../shared/kit.js';
+import { createFxLayer } from '../shared/fx.js';
 
 /* ---------- Spieldaten ---------- */
 
@@ -47,6 +48,7 @@ addLights(scene, { shadowSize: 45 });
 
 const island = createIsland();
 scene.add(island);
+const fx = createFxLayer(scene); // Pixel-Effekte (pixelfx)
 const ship = createGalleon();
 scene.add(ship);
 
@@ -422,6 +424,7 @@ function onClick(e) {
     for (const [r, v] of Object.entries(d.cost)) state.res[r] -= v;
     const b = { id: state.seq++, type: mode.type, i: c.i, j: c.j, rot: ghostRot, start: Date.now() };
     state.buildings.push(b); buildingCells.set(k, b); spawn(b); renderPathAround(c.i, c.j);
+    fx.play('poof', new THREE.Vector3(c.x, Y + 0.1, c.z), { scale: 1.8, fx: { seed: b.id } });
     gainXp(d.xp, new THREE.Vector3(c.x, Y + 3, c.z));
     if (d.prod && !connection(b)) message('Tipp: Verbinde das Gebäude mit einem Weg zum Kontor, dann geht es schneller.');
     save();
@@ -444,6 +447,7 @@ function onClick(e) {
     for (const [r, v] of Object.entries(d.cost)) state.res[r] += Math.floor(v / 2);
     state.buildings = state.buildings.filter(b => b.id !== o.b.id);
     buildingCells.delete(cellKey(o.b.i, o.b.j));
+    fx.play('poof', new THREE.Vector3(o.group.position.x, Y + 0.1, o.group.position.z), { scale: 2.6, fx: { seed: o.b.id } });
     despawn(o.b.id); renderPathAround(o.b.i, o.b.j); save(); updateHud();
     return;
   }
@@ -453,6 +457,7 @@ function onClick(e) {
     const [k, v] = Object.entries(d.prod)[0];
     state.res[k] += v; o.b.start = Date.now(); o.wasReady = false;
     floatText(`+${v} ${RES_NAME[k]}`, o.badge.position);
+    fx.play(k === 'gold' ? 'coin-drop' : 'collect-burst', new THREE.Vector3(o.group.position.x, o.top + 0.3, o.group.position.z), { scale: 1.5, fx: { seed: o.b.id + state.xp } });
     gainXp(Math.ceil(d.xp / 5));
     o.born = performance.now() - 200;
     save(); updateHud();
@@ -461,7 +466,15 @@ function onClick(e) {
 function gainXp(n, pos) {
   const before = level(); state.xp += n;
   if (pos) floatText(`+${n} Ruhm`, pos);
-  if (level() > before) message(`Stufe ${level()} erreicht! Neue Gebäude und Wege verfügbar.`);
+  if (level() > before) {
+    message(`Stufe ${level()} erreicht! Neue Gebäude und Wege verfügbar.`);
+    const k = objects.get(state.buildings.find(b => b.type === 'kontor')?.id);
+    if (k) {
+      const p = k.group.position;
+      fx.play('confetti', new THREE.Vector3(p.x, k.top + 0.5, p.z), { scale: 2 });
+      fx.play('firework', new THREE.Vector3(p.x - 2, k.top + 6, p.z), { scale: 1.6, fx: { seed: level() } });
+    }
+  }
   updateHud();
 }
 
@@ -584,6 +597,7 @@ function frame() {
     }
   });
   updateCarriers(dt, t);
+  fx.update(t);
   if ((hudTick += dt) > 1) { hudTick = 0; updateHud(); }
   renderer.render(scene, camera);
   requestAnimationFrame(frame);

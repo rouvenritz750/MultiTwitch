@@ -4,7 +4,13 @@ import * as B from './buildings.js';
 import * as N from './nature.js';
 import * as K from './kit.js';
 import { createPathSample } from './paths.js';
+import { createPixelFx, PIXEL_FX } from './fx.js';
 import { createGalleon, createSloop, createRowboat, createSkullIsland } from './models-detail.js';
+
+// Pixel-Effekt als Exponat: läuft in Schleife, hat einen unsichtbaren Kasten zum Anklicken
+function fx(id) {
+  return { id: 'fx-' + id, fx: id, name: PIXEL_FX[id].name, make: () => createPixelFx(id, { repeat: true, pickBox: true }) };
+}
 
 export const THEMES = [
   { key: 'G', name: 'Gebäude', items: [
@@ -50,6 +56,12 @@ export const THEMES = [
     { id: 'chest', name: 'Schatztruhe', make: () => K.createChest() },
     { id: 'torch', name: 'Fackel', make: () => K.createTorch() },
     { id: 'lantern', name: 'Laterne', make: () => { const l = K.lantern(0, 0.2, 0, 1); l.userData.name = 'Laterne'; return l; } },
+  ] },
+  { key: 'E', name: 'Effekte: Feuer, Wasser, Tiere (pixelfx)', items: [
+    ...['campfire', 'brazier', 'torch', 'cannonball', 'barrel-explosion', 'dirt-explosion', 'splash', 'ripples', 'firework', 'bird', 'fish-school', 'fireflies'].map(fx),
+  ] },
+  { key: 'B', name: 'Effekte: Belohnungen (pixelfx)', items: [
+    ...['poof', 'coin-drop', 'coin-collect', 'collect-burst', 'coin-spin', 'chest-open', 'loot-beam', 'confetti'].map(fx),
   ] },
   { key: 'I', name: 'Inseln', items: [
     { id: 'island', name: 'Pirateninsel', make: null, fit: 20 },

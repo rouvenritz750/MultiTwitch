@@ -16,7 +16,11 @@ Statische Seite ohne Build-Schritt. Lokal starten: `python3 -m http.server` und 
 | `shared/models-detail.js` | Schiffe (Galeone, Schaluppe, Ruderboot) und Totenkopf-Insel |
 | `shared/models.js` | Insel, Wasser, Himmel, Licht |
 | `shared/catalog.js` | Verzeichnis aller Modelle nach Themen mit Codes (G1, N3 …) |
+| `shared/fx.js` | Pixel-Effekte aus pixelfx als three.js-Sprites (`createPixelFx`, `createFxLayer`) |
+| `testraum/physics.js` | Physik-Spielplatz mit Rapier: werfen, stapeln, schwimmen |
 | `vendor/three/` | three.js 0.187 (MIT) |
+| `vendor/rapier/` | Rapier 3D 0.21 Physik, WebAssembly eingebettet (Apache-2.0) |
+| `vendor/pixelfx/` | Auswahl aus pixelfx 0.3.1, 20 Effekte (MIT, siehe NOTICE.md) |
 
 Maßstab: 1 Einheit ≈ 2 m (Tür ≈ 0,95, Pirat 0,9, Palme 5–7).
 
