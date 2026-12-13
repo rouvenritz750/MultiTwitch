@@ -17,6 +17,7 @@ export const SKILLS = {
   v4: { tree: 'v', name: 'Kupferbeschlag', info: 'Handelsschiffe segeln 25 % schneller.', lvl: 7, pts: 1, need: 'v3' },
   v5: { tree: 'v', name: 'Packmeister', info: 'Handelsschiffe laden 50 % mehr.', lvl: 9, pts: 2, need: 'v4' },
 
+  w0: { tree: 'w', name: 'Zimmerei', info: 'Zelte können zu festen Piratenhütten ausgebaut werden (4 statt 2 Bewohner, mehr Gold).', lvl: 2, pts: 1 },
   w1: { tree: 'w', name: 'Fleißige Hände', info: 'Alle Gebäude arbeiten 10 % schneller.', lvl: 2, pts: 1 },
   w2: { tree: 'w', name: 'Eichenfässer', info: '+25 % Rum.', lvl: 4, pts: 1, need: 'w1' },
   w3: { tree: 'w', name: 'Schatzmeister', info: '+20 % Gold aus allen Gebäuden.', lvl: 5, pts: 1, need: 'w1' },
@@ -40,17 +41,17 @@ export const SKILLS = {
 // Siedlungsstufen: wie in Anno, aber nur vier
 export const TIERS = [
   null,
-  { name: 'Piratenlager', info: 'Hütten, Holz und ein bisschen Rum.' },
+  { name: 'Piratenlager', info: 'Zelte am Strand. Mit dem Skill „Zimmerei“ werden daraus feste Hütten.' },
   { name: 'Fischerdorf', pop: 40, need: ['tavern'], cost: { gold: 400, holz: 200 }, info: 'Hütten können zu Bürgerhäusern ausgebaut werden. Rumfelsen kann besiedelt werden. +1 Skillpunkt.' },
   { name: 'Hafenstadt', pop: 120, need: ['shipyard'], cost: { gold: 1500, holz: 600, rum: 100 }, info: 'Bürgerhäuser können zu Kapitänshäusern werden. Goldsand kann besiedelt werden. +1 Skillpunkt.' },
   { name: 'Piratenhauptstadt', pop: 300, need: ['fort'], cost: { gold: 4000, holz: 1500, rum: 400 }, info: '+20 % Gold aus allen Gebäuden. +1 Skillpunkt.' },
 ];
 export const NEED_NAME = { tavern: 'eine Taverne', shipyard: 'eine Werft', fort: 'ein Kanonen-Fort' };
 
-// Wohnhäuser: Hütte → Bürgerhaus → Kapitänshaus
+// Wohnhäuser: Zelt → Hütte → Bürgerhaus → Kapitänshaus (Stufe = b.tier, ohne Angabe 1 für alte Spielstände)
 export const HOUSE = [
-  null,
-  { name: 'Piratenhütte', model: 'hut', pop: 4, gold: 15, time: 20 },
+  { name: 'Zelt', model: 'tent', pop: 2, gold: 6, time: 20 },
+  { name: 'Piratenhütte', model: 'hut', pop: 4, gold: 15, time: 20, skill: 'w0', cost: { gold: 40, holz: 30 }, xp: 12 },
   { name: 'Bürgerhaus', model: 'townhouse', pop: 10, gold: 35, time: 25, tier: 2, road: 'dirt', cost: { gold: 120, holz: 60 }, xp: 25 },
   { name: 'Kapitänshaus', model: 'captain', pop: 20, gold: 80, time: 30, tier: 3, road: 'plank', tavern: true, cost: { gold: 400, holz: 150, rum: 20 }, xp: 60 },
 ];

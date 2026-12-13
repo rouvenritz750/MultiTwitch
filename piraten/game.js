@@ -15,7 +15,7 @@ import { smoke, fire } from '../shared/kit.js';
 /* ---------- Spieldaten ---------- */
 
 const DEFS = {
-  hut:        { name: 'Piratenhütte',   cost: { gold: 50, holz: 20 },            prod: { gold: 15 }, time: 20, xp: 10, lvl: 1, info: 'Gold, 4 Bewohner' },
+  hut:        { name: 'Zelt',           cost: { gold: 25 },                      prod: { gold: 6 },  time: 20, xp: 6,  lvl: 1, info: 'Gold, 2 Bewohner' },
   lumber:     { name: 'Holzfällerlager', cost: { gold: 40 },                     prod: { holz: 12 }, time: 15, xp: 8,  lvl: 1, info: 'Bringt Holz' },
   fisher:     { name: 'Fischerhütte',   cost: { gold: 60, holz: 25 },            prod: { gold: 22 }, time: 25, xp: 12, lvl: 1, info: 'Fisch für Gold' },
   distillery: { name: 'Rum-Brennerei',  cost: { gold: 120, holz: 40 },           prod: { rum: 6 },   time: 30, xp: 20, lvl: 1, info: 'Brennt Rum' },
@@ -77,7 +77,9 @@ const pathLocked = t => PATH_SKILL[t] && !has(PATH_SKILL[t]);
 const scaleCost = (c, k) => Object.fromEntries(Object.entries(c).map(([r, v]) => [r, Math.round(v * k)]));
 const costOf = type => scaleCost(DEFS[type].cost, has('w4') ? 0.85 : 1);
 const lockText = d => level() < d.lvl ? `ab Stufe ${d.lvl}` : d.skill && !has(d.skill) ? `Skill: ${SKILLS[d.skill].name}` : '';
-const houseOf = b => HOUSE[b.tier || 1];
+const houseOf = b => HOUSE[b.tier ?? 1];
+// Bauleiste und Geist zeigen beim Wohnhaus das Zelt (neue Wohnhäuser starten als Zelt)
+const modelFor = type => type === 'hut' ? (BUILDINGS.tent || BUILDINGS.hut) : BUILDINGS[type];
 const nameOf = b => b.type === 'hut' ? houseOf(b).name : DEFS[b.type].name;
 
 /* ---------- Szene ---------- */
@@ -289,7 +291,7 @@ const BADGES = { gold: badgeTexture('gold'), holz: badgeTexture('holz'), rum: ba
 
 function spawn(b) {
   const def = DEFS[b.type];
-  const group = BUILDINGS[b.type === 'hut' ? houseOf(b).model : b.type]();
+  const group = (b.type === 'hut' ? BUILDINGS[houseOf(b).model] || BUILDINGS.hut : BUILDINGS[b.type])();
   const c = centerOf(b.type, b.i, b.j);
   group.position.copy(c);
   group.rotation.y = (b.rot || 0) * Math.PI / 2;
@@ -432,7 +434,9 @@ function setupStart() {
   const p1 = cellMap.get(cellKey(k.i, k.j - 1)), p2 = cellMap.get(cellKey(k.i, k.j - 2));
   for (const p of [p1, p2]) if (p) state.paths.push({ i: p.i, j: p.j, type: 'dirt' });
   const hutC = p1 && cellMap.get(cellKey(k.i - 1, k.j - 1)), lumC = p2 && cellMap.get(cellKey(k.i + 1, k.j - 2));
-  if (hutC && free(hutC)) state.buildings.push({ id: state.seq++, type: 'hut', i: hutC.i, j: hutC.j, rot: 1, start: Date.now() - 12000 });
+  if (hutC && free(hutC)) state.buildings.push({ id: state.seq++, type: 'hut', tier: 0, i: hutC.i, j: hutC.j, rot: 1, start: Date.now() - 12000 });
+  const tent2 = p1 && cellMap.get(cellKey(k.i - 1, k.j - 2));
+  if (tent2 && free(tent2)) state.buildings.push({ id: state.seq++, type: 'hut', tier: 0, i: tent2.i, j: tent2.j, rot: 1, start: Date.now() - 4000 });
   if (lumC && free(lumC)) state.buildings.push({ id: state.seq++, type: 'lumber', i: lumC.i, j: lumC.j, rot: 3, start: Date.now() - 8000 });
 }
 // alter Spielstand ohne Kontor
@@ -535,7 +539,7 @@ function setMode(m) {
   mode = m;
   if (ghost) { scene.remove(ghost); ghost = null; }
   if (m.kind === 'build' || m.kind === 'path') {
-    ghost = m.kind === 'build' ? BUILDINGS[m.type]() : createPathTile(m.type, 0, 1);
+    ghost = m.kind === 'build' ? modelFor(m.type)() : createPathTile(m.type, 0, 1);
     ghost.traverse(o => {
       if (!o.isMesh) return;
       const see = m => { m = m.clone(); m.transparent = true; m.opacity = 0.65; return m; };
@@ -629,7 +633,7 @@ function onHover(e) {
   const left = Math.ceil((prodTime(o.b) * 1000 - (Date.now() - o.b.start)) / 1000);
   const [k, v] = yieldOf(o.b);
   const colony = isleOf(o.b) !== 0;
-  showTip(e, `<b>${name}</b><br>${left > 0 ? `+${v} ${icon(k)} in ${left} s` : colony ? 'Wartet: Inselkontor voll' : `Bereit: Klicken für +${v} ${icon(k)}`}<br><small>${colony ? 'Ertrag geht ins Inselkontor, Handelsschiffe bringen ihn heim. ' : ''}${transportText(o.b)}${o.b.type === 'hut' ? `<br>${houseOf(o.b).pop} Bewohner${o.b.tier === 3 ? '' : ' · Klicken (wenn nicht bereit): ausbauen'}` : ''}</small>`);
+  showTip(e, `<b>${name}</b><br>${left > 0 ? `+${v} ${icon(k)} in ${left} s` : colony ? 'Wartet: Inselkontor voll' : `Bereit: Klicken für +${v} ${icon(k)}`}<br><small>${colony ? 'Ertrag geht ins Inselkontor, Handelsschiffe bringen ihn heim. ' : ''}${transportText(o.b)}${o.b.type === 'hut' ? `<br>${houseOf(o.b).pop} Bewohner${(o.b.tier ?? 1) === 3 ? '' : ' · Klicken (wenn nicht bereit): ausbauen'}` : ''}</small>`);
 }
 
 function placePath(c) {
@@ -652,7 +656,7 @@ function onClick(e) {
     const d = DEFS[mode.type], cost = costOf(mode.type);
     if (!canAfford(cost)) { message('Nicht genug Vorräte!'); return setMode({ kind: 'view' }); }
     for (const [r, v] of Object.entries(cost)) state.res[r] -= v;
-    const b = { id: state.seq++, type: mode.type, i: c.i, j: c.j, rot: ghostRot, start: Date.now() };
+    const b = { id: state.seq++, type: mode.type, i: c.i, j: c.j, rot: ghostRot, start: Date.now(), ...(mode.type === 'hut' ? { tier: 0 } : {}) };
     state.buildings.push(b); buildingCells = buildingAt_(); spawn(b); renderAroundBuilding(b);
     fx.play('poof', centerOf(b.type, b.i, b.j).setY(Y + 0.1), { scale: 1.8 * sizeOf(b.type), fx: { seed: b.id } });
     gainXp(d.xp, centerOf(b.type, b.i, b.j).setY(Y + 3));
@@ -1426,22 +1430,22 @@ function tierCheck() {
 }
 function renderVillage() {
   const el = $('village'); if (el.hidden) return;
-  const c = tierCheck(), counts = [1, 2, 3].map(t => state.buildings.filter(b => b.type === 'hut' && (b.tier || 1) === t).length);
+  const c = tierCheck(), counts = [0, 1, 2, 3].map(t => state.buildings.filter(b => b.type === 'hut' && (b.tier ?? 1) === t).length);
   const ok = (v, t) => `<span class="${v ? 'ok' : 'bad'}">${v ? '✓' : '✗'} ${t}</span>`;
   const steps = TIERS.slice(1).map((t, i) => `<li class="${i + 1 === state.tier ? 'cur' : i + 1 < state.tier ? 'done' : ''}"><b>${i + 1}. ${t.name}</b><small>${t.info}</small></li>`).join('');
   setHtml(el, `<button class="x" aria-label="Schließen">✕</button><h3>${TIERS[state.tier].name}</h3>
-    <p>${icon('pop', '')} ${population()} Einwohner · ${counts[0]} Hütten · ${counts[1]} Bürgerhäuser · ${counts[2]} Kapitänshäuser</p>
+    <p>${icon('pop', '')} ${population()} Einwohner · ${counts[0]} Zelte · ${counts[1]} Hütten · ${counts[2]} Bürgerhäuser · ${counts[3]} Kapitänshäuser</p>
     <ol class="tiers">${steps}</ol>
     ${c ? `<h4>Aufstieg ${state.tier + 1 === 2 ? 'zum' : 'zur'} ${c.next.name}</h4><p>${ok(c.pop, `${c.next.pop} Einwohner (jetzt ${population()})`)}<br>${c.need.map(([t, v]) => ok(v, NEED_NAME[t])).join('<br>')}<br>Kosten: ${costHtml(c.next.cost)}</p>
       <button class="plank tool${c.ok ? '' : ' off'}" id="tier-up">Aufsteigen</button>` : '<p class="ok">Höchste Stufe erreicht. Deine Hauptstadt ist die Perle der Karibik!</p>'}
-    <h4>Häuser ausbauen</h4><p><small>Klicke auf eine Hütte (wenn sie gerade nichts zum Einsammeln hat). Piratenhütte (4 Bewohner, 15 Gold) → Bürgerhaus (10 Bewohner, 35 Gold, ab Fischerdorf, braucht Weganschluss) → Kapitänshaus (20 Bewohner, 80 Gold, ab Hafenstadt, braucht Holzbohlenweg oder besser und eine Taverne auf der Insel).</small></p>
-    <button class="plank tool" id="up-all">Alle möglichen Hütten ausbauen</button>`);
+    <h4>Häuser ausbauen</h4><p><small>Klicke auf ein Wohnhaus (wenn es gerade nichts zum Einsammeln hat). Zelt (2 Bewohner, 6 Gold) → Piratenhütte (4 Bewohner, 15 Gold, Skill „Zimmerei“) → Bürgerhaus (10 Bewohner, 35 Gold, ab Fischerdorf, braucht Weganschluss) → Kapitänshaus (20 Bewohner, 80 Gold, ab Hafenstadt, braucht Holzbohlenweg oder besser und eine Taverne auf der Insel).</small></p>
+    <button class="plank tool" id="up-all">Alle möglichen Wohnhäuser ausbauen</button>`);
 }
 $('village').addEventListener('click', e => {
   if (e.target.id === 'up-all') {
     let n = 0;
-    for (const b of state.buildings.filter(b => b.type === 'hut')) if (!houseBlock(b) && canAfford(HOUSE[(b.tier || 1) + 1].cost)) { upgradeHouse(b, true); n++; }
-    message(n ? `${n} Häuser ausgebaut.` : 'Gerade kann keine Hütte ausgebaut werden (Stufe, Weg, Taverne oder Vorräte fehlen).');
+    for (const b of state.buildings.filter(b => b.type === 'hut')) if (!houseBlock(b) && canAfford(HOUSE[(b.tier ?? 1) + 1].cost)) { upgradeHouse(b, true); n++; }
+    message(n ? `${n} Häuser ausgebaut.` : 'Gerade kann kein Wohnhaus ausgebaut werden (Skill, Stufe, Weg, Taverne oder Vorräte fehlen).');
     save(); updateHud(); renderSides(); return;
   }
   if (e.target.id !== 'tier-up') return;
@@ -1456,17 +1460,18 @@ $('village').addEventListener('click', e => {
 
 // Hausausbau
 function houseBlock(b) {
-  const next = HOUSE[(b.tier || 1) + 1]; if (!next) return 'Höchste Stufe';
-  if (state.tier < next.tier) return `Siedlung muss ${TIERS[next.tier].name} sein`;
+  const next = HOUSE[(b.tier ?? 1) + 1]; if (!next) return 'Höchste Stufe';
+  if (next.skill && !has(next.skill)) return `erst im Skill-Baum „${SKILLS[next.skill].name}“ lernen`;
+  if (next.tier && state.tier < next.tier) return `Siedlung muss ${TIERS[next.tier].name} sein`;
   const con = connection(b);
-  if (!con || PATH_ORDER.indexOf(con.type) < PATH_ORDER.indexOf(next.road)) return next.road === 'dirt' ? 'braucht einen Weg zum Kontor' : 'braucht Holzbohlenweg oder Pflasterstraße zum Kontor';
+  if (next.road && (!con || PATH_ORDER.indexOf(con.type) < PATH_ORDER.indexOf(next.road))) return next.road === 'dirt' ? 'braucht einen Weg zum Kontor' : 'braucht Holzbohlenweg oder Pflasterstraße zum Kontor';
   if (next.tavern && !state.buildings.some(x => x.type === 'tavern' && isleOf(x) === isleOf(b))) return 'braucht eine Taverne auf der Insel';
   return '';
 }
 function upgradeHouse(b, quiet = false) {
-  const next = HOUSE[(b.tier || 1) + 1];
+  const next = HOUSE[(b.tier ?? 1) + 1];
   for (const [r, v] of Object.entries(next.cost)) state.res[r] -= v;
-  b.tier = (b.tier || 1) + 1; b.start = Date.now();
+  b.tier = (b.tier ?? 1) + 1; b.start = Date.now();
   despawn(b.id); spawn(b);
   const o = objects.get(b.id);
   fx.play('poof', o.group.position.clone().setY(Y + 0.1), { scale: 2.2, fx: { seed: b.id } });
@@ -1477,7 +1482,7 @@ const bpanel = $('house-panel'); let panelHouse = null;
 function openHouse(b) { panelHouse = b; panel.hidden = true; panelIsl = null; fillHouse(); bpanel.hidden = false; }
 function fillHouse() {
   const b = panelHouse; if (!b) return;
-  const h = houseOf(b), next = HOUSE[(b.tier || 1) + 1], block = houseBlock(b);
+  const h = houseOf(b), next = HOUSE[(b.tier ?? 1) + 1], block = houseBlock(b);
   setHtml(bpanel, `<button class="x" id="house-x" aria-label="Schließen">✕</button><h3>${h.name}</h3>
     <p>${icon('pop', '')} ${h.pop} Bewohner · ${icon('gold')} ${yieldOf(b)[1]} je Ernte</p>
     ${next ? `<p>Ausbau zum <b>${next.name}</b>: ${icon('pop', '')} ${next.pop} Bewohner, ${icon('gold')} ${next.gold} je Ernte<br>Kosten: ${costHtml(next.cost)}${block ? `<br><b class="bad">${block}</b>` : ''}</p>
@@ -1486,7 +1491,7 @@ function fillHouse() {
 bpanel.addEventListener('click', e => {
   if (e.target.id === 'house-x') { bpanel.hidden = true; panelHouse = null; return; }
   if (e.target.id !== 'house-up') return;
-  const b = panelHouse, block = houseBlock(b), next = HOUSE[(b.tier || 1) + 1];
+  const b = panelHouse, block = houseBlock(b), next = HOUSE[(b.tier ?? 1) + 1];
   if (block) return message(block);
   if (!canAfford(next.cost)) return message(`Nicht genug Vorräte: ${costText(next.cost)}`);
   upgradeHouse(b); message(`${next.name} fertig!`);
@@ -1770,7 +1775,7 @@ function makeThumbs() {
   const l = new THREE.DirectionalLight(0xffffff, 2.2); l.position.set(3, 5, 4); s.add(l);
   const c = new THREE.PerspectiveCamera(30, 184 / 140, 0.1, 100);
   const out = {};
-  const items = [...PATH_ORDER.map(t => ['path:' + t, () => createPathSample(t)]), ...BUILDABLE.map(id => [id, BUILDINGS[id]]), ...SHIP_ORDER.map(k => ['ship:' + k, SHIPS[k].make]),
+  const items = [...PATH_ORDER.map(t => ['path:' + t, () => createPathSample(t)]), ...BUILDABLE.map(id => [id, modelFor(id)]), ...SHIP_ORDER.map(k => ['ship:' + k, SHIPS[k].make]),
     ...UNIT_ORDER.map(k => ['unit:' + k, () => UNIT_FIG[k](2)])];
   for (const [id, make] of items) {
     const m = make(); s.add(m);
