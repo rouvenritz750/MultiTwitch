@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Piraten-Imperium</title>
-<meta name="claude:search" content="Ein Aufbauspiel im Stil alter Browser-Städtebauspiele mit Piraten-Thema: eine 3D-Low-Poly-Insel mit Strand, Palmen, Berg und Hafen, auf der man Hütten, Tavernen, Rum-Brennereien und Forts baut und Erträge per Klick einsammelt. Kamera mit Ziehen, Zoomen und Drehen.">
+<meta name="claude:search" content="Ein Aufbauspiel im Stil alter Browser-Städtebauspiele mit Piraten-Thema: eine 3D-Low-Poly-Insel mit Strand, Palmen, Berg und Hafen, auf der man Hütten, Tavernen, Rum-Brennereien und Forts baut und Erträge per Klick einsammelt. Kamera mit Ziehen, Zoomen, Drehen und Kippen.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Pirata+One&family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -41,7 +41,16 @@
   #tip { position:fixed; pointer-events:none; background:var(--paper); border:2px solid #3a230f; border-radius:8px; padding:6px 10px; font-size:14px; display:none; box-shadow:0 4px 10px #0005; max-width:240px; }
   #msg { position:fixed; top:74px; left:50%; transform:translateX(-50%); padding:8px 16px; display:none; font-weight:600; text-align:center; }
   .float { position:fixed; pointer-events:none; font:700 18px Outfit, sans-serif; color:#fff; text-shadow:0 2px 3px #000a; transition:transform 1.2s ease-out, opacity 1.2s; }
-  #help { position:fixed; right:10px; bottom:196px; font-size:13px; color:#fff; text-shadow:0 1px 3px #000; text-align:right; pointer-events:none; }
+  #camdock { position:fixed; right:10px; bottom:180px; display:flex; flex-direction:column; align-items:flex-end; gap:8px; pointer-events:none; }
+  #help { font-size:13px; color:#fff; text-shadow:0 1px 3px #000; text-align:right; pointer-events:none; }
+  #camctl { display:grid; grid-template-columns:repeat(3, 48px); gap:4px; padding:6px; pointer-events:auto; }
+  #camctl button { min-width:44px; min-height:44px; padding:0; font:700 18px Outfit, sans-serif; color:var(--paper); cursor:pointer; touch-action:manipulation; }
+  #camctl button.pre { font-size:12px; line-height:1.1; }
+  #camctl .head { grid-column:span 2; font-size:14px; }
+  #camctl .needle { display:inline-block; font-size:13px; line-height:1; }
+  #camctl .needle::before { content:'▲'; display:block; color:#ff8a7a; font-size:11px; }
+  #camctl button:focus-visible { outline:3px solid #fff; }
+  #camctl.shut > :not(.keep) { display:none; }
   .sep{flex:none;width:2px;background:#3a230f66;margin:0 4px;align-self:stretch}
   #isles { position:fixed; left:10px; top:72px; display:flex; flex-direction:column; gap:6px; }
   .isle { font:inherit; color:var(--paper); text-align:left; cursor:pointer; padding:5px 10px; min-height:44px; min-width:150px; }
@@ -96,7 +105,7 @@
   .route .ctl { margin-left:auto; display:flex; gap:6px; align-items:center; } .route .tool { min-width:36px; min-height:36px; color:var(--paper); padding:0; }
   [hidden] { display:none !important; }
   #load { position:fixed; inset:0; display:grid; place-items:center; background:#0f5d6e; color:var(--paper); font-family:'Pirata One', serif; font-size:34px; z-index:9; }
-  @media (max-width:640px){ .title{font-size:22px} .res{gap:8px;font-size:15px} #help{display:none} .lvl{min-width:100px}
+  @media (max-width:640px){ .title{font-size:22px} .res{gap:8px;font-size:15px} #help{display:none} #camctl{grid-template-columns:repeat(3, 46px)} .lvl{min-width:100px}
     #isles{top:118px} .isle{min-width:0;padding:4px 8px} .isle small{display:none} #threat{top:118px;max-width:170px;font-size:12px}
     #isle-panel{left:10px;right:10px;width:auto;top:auto;bottom:180px} #fleet,.side{left:10px;right:10px;width:auto;top:118px} .trees{grid-template-columns:1fr 1fr} .srow{grid-template-columns:1fr 1fr} #diff .opts{grid-template-columns:1fr} }
 </style>
@@ -104,6 +113,22 @@
 <body>
 <div id="load">Die Insel taucht auf …</div>
 <canvas id="view"></canvas>
+<div id="camdock">
+  <div id="help">Ziehen: Karte bewegen · Rad/Pinch oder +/−: Zoom<br>Rechte/mittlere Maustaste oder Alt+Ziehen: drehen und kippen<br>Q/E: drehen · ↑/↓ oder T/G: kippen · N: Norden<br>Zwei Finger: zoomen, verdrehen = drehen, hoch/runter = kippen<br>R: Gebäude drehen · Esc: abbrechen<br>Inseln links: hinfliegen, besiedeln, erobern<br>Wege: Karte wählen, gedrückt halten und ziehen</div>
+  <div id="camctl" class="plank" role="group" aria-label="Kamera">
+    <button class="plank head keep" data-cam="toggle" aria-expanded="true" title="Kamera-Steuerung ein-/ausklappen">Kamera</button>
+    <button class="plank keep" data-cam="north" title="Nach Norden ausrichten (N)" aria-label="Kamera nach Norden ausrichten"><span class="needle">N</span></button>
+    <button class="plank" data-step="left" title="Nach links drehen (Q)" aria-label="Kamera nach links drehen">⟲</button>
+    <button class="plank" data-step="up" title="Steiler kippen, mehr von oben (↑ oder T)" aria-label="Kamera steiler kippen">▲</button>
+    <button class="plank" data-step="right" title="Nach rechts drehen (E)" aria-label="Kamera nach rechts drehen">⟳</button>
+    <button class="plank" data-step="out" title="Herauszoomen (−)" aria-label="Herauszoomen">−</button>
+    <button class="plank" data-step="down" title="Flacher kippen, mehr zum Horizont (↓ oder G)" aria-label="Kamera flacher kippen">▼</button>
+    <button class="plank" data-step="in" title="Hineinzoomen (+)" aria-label="Hineinzoomen">+</button>
+    <button class="plank pre" data-cam="top" title="Ansicht: Draufsicht von oben" aria-label="Ansicht Draufsicht">Drauf&shy;sicht</button>
+    <button class="plank pre" data-cam="tilt" title="Ansicht: schräg von oben (Standard)" aria-label="Ansicht Schräg">Schräg</button>
+    <button class="plank pre" data-cam="low" title="Ansicht: bodennah, nah am Dorf" aria-label="Ansicht Bodennah">Boden&shy;nah</button>
+  </div>
+</div>
 <div class="hud" id="top">
   <a class="plank" href="../index.html">← Lobby</a>
   <div class="title">Piraten-Imperium</div>
@@ -127,7 +152,6 @@
 <div id="skills" class="plank side" hidden></div>
 <div id="village" class="plank side" hidden></div>
 <div id="diff" hidden><div class="plank box"><h2>Kronmarine</h2><p></p><div class="opts"></div></div></div>
-<div id="help">Ziehen: Karte bewegen · Rad/Pinch: Zoom<br>Q/E oder rechte Maustaste: drehen · R: Gebäude drehen · Esc: abbrechen<br>Inseln links: hinfliegen, besiedeln, erobern<br>Wege: Karte wählen, gedrückt halten und ziehen</div>
 <div class="hud" id="bottom">
   <div class="tools">
     <button class="plank tool" id="t-skills" title="Skill-Baum">Skills</button>
