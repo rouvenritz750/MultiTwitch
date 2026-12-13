@@ -8,6 +8,7 @@ import {
   createBarrel, createCrate, createSack, createCannon, createPirate, bake,
 } from './kit.js';
 import { rowboat } from './models-detail.js';
+import { STYLE, COMMON } from './style.js';
 import { effectsFor, seagulls } from './anim.js';
 import { createSoldier as createSoldierLite, createHorse, createCatapult, createMortar, createRocketCart } from './people.js';
 
@@ -33,49 +34,67 @@ function logPile(n, len, rad, r) {
   return g;
 }
 
+// Fachwerk-Gefache auf einem verputzten Obergeschoss (UW × UD, Höhe h ab y0): Ständer, Rähm, Riegel, Streben
+function halfTimber(g, UW, UD, h, y0, color, { nx = 4, nz = 3, rail = true, out = 0.012 } = {}) {
+  const bm = (a, b) => g.add(beamBetween(a, b, 0.055, color));
+  for (const s of [1, -1]) {
+    const z = s * (UD / 2 + out);
+    for (let i = 0; i <= nx; i++) { const x = -UW / 2 + i * UW / nx; bm(V(x, y0, z), V(x, y0 + h, z)); }
+    bm(V(-UW / 2, y0 + h, z), V(UW / 2, y0 + h, z));
+    if (rail) bm(V(-UW / 2, y0 + h / 2, z), V(UW / 2, y0 + h / 2, z));
+    bm(V(-UW / 2, y0, z), V(-UW / 2 + UW / nx, y0 + h / 2, z)); bm(V(UW / 2, y0, z), V(UW / 2 - UW / nx, y0 + h / 2, z));
+    const x = s * (UW / 2 + out);
+    for (let i = 0; i <= nz; i++) { const zz = -UD / 2 + i * UD / nz; bm(V(x, y0, zz), V(x, y0 + h, zz)); }
+    bm(V(x, y0 + h, -UD / 2), V(x, y0 + h, UD / 2));
+    if (rail) bm(V(x, y0 + h / 2, -UD / 2), V(x, y0 + h / 2, UD / 2));
+  }
+}
+
 /* ---------- Hafenkontor (Wege-Knotenpunkt) ---------- */
 
 export function createKontor() {
-  // Großes Lagerhaus am Hafen, belegt im Spiel 2 × 2 Bauplätze (≈ 5,6 × 5,6)
-  const g = new THREE.Group(), r = rng(31);
+  // Großes Lagerhaus am Hafen, belegt im Spiel 2 × 2 Bauplätze (≈ 5,6 × 5,6). Stil der Stufe 2: Steinsockel, Fachwerk, Terrakotta
+  const g = new THREE.Group(), r = rng(31), S = STYLE[2];
   const w = 4.2, d = 2.7, h1 = 1.25, h2 = 1.05, z0 = -0.6;
   const hall = new THREE.Group(); hall.position.z = z0; g.add(hall);
   hall.add(box(w + 0.35, 0.14, d + 0.35, W.stone2, 0, 0.07, 0));
-  walls4(hall, w, d, 0.14, len => stoneWall(len, h1, r));
+  walls4(hall, w, d, 0.14, len => stoneWall(len, h1, r, { color: S.stone }));
   hall.add(box(w - 0.1, h1, d - 0.1, W.stone2, 0, 0.14 + h1 / 2, 0));
   hall.add(quoins(w + 0.06, d + 0.06, h1 + 0.1, r));
-  hall.add(box(w + 0.22, 0.09, d + 0.22, W.dark, 0, 0.14 + h1 + 0.045, 0));
+  hall.add(box(w + 0.22, 0.09, d + 0.22, S.beam, 0, 0.14 + h1 + 0.045, 0));
   const up = new THREE.Group(); up.position.y = 0.23 + h1; hall.add(up);
-  walls4(up, w + 0.1, d + 0.1, 0, len => boardWall(len, h2, r, W.light));
-  up.add(box(w, h2, d, W.light, 0, h2 / 2, 0));
-  for (const x of [-1, 1]) for (const z of [-1, 1]) up.add(box(0.12, h2, 0.12, W.dark, x * (w + 0.1) / 2, h2 / 2, z * (d + 0.1) / 2));
-  const roof = tiledRoof(d + 0.1, w + 0.1, 1.15, r, { color: 0x8a4a2e, gable: W.light, tiles: 14 }); roof.rotation.y = Math.PI / 2; roof.position.y = h2; up.add(roof);
+  const UW = w + 0.1, UD = d + 0.1;
+  up.add(box(UW, h2, UD, S.wall, 0, h2 / 2, 0));
+  halfTimber(up, UW, UD, h2, 0, S.beam, { nx: 4, nz: 2, rail: false });
+  const roof = tiledRoof(UD, UW, 1.15, r, { color: S.roof, gable: S.gable, tiles: 14 }); roof.rotation.y = Math.PI / 2; roof.position.y = h2; up.add(roof);
   // Dachgauben und Schornstein
   for (const x of [-1.2, 1.2]) {
     const dm = new THREE.Group(); dm.position.set(x, h2 + 0.25, d / 4 + 0.1); up.add(dm);
-    dm.add(box(0.55, 0.5, 0.55, W.light, 0, 0.22, 0));
-    const dr = tiledRoof(0.55, 0.55, 0.32, r, { color: 0x8a4a2e, over: 0.08, rowH: 0.12, tiles: 4, gable: W.light }); dr.rotation.y = Math.PI / 2; dr.position.y = 0.47; dm.add(dr);
+    dm.add(box(0.55, 0.5, 0.55, S.wall, 0, 0.22, 0));
+    for (const sx of [-1, 1]) dm.add(box(0.06, 0.5, 0.06, S.beam, sx * 0.27, 0.22, 0.27));
+    const dr = tiledRoof(0.55, 0.55, 0.32, r, { color: S.roof, over: 0.08, rowH: 0.12, tiles: 4, gable: S.gable }); dr.rotation.y = Math.PI / 2; dr.position.y = 0.47; dm.add(dr);
     dm.add(window2(0, 0.24, 0.29, 0, { w: 0.24, h: 0.28, r, shutters: false }));
   }
-  for (let i = 0; i < 8; i++) hall.add(box(0.36, 0.18, 0.36, tint(W.stone, r, 0.2), w / 2 - 0.55, 0.3 + h1 + h2 + i * 0.18, -d / 4));
+  for (let i = 0; i < 8; i++) hall.add(box(0.36, 0.18, 0.36, tint(S.stone, r, 0.2), w / 2 - 0.55, 0.3 + h1 + h2 + i * 0.18, -d / 4));
   // Zwei Ladetore unten, Fensterreihe oben, Luke mit Lastkran in der Mitte
-  for (const x of [-1.15, 1.15]) hall.add(door(x, 0.14, d / 2 + 0.07, 0, { w: 0.85, h: 0.95, arch: true }));
+  for (const x of [-1.15, 1.15]) hall.add(door(x, 0.14, d / 2 + 0.07, 0, { w: 0.85, h: 0.95, arch: true, color: S.door }));
   for (const x of [-1.15, 1.15]) for (let i = 0; i < 9; i++) { const a = Math.PI * i / 8; hall.add(box(0.1, 0.13, 0.09, tint(W.stone3, r), x + Math.cos(a) * 0.5, 1.09 + Math.sin(a) * 0.5, d / 2 + 0.08)); }
-  hall.add(window2(0, 0.75, d / 2 + 0.07, 0, { w: 0.38, h: 0.42, r }));
-  for (const x of [-1.6, -0.75, 0.75, 1.6]) up.add(window2(x, 0.55, (d + 0.1) / 2 + 0.04, 0, { w: 0.32, h: 0.38, r }));
-  for (const z of [-0.6, 0.6]) { hall.add(window2(-w / 2 - 0.07, 0.75, z, -Math.PI / 2, { w: 0.36, h: 0.4, r })); up.add(window2(w / 2 + 0.09, 0.55, z, Math.PI / 2, { w: 0.32, h: 0.38, r })); }
-  up.add(box(0.6, 0.75, 0.05, W.dark, 0, 0.42, (d + 0.1) / 2 + 0.04));
-  up.add(box(0.1, 0.1, 1.0, W.dark, 0, h2 + 0.05, d / 2 + 0.45));
-  up.add(beamBetween(V(0, 0.45, d / 2 + 0.06), V(0, h2 + 0.03, d / 2 + 0.6), 0.07, W.dark));
+  const sh = { r, shutterColor: S.shutter };
+  hall.add(window2(0, 0.75, d / 2 + 0.07, 0, { w: 0.38, h: 0.42, ...sh }));
+  for (const x of [-1.6, -0.75, 0.75, 1.6]) up.add(window2(x, 0.55, UD / 2 + 0.04, 0, { w: 0.32, h: 0.38, ...sh }));
+  for (const z of [-0.6, 0.6]) { hall.add(window2(-w / 2 - 0.07, 0.75, z, -Math.PI / 2, { w: 0.36, h: 0.4, ...sh })); up.add(window2(UW / 2 + 0.04, 0.55, z, Math.PI / 2, { w: 0.32, h: 0.38, ...sh })); }
+  up.add(box(0.6, 0.75, 0.05, S.door, 0, 0.42, UD / 2 + 0.04));
+  up.add(box(0.1, 0.1, 1.0, S.beam, 0, h2 + 0.05, d / 2 + 0.45));
+  up.add(beamBetween(V(0, 0.45, d / 2 + 0.06), V(0, h2 + 0.03, d / 2 + 0.6), 0.07, S.beam));
   const hoist = new THREE.Group(); hoist.position.set(0, h2 + 0.02, d / 2 + 0.88); up.add(hoist);
-  hoist.add(box(0.01, 1.2, 0.01, W.rope, 0, -0.6, 0));
+  hoist.add(box(0.01, 1.2, 0.01, COMMON.rope, 0, -0.6, 0));
   const load = createCrate(0.36, r); load.position.y = -1.56; hoist.add(load);
   // Hof mit Waren
   const yard = d / 2 + z0;
   [[-2.0, 0.75, 0.4], [-1.55, 0.85, 0.36], [-1.8, 0.8, 0.3], [-2.2, 1.3, 0.38]].forEach(([x, z, sz], i) => { const c = createCrate(sz, r); c.position.set(x, i === 2 ? 0.4 : 0, yard + z); c.rotation.y = r() * 0.4; g.add(c); });
   for (let i = 0; i < 5; i++) { const sk = createSack(r); sk.position.set(1.4 + (i % 3) * 0.24, i > 2 ? 0.3 : 0, yard + 0.8 + (i % 2) * 0.15); sk.rotation.y = r() * 3; g.add(sk); }
-  for (const [x, z, y] of [[2.2, 0.5, 0], [2.0, 0.95, 0], [2.42, 0.92, 0], [2.2, 0.75, 0.47]]) { const b = createBarrel(); b.position.set(x, y, yard + z); g.add(b); }
-  g.add(box(0.9, 0.06, 0.5, W.mid, 0.1, 0.5, yard + 1.5)); for (const x of [-0.25, 0.45]) g.add(box(0.06, 0.48, 0.42, W.dark, x, 0.24, yard + 1.5));
+  for (const [x, z, y] of [[2.2, 0.5, 0], [2.0, 0.95, 0], [2.42, 0.92, 0], [2.2, 0.75, 0.47]]) { const b = createBarrel(COMMON.wood); b.position.set(x, y, yard + z); g.add(b); }
+  g.add(box(0.9, 0.06, 0.5, COMMON.wood, 0.1, 0.5, yard + 1.5)); for (const x of [-0.25, 0.45]) g.add(box(0.06, 0.48, 0.42, COMMON.beam, x, 0.24, yard + 1.5));
   const clerk = createPirate(3); clerk.position.set(0.1, 0, yard + 1.95); clerk.rotation.y = Math.PI / 2; g.add(clerk);
   const sign = hangingSign('Kontor', 'anchor', 0.7); sign.position.set(-0.4, 1.35, yard + 0.06); sign.rotation.y = -Math.PI / 2; g.add(sign);
   g.add(lantern(0.45, 1.2, yard + 0.12, 0.7));
@@ -244,13 +263,16 @@ export function createHut() {
 /* ---------- Holzfällerlager ---------- */
 
 export function createLumberCamp() {
-  const g = new THREE.Group(), r = rng(51);
-  // Offener Schuppen hinten
+  const g = new THREE.Group(), r = rng(51), S = STYLE[1];
+  // Offener Schuppen hinten: Bretter-Rückwand und Reet-Pultdach wie die Piratenhütte
   const sw = 2.4, sd = 1.0, zb = -0.75;
-  for (const x of [-1.1, 0, 1.1]) { g.add(box(0.1, 1.35, 0.1, W.dark, x, 0.67, zb - 0.45)); g.add(box(0.1, 1.05, 0.1, W.dark, x, 0.52, zb + 0.45)); }
+  for (const x of [-1.1, 0, 1.1]) { g.add(box(0.1, 1.35, 0.1, S.beam, x, 0.67, zb - 0.45)); g.add(box(0.1, 1.05, 0.1, S.beam, x, 0.52, zb + 0.45)); }
+  const back = plankWall(sw, 1.26, r, S.wall); back.position.set(0, 0, zb - 0.5); g.add(back);
   const roofP = new THREE.Group(); roofP.position.set(0, 1.25, zb); roofP.rotation.x = 0.3; g.add(roofP);
-  for (let i = 0; i < 16; i++) roofP.add(box(0.15, 0.05, sd + 0.35, tint(W.light, r, 0.25), -sw / 2 - 0.05 + i * 0.16, 0, 0));
-  roofP.add(box(sw + 0.2, 0.08, 0.08, W.dark, 0, -0.06, 0.55));
+  for (let l = 0; l < 3; l++) roofP.add(box(sw + 0.4 - l * 0.08, 0.1, sd + 0.5 - l * 0.16, l % 2 ? S.roof2 : S.roof, 0, 0.02 + l * 0.08, -l * 0.08));
+  roofP.add(box(sw + 0.3, 0.14, 0.16, S.roof2, 0, 0.24, -sd / 2 - 0.12));
+  for (let x = -sw / 2 - 0.14; x <= sw / 2 + 0.14; x += 0.12) { const c = mesh(new THREE.ConeGeometry(0.06, 0.18 + r() * 0.12, 4), tint(S.roof, r, 0.15)); c.rotation.x = Math.PI - 0.3; c.position.set(x, -0.06, sd / 2 + 0.22); roofP.add(c); }
+  roofP.add(box(sw + 0.2, 0.08, 0.08, S.beam, 0, -0.06, 0.55));
   const pile = logPile(9, 2.0, 0.12, r); pile.position.set(0, 0, zb); pile.rotation.y = 0; g.add(pile);
   // Hackklotz & Holzfäller mit Axt
   g.add(cyl(0.2, 0.24, 0.3, 0x6b4a2e, 9, 0.5, 0.15, 0.6)); g.add(cyl(0.19, 0.19, 0.01, 0xd9b07a, 9, 0.5, 0.305, 0.6));
@@ -274,18 +296,20 @@ export function createLumberCamp() {
 /* ---------- Rum-Brennerei ---------- */
 
 export function createDistillery() {
-  const g = new THREE.Group(), r = rng(61);
-  const w = 1.6, d = 1.5, h = 1.15, cx = -0.5, cz = -0.45;
+  // Stil der Stufe 1: Bruchsteinsockel, Bretterwände, Reetdach, rote Fensterläden
+  const g = new THREE.Group(), r = rng(61), S = STYLE[1];
+  const w = 1.6, d = 1.5, h = 1.15, cx = -0.5, cz = -0.45, ps = 0.32;
   const house = new THREE.Group(); house.position.set(cx, 0, cz); g.add(house);
-  walls4(house, w, d, 0, len => stoneWall(len, h, r));
-  house.add(box(w - 0.1, h, d - 0.1, W.stone2, 0, h / 2, 0));
-  house.add(quoins(w + 0.06, d + 0.06, h, r));
-  const roof = tiledRoof(w, d, 0.85, r, { color: 0x9a4a30 }); roof.position.y = h; house.add(roof);
-  house.add(door(-0.25, 0, d / 2 + 0.07, 0, { w: 0.45, h: 0.85, arch: true }));
-  house.add(window2(0.35, 0.6, d / 2 + 0.07, 0, { r, shutterColor: 0x7a3b2a }));
-  house.add(window2(w / 2 + 0.07, 0.6, 0, Math.PI / 2, { r, shutterColor: 0x7a3b2a }));
-  for (let i = 0; i < 8; i++) house.add(box(0.36, 0.18, 0.36, tint(W.stone, r, 0.2), -0.45, h + 0.4 + i * 0.18, -0.35));
-  const sm = smoke(8, 1.8); sm.position.set(cx - 0.45, h + 1.95, cz - 0.35); g.add(sm);
+  walls4(house, w, d, 0, len => stoneWall(len, ps, r, { color: S.stone }));
+  walls4(house, w, d, ps, (len, side) => plankWall(len, h - ps, r, side === 'front' ? S.wallAlt : S.wall));
+  house.add(box(w - 0.1, h, d - 0.1, W.mid, 0, h / 2, 0));
+  for (const x of [-1, 1]) for (const z of [-1, 1]) house.add(box(0.11, h - ps + 0.08, 0.11, S.beam, x * w / 2, ps + (h - ps) / 2 + 0.02, z * d / 2));
+  const roof = thatchRoof(w, d, 0.9, r); roof.position.y = h; house.add(roof);
+  house.add(door(-0.25, 0, d / 2 + 0.07, 0, { w: 0.45, h: 0.85, color: S.door }));
+  house.add(window2(0.35, 0.68, d / 2 + 0.05, 0, { r, w: 0.34, h: 0.36, shutterColor: S.shutter }));
+  house.add(window2(w / 2 + 0.05, 0.68, 0, Math.PI / 2, { r, w: 0.34, h: 0.36, shutterColor: S.shutter }));
+  for (let i = 0; i < 9; i++) house.add(box(0.36, 0.18, 0.36, tint(S.stone, r, 0.2), -0.45, h + 0.4 + i * 0.18, -0.35));
+  const sm = smoke(8, 1.8); sm.position.set(cx - 0.45, h + 2.13, cz - 0.35); g.add(sm);
   // Kupferkessel auf Ziegelofen
   const copper = mat(W.copper, { metalness: 0.6, roughness: 0.35 });
   const sx = 0.75, sz = 0.35;
@@ -299,12 +323,12 @@ export function createDistillery() {
   const tub = createBarrel(W.mid, 1.1); tub.position.set(sx + 0.55, 0, sz + 0.65); g.add(tub);
   const coil = mesh(new THREE.TorusGeometry(0.12, 0.02, 4, 14), copper); coil.rotation.x = Math.PI / 2; coil.position.set(sx + 0.55, 0.55, sz + 0.65); g.add(coil);
   // Fassregal
-  for (const x of [0.25, 0.95]) g.add(box(0.06, 0.06, 0.9, W.dark, x, 0.08, -0.85));
+  for (const x of [0.25, 0.95]) g.add(box(0.06, 0.06, 0.9, COMMON.beam, x, 0.08, -0.85));
   for (let i = 0; i < 2; i++) { const b = createBarrel(W.rum, 0.85); b.rotation.z = Math.PI / 2; b.position.set(0.97, 0.26, -1.15 + i * 0.42); g.add(b); }
   const top = createBarrel(W.rum, 0.85); top.rotation.z = Math.PI / 2; top.position.set(0.97, 0.58, -0.94); g.add(top);
   // Zuckerrohr-Bündel
   for (let i = 0; i < 9; i++) { const c = cyl(0.02, 0.02, 0.8, i % 3 ? 0xb8c25a : 0x8fa93a, 5, -1.05 + (i % 3) * 0.05, 0.4, 0.85 + Math.floor(i / 3) * 0.05); c.rotation.z = 0.15; g.add(c); }
-  g.add(box(0.2, 0.04, 0.2, W.rope, -1.0, 0.4, 0.9));
+  g.add(box(0.2, 0.04, 0.2, COMMON.rope, -1.0, 0.4, 0.9));
   // Flaschenkiste
   const cr = createCrate(0.32, r); cr.position.set(-0.3, 0, 0.95); g.add(cr);
   for (let i = 0; i < 4; i++) { g.add(cyl(0.035, 0.04, 0.14, 0x3d6b3a, 6, -0.38 + (i % 2) * 0.15, 0.39, 0.88 + Math.floor(i / 2) * 0.14)); }
@@ -314,18 +338,19 @@ export function createDistillery() {
 /* ---------- Taverne ---------- */
 
 export function createTavern() {
-  const g = new THREE.Group(), r = rng(11);
+  // Stil der Stufe 2 wie das Bürgerhaus: Steinsockel, Fachwerk mit hellem Putz, Terrakotta, blaue Läden
+  const g = new THREE.Group(), r = rng(11), S = STYLE[2];
   const w = 2.3, d = 1.75, h1 = 1.05, h2 = 0.9, zc = -0.2;
   const body = new THREE.Group(); body.position.z = zc; g.add(body);
   body.add(box(w + 0.25, 0.12, d + 0.25, W.stone2, 0, 0.06, 0));
-  walls4(body, w, d, 0.12, len => stoneWall(len, h1, r));
+  walls4(body, w, d, 0.12, len => stoneWall(len, h1, r, { color: S.stone }));
   body.add(box(w - 0.1, h1, d - 0.1, W.stone2, 0, 0.12 + h1 / 2, 0));
   body.add(quoins(w + 0.06, d + 0.06, h1 + 0.1, r));
   const up = new THREE.Group(); up.position.y = 0.12 + h1; up.rotation.z = 0.015; body.add(up);
   const UW = w + 0.25, UD = d + 0.25;
-  up.add(box(UW + 0.06, 0.08, UD + 0.06, W.dark, 0, 0.04, 0));
-  up.add(box(UW, h2, UD, W.plaster, 0, 0.08 + h2 / 2, 0));
-  const bm = (a, b) => up.add(beamBetween(a, b, 0.06, W.dark));
+  up.add(box(UW + 0.06, 0.08, UD + 0.06, S.beam, 0, 0.04, 0));
+  up.add(box(UW, h2, UD, S.wall, 0, 0.08 + h2 / 2, 0));
+  const bm = (a, b) => up.add(beamBetween(a, b, 0.06, S.beam));
   for (const s of [1, -1]) {
     const z = s * (UD / 2 + 0.015);
     for (let i = 0; i <= 4; i++) { const x = -UW / 2 + i * UW / 4; bm(V(x, 0.08, z), V(x, 0.08 + h2, z)); }
@@ -335,32 +360,33 @@ export function createTavern() {
     for (let i = 0; i <= 3; i++) { const zz = -UD / 2 + i * UD / 3; bm(V(x, 0.08, zz), V(x, 0.08 + h2, zz)); }
     bm(V(x, 0.08 + h2, -UD / 2), V(x, 0.08 + h2, UD / 2));
   }
-  const roof = tiledRoof(UD, UW, 0.95, r, { color: W.roof }); roof.rotation.y = Math.PI / 2; roof.position.y = 0.08 + h2; up.add(roof);
-  for (const x of [-0.6, 0, 0.6]) up.add(window2(x, 0.52, UD / 2 + 0.04, 0, { w: 0.3, h: 0.36, r }));
-  up.add(window2(UW / 2 + 0.04, 0.52, 0, Math.PI / 2, { w: 0.3, h: 0.36, r }));
+  const roof = tiledRoof(UD, UW, 0.95, r, { color: S.roof, gable: S.gable, tiles: 10 }); roof.rotation.y = Math.PI / 2; roof.position.y = 0.08 + h2; up.add(roof);
+  for (const x of [-0.6, 0, 0.6]) up.add(window2(x, 0.52, UD / 2 + 0.04, 0, { w: 0.3, h: 0.36, r, shutterColor: S.shutter }));
+  up.add(window2(UW / 2 + 0.04, 0.52, 0, Math.PI / 2, { w: 0.3, h: 0.36, r, shutterColor: S.shutter }));
   // Gaube
   const dorm = new THREE.Group(); dorm.position.set(0.35, 0.08 + h2 + 0.22, UD / 4 + 0.05); up.add(dorm);
-  dorm.add(box(0.5, 0.45, 0.5, W.plaster, 0, 0.2, 0));
-  const dr = tiledRoof(0.5, 0.5, 0.3, r, { color: W.roof, over: 0.08, rowH: 0.12, tiles: 4 }); dr.rotation.y = Math.PI / 2; dr.position.y = 0.42; dorm.add(dr);
+  dorm.add(box(0.5, 0.45, 0.5, S.wall, 0, 0.2, 0));
+  for (const sx of [-1, 1]) dorm.add(box(0.05, 0.45, 0.05, S.beam, sx * 0.25, 0.2, 0.25));
+  const dr = tiledRoof(0.5, 0.5, 0.3, r, { color: S.roof, over: 0.08, rowH: 0.12, tiles: 4, gable: S.gable }); dr.rotation.y = Math.PI / 2; dr.position.y = 0.42; dorm.add(dr);
   dorm.add(window2(0, 0.22, 0.26, 0, { w: 0.22, h: 0.26, r, shutters: false }));
   // Erdgeschoss vorne
-  body.add(door(0, 0.12, d / 2 + 0.07, 0, { w: 0.55, h: 0.75, arch: true }));
+  body.add(door(0, 0.12, d / 2 + 0.07, 0, { w: 0.55, h: 0.75, arch: true, color: S.door }));
   for (let i = 0; i < 9; i++) { const a = Math.PI * i / 8; body.add(box(0.09, 0.12, 0.08, tint(W.stone3, r), Math.cos(a) * 0.34, 0.87 + Math.sin(a) * 0.34, d / 2 + 0.08)); }
-  for (const x of [-0.75, 0.75]) body.add(window2(x, 0.62, d / 2 + 0.07, 0, { w: 0.4, h: 0.4, r }));
-  body.add(window2(-w / 2 - 0.07, 0.62, 0, -Math.PI / 2, { w: 0.4, h: 0.4, r }));
+  for (const x of [-0.75, 0.75]) body.add(window2(x, 0.62, d / 2 + 0.07, 0, { w: 0.4, h: 0.4, r, shutterColor: S.shutter }));
+  body.add(window2(-w / 2 - 0.07, 0.62, 0, -Math.PI / 2, { w: 0.4, h: 0.4, r, shutterColor: S.shutter }));
   body.add(lantern(0.4, 0.95, d / 2 + 0.16, 0.65));
   // Schornstein mit Rauch
-  for (let i = 0; i < 14; i++) body.add(box(0.34, 0.17, 0.34, tint(W.stone, r, 0.2), -0.75, 0.2 + i * 0.17, -0.55));
+  for (let i = 0; i < 14; i++) body.add(box(0.34, 0.17, 0.34, tint(S.stone, r, 0.2), -0.75, 0.2 + i * 0.17, -0.55));
   body.add(box(0.42, 0.07, 0.42, W.stone2, -0.75, 2.6, -0.55));
   const sm = smoke(9, 2.0); sm.position.set(-0.75, 2.7, zc - 0.55); g.add(sm);
   // Wirtshausschild
   const sign = hangingSign('Zum Rumfass', 'mug', 0.6); sign.position.set(w / 2 - 0.05, 1.45, d / 2 + zc + 0.05); g.add(sign);
   // Außenbereich: Fässer, Tisch, Bank, Gast
-  [[-0.95, 1.0], [-0.72, 1.15]].forEach(([x, z]) => { const b = createBarrel(); b.position.set(x, 0, z); g.add(b); });
-  const b3 = createBarrel(); b3.position.set(-0.84, 0.47, 1.07); g.add(b3);
-  g.add(box(0.7, 0.05, 0.35, W.mid, 0.65, 0.42, 1.12));
-  for (const x of [0.38, 0.92]) g.add(box(0.05, 0.4, 0.3, W.dark, x, 0.2, 1.12));
-  g.add(box(0.7, 0.04, 0.16, W.mid, 0.65, 0.24, 1.42));
+  [[-0.95, 1.0], [-0.72, 1.15]].forEach(([x, z]) => { const b = createBarrel(COMMON.wood); b.position.set(x, 0, z); g.add(b); });
+  const b3 = createBarrel(COMMON.wood); b3.position.set(-0.84, 0.47, 1.07); g.add(b3);
+  g.add(box(0.7, 0.05, 0.35, COMMON.wood, 0.65, 0.42, 1.12));
+  for (const x of [0.38, 0.92]) g.add(box(0.05, 0.4, 0.3, COMMON.beam, x, 0.2, 1.12));
+  g.add(box(0.7, 0.04, 0.16, COMMON.wood, 0.65, 0.24, 1.42));
   for (const x of [0.55, 0.78]) { g.add(cyl(0.04, 0.035, 0.09, W.pale, 7, x, 0.49, 1.1)); g.add(cyl(0.032, 0.032, 0.01, 0xfff6e0, 7, x, 0.54, 1.1)); }
   const guest = createPirate(5, { work: 'drink' }); guest.position.set(1.15, 0, 1.25); guest.rotation.y = -2.4; g.add(guest);
   return finish(g, 'Taverne');
@@ -496,19 +522,20 @@ export function createFort() {
 /* ---------- Fischerhütte ---------- */
 
 export function createFisherHut() {
-  const g = new THREE.Group(), r = rng(21);
+  const g = new THREE.Group(), r = rng(21), S = STYLE[1];
   const DW = 2.3, DD = 1.7, DY = 0.5;
-  for (const x of [-1.05, 0, 1.05]) for (const z of [-0.75, 0.75]) { const p = cyl(0.06, 0.08, DY + 0.1, tint(W.dark, r), 6, x, DY / 2, z); p.rotation.z = (r() - 0.5) * 0.08; g.add(p); }
-  for (let i = 0; i < 14; i++) g.add(box(0.15, 0.05, DD + (r() - 0.5) * 0.12, tint(W.pale, r, 0.2), -DW / 2 + 0.08 + i * 0.165, DY, (r() - 0.5) * 0.04));
+  for (const x of [-1.05, 0, 1.05]) for (const z of [-0.75, 0.75]) { const p = cyl(0.06, 0.08, DY + 0.1, tint(S.beam, r), 6, x, DY / 2, z); p.rotation.z = (r() - 0.5) * 0.08; g.add(p); }
+  for (let i = 0; i < 14; i++) g.add(box(0.15, 0.05, DD + (r() - 0.5) * 0.12, tint(COMMON.woodLight, r, 0.2), -DW / 2 + 0.08 + i * 0.165, DY, (r() - 0.5) * 0.04));
   const HW = 1.6, HD = 1.2, H = 1.0, base = DY + 0.03;
   const house = new THREE.Group(); house.position.set(-0.25, 0, -0.15); g.add(house);
-  walls4(house, HW, HD, base, len => plankWall(len, H, r, 0x8a6a48));
+  walls4(house, HW, HD, base, (len, side) => plankWall(len, H, r, side === 'front' ? S.wallAlt : S.wall));
   house.add(box(HW - 0.08, H, HD - 0.08, W.mid, 0, base + H / 2, 0));
-  for (const x of [-1, 1]) for (const z of [-1, 1]) house.add(box(0.1, H + 0.05, 0.1, W.dark, x * HW / 2, base + H / 2, z * HD / 2));
-  house.add(door(-0.35, base, HD / 2 + 0.04, 0, { w: 0.42, h: 0.82, color: 0x3c6f6a }));
-  house.add(window2(0.35, base + 0.55, HD / 2 + 0.04, 0, { w: 0.32, h: 0.32, r }));
+  for (const x of [-1, 1]) for (const z of [-1, 1]) house.add(box(0.1, H + 0.05, 0.1, S.beam, x * HW / 2, base + H / 2, z * HD / 2));
+  house.add(door(-0.35, base, HD / 2 + 0.04, 0, { w: 0.42, h: 0.82, color: S.door }));
+  house.add(window2(0.35, base + 0.55, HD / 2 + 0.04, 0, { w: 0.32, h: 0.32, r, shutterColor: S.shutter }));
+  house.add(window2(HW / 2 + 0.04, base + 0.55, -0.1, Math.PI / 2, { w: 0.28, h: 0.3, r, shutterColor: S.shutter }));
   const roof = thatchRoof(HW, HD, 0.85, r); roof.position.y = base + H; house.add(roof);
-  for (let i = 0; i < 6; i++) { const s = box(0.24, 0.13, 0.24, tint(W.stone, r, 0.25), HW / 2 - 0.3 + (r() - 0.5) * 0.03, base + H + 0.5 + i * 0.13, -0.3); s.rotation.y = r() * 0.3; house.add(s); }
+  for (let i = 0; i < 6; i++) { const s = box(0.24, 0.13, 0.24, tint(S.stone, r, 0.25), HW / 2 - 0.3 + (r() - 0.5) * 0.03, base + H + 0.5 + i * 0.13, -0.3); s.rotation.y = r() * 0.3; house.add(s); }
   const sm = smoke(7, 1.6); sm.position.set(-0.25 + HW / 2 - 0.3, base + H + 1.35, -0.45); g.add(sm);
   // Netz
   const netTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.strokeStyle = '#d9c9a0'; x.lineWidth = 2;
@@ -541,39 +568,41 @@ export function createFisherHut() {
 /* ---------- Leuchtturm ---------- */
 
 export function createLighthouse() {
-  // ≈ 16 m hoher Leuchtturm auf Felsen mit Wärterhaus
-  const g = new THREE.Group(), r = rng(91);
+  // ≈ 16 m hoher Leuchtturm auf Felsen mit Wärterhaus. Stil der Stufe 3: Kalkstein, Kupfergrün, Gold
+  const g = new THREE.Group(), r = rng(91), S = STYLE[3];
   for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; const s = mesh(new THREE.DodecahedronGeometry(0.35 + r() * 0.25, 0), tint(0x8b8478, r, 0.2)); s.position.set(Math.cos(a) * 1.25, 0.12, Math.sin(a) * 1.25); g.add(s); }
-  g.add(cyl(1.1, 1.22, 0.4, W.stone2, 14, 0, 0.2, 0));
+  g.add(cyl(1.1, 1.22, 0.4, S.quoin, 14, 0, 0.2, 0));
   const H = 7.0, R0 = 0.95, R1 = 0.58, N = 8;
   const rad = y => R0 + (R1 - R0) * Math.min(1, Math.max(0, (y - 0.4) / H));
   for (let i = 0; i < N; i++) {
     const y0 = 0.4 + i * H / N;
-    g.add(cyl(rad(y0 + H / N), rad(y0), H / N, i % 2 ? W.red : 0xf3efe6, 16, 0, y0 + H / N / 2, 0));
+    g.add(cyl(rad(y0 + H / N), rad(y0), H / N, i % 2 ? S.roof : S.wall, 16, 0, y0 + H / N / 2, 0));
   }
   for (const y of [2.0, 3.6, 5.2, 6.6]) g.add(window2(0, y, rad(y) + 0.02, 0, { w: 0.2, h: 0.3, shutters: false, lit: y > 5 }));
   g.add(window2(0, 4.4, -rad(4.4) - 0.02, Math.PI, { w: 0.2, h: 0.3, shutters: false, lit: false }));
-  g.add(door(0, 0.4, rad(0.4) + 0.03, 0, { w: 0.45, h: 0.92, arch: true }));
+  g.add(door(0, 0.4, rad(0.4) + 0.03, 0, { w: 0.45, h: 0.92, arch: true, color: S.door }));
   const top = 0.4 + H;
-  g.add(cyl(0.85, 0.6, 0.16, W.stone2, 16, 0, top + 0.08, 0));
+  g.add(cyl(0.85, 0.6, 0.16, S.quoin, 16, 0, top + 0.08, 0));
+  g.add(cyl(0.86, 0.86, 0.04, S.trim, 16, 0, top + 0.17, 0));
   for (let i = 0; i < 20; i++) { const a = i / 20 * Math.PI * 2; g.add(box(0.035, 0.38, 0.035, W.iron, Math.cos(a) * 0.8, top + 0.35, Math.sin(a) * 0.8)); }
   const ring = mesh(new THREE.TorusGeometry(0.8, 0.025, 4, 28), W.iron); ring.rotation.x = Math.PI / 2; ring.position.y = top + 0.53; g.add(ring);
   const lampRoom = mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.7, 8, 1, true), new THREE.MeshStandardMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.35, side: THREE.DoubleSide })); lampRoom.position.y = top + 0.51; g.add(lampRoom);
   for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; g.add(box(0.04, 0.7, 0.04, W.iron, Math.cos(a) * 0.45, top + 0.51, Math.sin(a) * 0.45)); }
   const lamp = mesh(new THREE.SphereGeometry(0.22, 10, 8), glow(0xfff2a8, 2.5)); lamp.position.y = top + 0.51; g.add(lamp);
-  const cap = mesh(new THREE.ConeGeometry(0.56, 0.6, 16), W.red); cap.position.y = top + 1.16; g.add(cap);
-  g.add(mesh(new THREE.SphereGeometry(0.08, 6, 4), W.gold)); g.children.at(-1).position.y = top + 1.5;
+  const cap = mesh(new THREE.ConeGeometry(0.56, 0.6, 16), S.roof); cap.position.y = top + 1.16; g.add(cap);
+  g.add(mesh(new THREE.SphereGeometry(0.08, 6, 4), S.trim)); g.children.at(-1).position.y = top + 1.5;
   const beam = new THREE.Group(); beam.position.y = top + 0.51; beam.userData.noBounds = true; g.add(beam);
   const coneGeo = new THREE.ConeGeometry(1.2, 9, 16, 1, true); coneGeo.translate(0, -4.5, 0); coneGeo.rotateZ(Math.PI / 2);
   const cone = new THREE.Mesh(coneGeo, new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
   beam.add(cone);
   // Wärterhaus
   const hut = new THREE.Group(); hut.position.set(-1.55, 0, 0.9); hut.rotation.y = 0.5; g.add(hut);
-  walls4(hut, 1.3, 1.1, 0, len => plankWall(len, 0.95, r, 0xe9e2d0));
-  hut.add(box(1.25, 0.95, 1.05, 0xe9e2d0, 0, 0.47, 0));
-  hut.add(door(0.2, 0, 0.58, 0, { w: 0.42, h: 0.82, color: 0x3c6f6a }));
-  hut.add(window2(-0.35, 0.55, 0.58, 0, { w: 0.26, h: 0.28 }));
-  const hr = tiledRoof(1.3, 1.1, 0.55, r, { color: W.red, rowH: 0.13, tiles: 6, over: 0.12, gable: 0xe9e2d0 }); hr.position.y = 0.95; hut.add(hr);
+  walls4(hut, 1.3, 1.1, 0, len => stoneWall(len, 0.95, r, { color: S.wall }));
+  hut.add(box(1.2, 0.95, 1.0, S.stone, 0, 0.47, 0));
+  hut.add(quoins(1.36, 1.16, 0.95, r, S.quoin));
+  hut.add(door(0.2, 0, 0.62, 0, { w: 0.42, h: 0.82, color: S.door }));
+  hut.add(window2(-0.32, 0.55, 0.62, 0, { w: 0.26, h: 0.32, r, shutterColor: S.shutter }));
+  const hr = tiledRoof(1.3, 1.1, 0.55, r, { color: S.roof, rowH: 0.13, tiles: 6, over: 0.12, gable: S.gable }); hr.position.y = 0.95; hut.add(hr);
   const gulls = seagulls(3, 3.2, top + 1.6, 91); g.add(gulls);
   g.userData.update = t => { beam.rotation.y = t * 0.8; lamp.material.emissiveIntensity = 2.2 + Math.sin(t * 3) * 0.3; gulls.userData.update(t); };
   return finish(g, 'Leuchtturm');
@@ -582,39 +611,41 @@ export function createLighthouse() {
 /* ---------- Hafensteg ---------- */
 
 export function createDock() {
-  const g = new THREE.Group(), r = rng(101);
+  // Gemeinsames Hafenholz aller Stufen (COMMON): Bohlen, dunkle Pfähle, Tauwerk, Eisenpoller
+  const g = new THREE.Group(), r = rng(101), C = COMMON;
   const L = 5.2, Wd = 1.1, Y = 0.55;
-  for (let i = 0; i < Math.round(L / 0.2); i++) g.add(box(Wd + (r() - 0.5) * 0.1, 0.06, 0.18, tint(W.pale, r, 0.25), (r() - 0.5) * 0.04, Y, i * 0.2));
-  for (const s of [-1, 1]) g.add(box(0.06, 0.08, L, W.dark, s * Wd / 2, Y - 0.06, L / 2 - 0.1));
-  for (let i = 0; i <= 5; i++) for (const s of [-1, 1]) { const p = cyl(0.07, 0.08, 2.2, W.dark, 6, s * (Wd / 2 + 0.05), Y - 0.9, i * L / 5); g.add(p); g.add(cyl(0.075, 0.075, 0.05, W.rope, 6, s * (Wd / 2 + 0.05), Y + 0.15, i * L / 5)); }
+  for (let i = 0; i < Math.round(L / 0.2); i++) g.add(box(Wd + (r() - 0.5) * 0.1, 0.06, 0.18, tint(C.woodLight, r, 0.22), (r() - 0.5) * 0.04, Y, i * 0.2));
+  for (const s of [-1, 1]) g.add(box(0.06, 0.08, L, C.beam, s * Wd / 2, Y - 0.06, L / 2 - 0.1));
+  for (let i = 0; i <= 5; i++) for (const s of [-1, 1]) { const p = cyl(0.07, 0.08, 2.2, C.beam, 6, s * (Wd / 2 + 0.05), Y - 0.9, i * L / 5); g.add(p); g.add(cyl(0.075, 0.075, 0.05, C.rope, 6, s * (Wd / 2 + 0.05), Y + 0.15, i * L / 5)); }
   // Querkopf
-  for (let i = 0; i < 14; i++) g.add(box(0.2, 0.06, 1.2, tint(W.pale, r, 0.25), -1.3 + i * 0.2, Y, L + 0.5));
-  for (const x of [-1.3, 0, 1.3]) for (const z of [L, L + 1.0]) g.add(cyl(0.07, 0.08, 2.2, W.dark, 6, x, Y - 0.9, z));
-  for (const x of [-1.1, 1.1]) { g.add(cyl(0.07, 0.09, 0.3, W.iron, 8, x, Y + 0.15, L + 0.95)); g.add(cyl(0.1, 0.1, 0.04, W.iron, 8, x, Y + 0.3, L + 0.95)); }
-  const coil = mesh(new THREE.TorusGeometry(0.14, 0.04, 4, 12), W.rope); coil.rotation.x = Math.PI / 2; coil.position.set(-0.8, Y + 0.05, L + 0.8); g.add(coil);
+  for (let i = 0; i < 14; i++) g.add(box(0.2, 0.06, 1.2, tint(C.woodLight, r, 0.22), -1.3 + i * 0.2, Y, L + 0.5));
+  for (const x of [-1.3, 0, 1.3]) for (const z of [L, L + 1.0]) g.add(cyl(0.07, 0.08, 2.2, C.beam, 6, x, Y - 0.9, z));
+  for (const x of [-1.1, 1.1]) { g.add(cyl(0.07, 0.09, 0.3, C.iron, 8, x, Y + 0.15, L + 0.95)); g.add(cyl(0.1, 0.1, 0.04, C.iron, 8, x, Y + 0.3, L + 0.95)); }
+  const coil = mesh(new THREE.TorusGeometry(0.14, 0.04, 4, 12), C.rope); coil.rotation.x = Math.PI / 2; coil.position.set(-0.8, Y + 0.05, L + 0.8); g.add(coil);
   // Seil zwischen Pfosten
   for (const s of [-1, 1]) for (let i = 0; i < 5; i++) {
     const a = V(s * (Wd / 2 + 0.05), Y + 0.15, i * L / 5), b = V(s * (Wd / 2 + 0.05), Y + 0.15, (i + 1) * L / 5);
     g.add(rope([a, a.clone().lerp(b, 0.5).add(V(0, -0.12, 0)), b], 0.015));
   }
-  const b1 = createBarrel(); b1.position.set(-1.05, Y + 0.03, L + 0.4); g.add(b1);
+  const b1 = createBarrel(C.wood); b1.position.set(-1.05, Y + 0.03, L + 0.4); g.add(b1);
   const b2 = createBarrel(W.rum, 0.9); b2.position.set(-0.7, Y + 0.03, L + 0.25); g.add(b2);
   const c = createCrate(0.36, r); c.position.set(1.0, Y + 0.03, L + 0.3); g.add(c);
   const c2 = createCrate(0.28, r); c2.position.set(1.0, Y + 0.39, L + 0.3); c2.rotation.y = 0.3; g.add(c2);
-  g.add(cyl(0.03, 0.04, 1.2, W.dark, 5, 0.45, Y + 0.6, L + 0.95)); g.add(lantern(0.45, Y + 1.25, L + 0.95, 0.6));
+  g.add(cyl(0.03, 0.04, 1.2, C.beam, 5, 0.45, Y + 0.6, L + 0.95)); g.add(lantern(0.45, Y + 1.25, L + 0.95, 0.6));
+  for (let i = 0; i < 3; i++) g.add(box(0.075, 0.07, 0.075, i % 2 ? C.pirateBlack : C.pirateRed, 0.45, Y + 0.3 + i * 0.08, L + 0.95));
   return finish(g, 'Hafensteg');
 }
 
 /* ---------- Werft (2 × 2 Bauplätze): Helling mit Schiff im Bau, Kran, Werkstatt ---------- */
 
 export function createShipyard() {
-  const g = new THREE.Group(), r = rng(121);
+  const g = new THREE.Group(), r = rng(121), S = STYLE[2];
   // Boden: festgestampfter Sand mit Bohlen
   g.add(box(5.4, 0.08, 5.4, 0xc9ae74, 0, 0.04, 0));
   // Helling: geneigte Bohlenbahn zur Vorderseite (+z)
   const slip = new THREE.Group(); slip.position.set(0.4, 0.08, 0.3); slip.rotation.x = 0.05; g.add(slip);
-  for (let i = 0; i < 22; i++) slip.add(box(2.0, 0.06, 0.2, tint(W.pale, r, 0.2), 0, 0.03, -2.3 + i * 0.22));
-  for (const x of [-0.5, 0.5]) slip.add(box(0.12, 0.12, 4.9, W.dark, x, 0.1, 0));
+  for (let i = 0; i < 22; i++) slip.add(box(2.0, 0.06, 0.2, tint(COMMON.woodLight, r, 0.2), 0, 0.03, -2.3 + i * 0.22));
+  for (const x of [-0.5, 0.5]) slip.add(box(0.12, 0.12, 4.9, COMMON.beam, x, 0.1, 0));
   // Schiffsrumpf im Bau: Kiel, Steven, Spanten, erste Planken
   const hull = new THREE.Group(); hull.position.set(0, 0.55, 0); hull.rotation.y = Math.PI / 2; slip.add(hull);
   const L = 4.2, hw = x => 0.85 * Math.sqrt(Math.max(0.02, 1 - Math.pow(Math.abs(x) / (L / 2), 2.2)));
@@ -645,19 +676,23 @@ export function createShipyard() {
   jib.add(rope([V(2.3, 0.65, 0), V(2.3, -1.9, 0)], 0.015));
   const load = createCrate(0.36, r); load.position.set(2.3, -2.2, 0); jib.add(load);
   jib.add(rope([V(0, 0.2, 0), V(2.2, 0.62, 0)], 0.012));
-  // Werkstatt mit Pultdach
+  // Werkstatt mit Pultdach im Stil der Stufe 2: Fachwerk-Rückwand, Terrakotta-Ziegel
   const shed = new THREE.Group(); shed.position.set(-1.7, 0.08, 1.3); g.add(shed);
-  for (const [x, z] of [[-0.7, -0.6], [0.7, -0.6], [-0.7, 0.6], [0.7, 0.6]]) shed.add(box(0.1, z < 0 ? 1.55 : 1.25, 0.1, W.dark, x, (z < 0 ? 1.55 : 1.25) / 2, z));
+  for (const [x, z] of [[-0.7, -0.6], [0.7, -0.6], [-0.7, 0.6], [0.7, 0.6]]) shed.add(box(0.1, z < 0 ? 1.55 : 1.25, 0.1, S.beam, x, (z < 0 ? 1.55 : 1.25) / 2, z));
+  shed.add(box(1.3, 0.22, 0.1, S.stone, 0, 0.11, -0.64));
+  shed.add(box(1.3, 1.28, 0.06, S.wall, 0, 0.86, -0.64));
+  for (const [a, b] of [[V(-0.65, 0.22, -0.6), V(0.65, 0.22, -0.6)], [V(-0.65, 0.85, -0.6), V(0.65, 0.85, -0.6)], [V(0, 0.22, -0.6), V(0, 1.5, -0.6)], [V(-0.65, 0.22, -0.6), V(0, 0.85, -0.6)], [V(0.65, 0.22, -0.6), V(0, 0.85, -0.6)]]) shed.add(beamBetween(a, b, 0.05, S.beam));
   const sr = new THREE.Group(); sr.position.set(0, 1.42, 0); sr.rotation.x = 0.25; shed.add(sr);
-  for (let i = 0; i < 10; i++) sr.add(box(0.17, 0.05, 1.6, tint(0x8a6a48, r, 0.25), -0.78 + i * 0.17, 0, 0));
-  shed.add(box(1.3, 0.08, 0.5, W.light, 0, 0.75, -0.3));
-  for (const x of [-0.5, 0.5]) shed.add(box(0.08, 0.75, 0.08, W.dark, x, 0.37, -0.3));
+  sr.add(box(1.66, 0.04, 1.62, S.beam, 0, -0.03, 0));
+  for (let i = 0; i < 8; i++) for (let k = 0; k < 7; k++) { const t = box(0.25, 0.04, 0.24, tint(S.roof, r, 0.18), -0.78 + (k + 0.5) * 1.56 / 7 + (i % 2) * 0.05, 0.01 + (i % 2) * 0.005, -0.79 + i * 0.21 + 0.1); t.rotation.x = -0.12; t.rotation.z = (r() - 0.5) * 0.08; sr.add(t); }
+  shed.add(box(1.3, 0.08, 0.5, COMMON.woodLight, 0, 0.75, -0.3));
+  for (const x of [-0.5, 0.5]) shed.add(box(0.08, 0.75, 0.08, COMMON.beam, x, 0.37, -0.3));
   // Sägegrube, Holzstapel, Planken, Teerfass
   const pile = logPile(10, 2.2, 0.13, r); pile.position.set(1.9, 0.08, -1.8); pile.rotation.y = Math.PI / 2; g.add(pile);
   for (let i = 0; i < 6; i++) g.add(box(2.0, 0.05, 0.22, tint(W.pale, r, 0.15), 2.05, 0.12 + i * 0.055, 1.6 + (i % 2) * 0.05));
-  const tar = createBarrel(0x1d1a18); tar.position.set(-0.9, 0.08, 2.2); g.add(tar);
+  const tar = createBarrel(COMMON.pirateBlack); tar.position.set(-0.9, 0.08, 2.2); g.add(tar);
   g.add(fire(-0.4, 0.1, 2.3, 0.7));
-  g.add(cyl(0.18, 0.2, 0.3, W.iron, 10, -0.4, 0.4, 2.3));
+  g.add(cyl(0.18, 0.2, 0.3, COMMON.iron, 10, -0.4, 0.4, 2.3));
   // Arbeiter
   [[0.4, 1.0, -0.3, 2], [1.4, 0.08, 1.2, 5], [-1.6, 0.08, 1.0, 7], [-1.2, 0.08, -0.9, 3]].forEach(([x, y, z, seed], i) => {
     const p = createPirate(seed, { work: ['hammer', 'saw', 'hammer', null][i] }); p.position.set(x, y, z); p.rotation.y = i * 1.3; g.add(p);
