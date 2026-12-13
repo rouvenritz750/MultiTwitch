@@ -1294,7 +1294,7 @@ function renderVillage() {
   setHtml(el, `<button class="x" aria-label="Schließen">✕</button><h3>${TIERS[state.tier].name}</h3>
     <p>${population()} Einwohner · ${counts[0]} Hütten · ${counts[1]} Bürgerhäuser · ${counts[2]} Kapitänshäuser</p>
     <ol class="tiers">${steps}</ol>
-    ${c ? `<h4>Aufstieg zum ${c.next.name}</h4><p>${ok(c.pop, `${c.next.pop} Einwohner (jetzt ${population()})`)}<br>${c.need.map(([t, v]) => ok(v, NEED_NAME[t])).join('<br>')}<br>Kosten: ${costText(c.next.cost)}</p>
+    ${c ? `<h4>Aufstieg ${state.tier + 1 === 2 ? 'zum' : 'zur'} ${c.next.name}</h4><p>${ok(c.pop, `${c.next.pop} Einwohner (jetzt ${population()})`)}<br>${c.need.map(([t, v]) => ok(v, NEED_NAME[t])).join('<br>')}<br>Kosten: ${costText(c.next.cost)}</p>
       <button class="plank tool${c.ok ? '' : ' off'}" id="tier-up">Aufsteigen</button>` : '<p class="ok">Höchste Stufe erreicht. Deine Hauptstadt ist die Perle der Karibik!</p>'}
     <h4>Häuser ausbauen</h4><p><small>Klicke auf eine Hütte (wenn sie gerade nichts zum Einsammeln hat). Piratenhütte (4 Bewohner, 15 Gold) → Bürgerhaus (10 Bewohner, 35 Gold, ab Fischerdorf, braucht Weganschluss) → Kapitänshaus (20 Bewohner, 80 Gold, ab Hafenstadt, braucht Holzbohlenweg oder besser und eine Taverne auf der Insel).</small></p>
     <button class="plank tool" id="up-all">Alle möglichen Hütten ausbauen</button>`);
@@ -1450,7 +1450,7 @@ function startInvasion(isl) {
     const off = side.clone().multiplyScalar((k - (models.length - 1) / 2) * 7);
     const pts = route(from.clone().add(off), goal.clone().add(off), [0, isl]);
     w.position.copy(pts[0]);
-    return { ship: { w, s }, pts, seg: 0, u: 0, speed: 4.2, done: false, war: SHIPS[type].kind === 'war' };
+    return { ship: { w, s }, pts, seg: 0, u: 0, speed: 6, done: false, war: SHIPS[type].kind === 'war' };
   });
   inv = { isl, pick, odds: o, ships, phase: 'sail', t: 0, fireT: 0, figs: [], foes: [], roll: 0.85 + Math.random() * 0.3 };
   message(`Die Landungsflotte sticht in See: Kurs ${ISLES[isl].name}! Angriff ${o.att}, Belagerung ${o.siege}.`);
