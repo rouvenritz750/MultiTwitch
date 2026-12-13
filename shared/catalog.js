@@ -27,6 +27,7 @@ function fx(id) {
 export const THEMES = [
   { key: 'G', name: 'Gebäude', items: [
     { id: 'kontor', name: 'Hafenkontor', make: B.createKontor },
+    { id: 'tent', name: 'Zelt (Stufe 0)', make: B.createTent },
     { id: 'hut', name: 'Piratenhütte', make: B.createHut },
     { id: 'lumber', name: 'Holzfällerlager', make: B.createLumberCamp },
     { id: 'distillery', name: 'Rum-Brennerei', make: B.createDistillery },
@@ -125,7 +126,7 @@ THEMES.forEach(t => t.items.forEach((it, i) => { it.code = t.key + (i + 1); it.t
 
 // Gebäude für das Spiel
 export const BUILDINGS = {
-  kontor: B.createKontor, hut: B.createHut, lumber: B.createLumberCamp, distillery: B.createDistillery,
+  kontor: B.createKontor, tent: B.createTent, hut: B.createHut, lumber: B.createLumberCamp, distillery: B.createDistillery,
   tavern: B.createTavern, fisher: B.createFisherHut, tower: B.createWatchtower, fort: B.createFort, shipyard: B.createShipyard,
   townhouse: B.createTownHouse, captain: B.createCaptainHouse, barracks: B.createBarracks, stable: B.createStable, siege: B.createSiegeWorkshop,
   palm: () => N.createPalm(11, 5.2), flowers: () => N.createBush(7, 0.9, true),

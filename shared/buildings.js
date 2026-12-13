@@ -83,6 +83,134 @@ export function createKontor() {
   return finish(g, 'Hafenkontor');
 }
 
+/* ---------- Zelt (Stufe 0: erste Behausung einer Siedlung) ---------- */
+
+// Gitterfläche aus einer Parameterfunktion (u, v, off) => Vector3, beidseitig sichtbar
+function sheet(fn, u0, u1, v0, v1, nu, nv, color, off = 0) {
+  const pos = [], idx = [];
+  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+    const p = fn(u0 + (u1 - u0) * i / nu, v0 + (v1 - v0) * j / nv, off); pos.push(p.x, p.y, p.z);
+  }
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+    const a = j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1;
+    idx.push(a, c, b, b, c, d);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+  return mesh(geo, mat(color, { side: THREE.DoubleSide }));
+}
+function rod(a, b, rad, color, seg = 6) {
+  const d = b.clone().sub(a), o = cyl(rad, rad * 1.1, d.length(), color, seg);
+  o.position.copy(a).addScaledVector(d, 0.5);
+  o.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize());
+  return o;
+}
+
+export function createTent() {
+  const g = new THREE.Group(), r = rng(17);
+  const L = 1.6, hw = 0.84, H = 1.3, z0 = -0.36, zf = z0 + L / 2, zb = z0 - L / 2, y0 = 0.03;
+  const CANVAS = 0xe2d3b0, LINING = 0x2e241a;
+  const nl = Math.hypot(H, hw), nx = H / nl, ny = hw / nl;
+  // Dachbahn: u längs (hinten → vorne), v vom First zum Boden; zwischen den Stangen hängt das Tuch durch
+  const roofFn = s => (u, v, off) => {
+    const sag = -0.075 * Math.sin(Math.PI * u) * Math.sin(Math.PI * Math.min(1, v * 1.15));
+    const wr = 0.012 * Math.sin(u * 21 + v * 9 + s * 2) * v + (v > 0.97 ? 0.02 * Math.cos(u * Math.PI * 4) : 0);
+    const d = sag + wr + off;
+    return V(s * (v * hw + nx * d), H + 0.035 - v * (H + 0.035 - y0) + ny * d - 0.025 * Math.sin(Math.PI * u) * (1 - v), zb + u * L);
+  };
+  for (const s of [-1, 1]) {
+    const f = roofFn(s);
+    g.add(sheet(f, 0, 1, 0, 1, 8, 5, CANVAS));
+    g.add(sheet(f, 0, 1, 0, 1, 6, 3, LINING, -0.025));
+    // Nähte quer über die Bahn
+    for (const u of [0.34, 0.68]) g.add(sheet(f, u - 0.008, u + 0.008, 0, 1, 1, 5, 0xb9a47c, 0.008));
+    g.add(sheet(f, 0, 1, 0.985, 1, 8, 1, 0xa88f63, 0.006));
+  }
+  // Flicken aus anderem Segeltuch, mit dunklerem Saum
+  const patch = (s, u0, u1, v0, v1, c) => {
+    const f = roofFn(s);
+    g.add(sheet(f, u0 - 0.015, u1 + 0.015, v0 - 0.03, v1 + 0.03, 3, 2, new THREE.Color(c).multiplyScalar(0.78).getHex(), 0.009));
+    g.add(sheet(f, u0, u1, v0, v1, 3, 2, c, 0.013));
+  };
+  patch(1, 0.12, 0.3, 0.35, 0.6, 0xb8643f);
+  patch(1, 0.72, 0.86, 0.62, 0.82, 0x6f8c9c);
+  patch(-1, 0.48, 0.64, 0.25, 0.48, 0xc7b27a);
+  patch(-1, 0.1, 0.22, 0.66, 0.86, 0x8c9a6a);
+  // Giebel: hinten geschlossen, vorne links Tuchklappe, rechts offen
+  const gable = (z, x1, dz, c) => (a, b, off) => V(x1 * b * a * (hw + 0.005), H + 0.02 - a * (H + 0.02 - y0), z + dz * (0.035 * Math.sin(Math.PI * a) * Math.sin(Math.PI * b) + off));
+  g.add(sheet(gable(zb, 1, -1), 0, 1, 0, 1, 4, 4, CANVAS));
+  g.add(sheet(gable(zb, -1, -1), 0, 1, 0, 1, 4, 4, CANVAS));
+  g.add(sheet(gable(zb + 0.03, 1, 1), 0, 1, 0, 1, 2, 2, LINING));
+  g.add(sheet(gable(zb + 0.03, -1, 1), 0, 1, 0, 1, 2, 2, LINING));
+  const flapFn = (a, b, off) => V(0.05 - b * a * (hw + 0.05), H + 0.02 - a * (H + 0.02 - y0), zf + 0.02 + 0.03 * Math.sin(Math.PI * a) * Math.sin(Math.PI * b) + off);
+  g.add(sheet(flapFn, 0, 1, 0, 1, 4, 4, tint(CANVAS, r, 0.06)));
+  g.add(sheet(flapFn, 0.97, 1, 0, 1, 1, 4, 0xa88f63, 0.004));
+  for (let i = 0; i < 4; i++) g.add(box(0.035, 0.012, 0.012, 0x5a4a38, 0.045, H - 0.2 - i * 0.22, zf + 0.03));
+  // Aufgerollte rechte Klappe, festgebunden
+  const ra = V(0.07, H - 0.04, zf + 0.04), rb = V(hw - 0.04, y0 + 0.12, zf + 0.04);
+  g.add(rod(ra, rb, 0.05, 0xd8c8a2, 7));
+  for (const t of [0.3, 0.72]) {
+    const p = ra.clone().lerp(rb, t), tie = mesh(new THREE.TorusGeometry(0.056, 0.012, 4, 8), W.rope);
+    tie.position.copy(p); tie.lookAt(rb.clone().add(V(0, 0, 0)).sub(ra).add(p)); g.add(tie);
+  }
+  g.add(rope([ra.clone().lerp(rb, 0.72).add(V(0.02, -0.04, 0.05)), ra.clone().lerp(rb, 0.72).add(V(0.05, -0.15, 0.07)), ra.clone().lerp(rb, 0.72).add(V(0.03, -0.25, 0.06))], 0.008));
+  // Innenraum: Bodenplane, Schlafrolle, Decke, Laterne am Firstbalken
+  g.add(box(hw * 1.7, 0.02, L - 0.08, 0x4a3b2a, 0, 0.012, z0));
+  const bed = cyl(0.09, 0.09, 0.5, 0x7d3b30, 8, 0.32, 0.11, zb + 0.32); bed.rotation.z = Math.PI / 2; g.add(bed);
+  for (const x of [0.16, 0.48]) { const b = mesh(new THREE.TorusGeometry(0.092, 0.012, 4, 8), W.rope); b.position.set(x, 0.11, zb + 0.32); b.rotation.y = Math.PI / 2; g.add(b); }
+  g.add(box(0.46, 0.04, 0.95, 0x8a4a3a, 0.3, 0.035, z0 + 0.2));
+  for (let i = 0; i < 3; i++) g.add(box(0.465, 0.042, 0.04, 0xd9c79c, 0.3, 0.036, z0 - 0.1 + i * 0.3));
+  g.add(box(0.2, 0.07, 0.14, 0xd9cfb6, 0.32, 0.07, zb + 0.55));
+  g.add(lantern(0.02, H - 0.2, z0 + 0.25, 0.45));
+  g.add(cyl(0.004, 0.004, 0.12, W.iron, 3, 0.02, H - 0.08, z0 + 0.25));
+  // Stangen, Firstbalken, Wimpel
+  for (const z of [zb - 0.02, zf + 0.06]) g.add(cyl(0.032, 0.04, H + (z > 0 ? 0.32 : 0.1), tint(W.mid, r), 6, 0, (H + (z > 0 ? 0.32 : 0.1)) / 2, z));
+  const ridge = cyl(0.03, 0.03, L + 0.22, W.dark, 6, 0, H, z0 + 0.02); ridge.rotation.x = Math.PI / 2; g.add(ridge);
+  const pen = wavingFlag(0.26, 0.13, 0xa3302a); pen.position.set(0.035, H + 0.24, zf + 0.06); g.add(pen);
+  g.add(mesh(new THREE.SphereGeometry(0.035, 6, 4), W.light)); g.children.at(-1).position.set(0, H + 0.33, zf + 0.06);
+  // Abspannleinen mit Heringen
+  const peg = (x, z, ry = 0) => { const p = box(0.03, 0.12, 0.03, W.pale, x, 0.04, z); p.rotation.set(0.35 * Math.cos(ry), ry, 0.35 * Math.sin(ry)); g.add(p); return V(x, 0.08, z); };
+  for (const [z, dz] of [[zf + 0.06, 0.46], [zb - 0.02, -0.22]]) {
+    const top = V(0, H + 0.01, z), p = peg(0, z + dz);
+    g.add(rope([top, top.clone().lerp(p, 0.5).add(V(0, -0.03, 0)), p], 0.009));
+  }
+  for (const s of [-1, 1]) for (const u of [0.18, 0.82]) {
+    const a = roofFn(s)(u, 0.55, 0.01), p = peg(s * (hw + 0.45), a.z, s * 0.5);
+    g.add(rope([a, a.clone().lerp(p, 0.5).add(V(0, -0.02, 0)), p], 0.008));
+    g.add(mesh(new THREE.SphereGeometry(0.02, 5, 3), 0xa88f63)); g.children.at(-1).position.copy(a);
+  }
+  for (const s of [-1, 1]) for (const u of [0, 0.5, 1]) { const p = roofFn(s)(u, 1, 0); g.add(box(0.025, 0.08, 0.025, W.pale, p.x + s * 0.04, 0.03, p.z)); }
+  // Feuerstelle mit Steinring, Dreibein und Kessel
+  const fx = 0.62, fz = 0.95;
+  g.add(cyl(0.3, 0.32, 0.01, 0x5c4a36, 10, fx, 0.005, fz));
+  for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2, st = mesh(new THREE.DodecahedronGeometry(0.055, 0), tint(W.stone, r, 0.3)); st.position.set(fx + Math.cos(a) * 0.19, 0.035, fz + Math.sin(a) * 0.19); st.rotation.set(r() * 3, r() * 3, 0); st.scale.y = 0.7; g.add(st); }
+  for (let i = 0; i < 4; i++) { const l = cyl(0.022, 0.025, 0.24, 0x3a2a1c, 5, fx, 0.04, fz); l.rotation.set(Math.PI / 2, i * 0.8, 0.25); g.add(l); }
+  g.add(fire(fx, 0.03, fz, 0.7));
+  const sm = smoke(6, 1.6, 0.055); sm.position.set(fx, 0.5, fz); g.add(sm);
+  const apex = V(fx, 0.62, fz);
+  for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2 + 0.4; g.add(rod(V(fx + Math.cos(a) * 0.26, 0, fz + Math.sin(a) * 0.26), apex.clone().add(V(Math.cos(a) * 0.03, 0.06, Math.sin(a) * 0.03)), 0.014, W.dark, 4)); }
+  const pot = new THREE.Group(); pot.position.copy(apex); g.add(pot);
+  pot.add(cyl(0.004, 0.004, 0.16, W.iron, 3, 0, -0.08, 0));
+  pot.add(cyl(0.075, 0.06, 0.1, W.iron, 8, 0, -0.21, 0));
+  // Treibholz-Bank, Seekiste, Fass, Kiste
+  const log = cyl(0.075, 0.085, 0.78, 0x9a8a74, 7, 0.68, 0.075, 1.3); log.rotation.set(0.05, 0, Math.PI / 2 + 0.03); g.add(log);
+  const knot = cyl(0.03, 0.04, 0.14, 0x9a8a74, 5, 0.42, 0.13, 1.32); knot.rotation.set(0.4, 0, -0.6); g.add(knot);
+  for (const x of [0.3, 1.06]) { const e = cyl(0.07, 0.07, 0.01, 0xc2ad8a, 7, x, 0.075, 1.3); e.rotation.z = Math.PI / 2; g.add(e); }
+  const chest = new THREE.Group(); chest.position.set(-0.72, 0, 0.78); chest.rotation.y = 0.3; g.add(chest);
+  chest.add(box(0.48, 0.24, 0.3, 0x5e3a20, 0, 0.12, 0));
+  const lid = mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.48, 8, 1, false, 0, Math.PI), 0x6e4426); lid.rotation.z = Math.PI / 2; lid.scale.set(0.6, 1, 1); lid.position.y = 0.24; chest.add(lid);
+  for (const x of [-0.17, 0.17]) { chest.add(box(0.035, 0.25, 0.31, W.iron, x, 0.125, 0)); const bnd = mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.035, 8, 1, false, 0, Math.PI), W.iron); bnd.rotation.z = Math.PI / 2; bnd.scale.set(0.6, 1, 1); bnd.position.set(x, 0.24, 0); chest.add(bnd); }
+  chest.add(box(0.06, 0.08, 0.02, W.gold, 0, 0.2, 0.155));
+  for (const x of [-1, 1]) chest.add(box(0.02, 0.04, 0.08, W.iron, x * 0.25, 0.16, 0));
+  const bar = createBarrel(W.mid, 0.85); bar.position.set(-1.05, 0, 0.32); g.add(bar);
+  const cr = createCrate(0.34, r); cr.position.set(1.02, 0, -1.08); cr.rotation.y = 0.35; g.add(cr);
+  const sk = createSack(r); sk.position.set(0.98, 0, -0.68); sk.rotation.y = 1; sk.scale.setScalar(0.85); g.add(sk);
+  // Ein Pirat wärmt sich am Feuer
+  const p = createPirate(6); p.position.set(1.12, 0, 0.62); p.rotation.y = Math.atan2(-(fz - 0.62), fx - 1.12); g.add(p);
+  g.userData.update = t => { pot.rotation.z = Math.sin(t * 1.3) * 0.05; };
+  return finish(g, 'Zelt');
+}
+
 /* ---------- Piratenhütte ---------- */
 
 export function createHut() {
