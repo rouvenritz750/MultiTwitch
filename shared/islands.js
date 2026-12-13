@@ -9,11 +9,23 @@ import { createDock } from './buildings.js';
 // Lage, Größe und Eigenschaften der Inseln (Mittelpunkt in Rasterfeldern)
 export const ISLES = [
   { id: 0, name: 'Schädelbucht', home: true, ci: 0, cj: 0 },
-  { id: 1, name: 'Palmenatoll', ci: 41, cj: 6, r: 30, seed: 11, lvl: 7, cost: { gold: 1500, holz: 600 }, bonus: { holz: 1.3 }, info: 'Dichter Wald: +30 % Holz', strength: 8 },
-  { id: 2, name: 'Rumfelsen', ci: -8, cj: 45, r: 31, seed: 23, lvl: 9, cost: { gold: 3000, holz: 1200, rum: 150 }, bonus: { rum: 1.4 }, info: 'Zuckerrohr: +40 % Rum', hill: 0.7, strength: 12 },
-  { id: 3, name: 'Goldsand', ci: -45, cj: -12, r: 33, seed: 37, lvl: 11, cost: { gold: 5000, holz: 2000, rum: 300 }, bonus: { gold: 1.3 }, info: 'Reiche Händler: +30 % Gold', strength: 16 },
-  { id: 4, name: 'Kronfeste', navy: true, ci: 27, cj: -47, r: 27, seed: 49, info: 'Hauptquartier der Kronmarine', strength: 40 },
+  { id: 1, name: 'Palmenatoll', ci: 51, cj: 7, r: 30, seed: 11, lvl: 7, cost: { gold: 1500, holz: 600 }, bonus: { holz: 1.3 }, info: 'Dichter Wald: +30 % Holz', strength: 8 },
+  { id: 2, name: 'Rumfelsen', ci: -9, cj: 53, r: 31, seed: 23, lvl: 9, cost: { gold: 3000, holz: 1200, rum: 150 }, bonus: { rum: 1.4 }, info: 'Zuckerrohr: +40 % Rum', hill: 0.7, strength: 12 },
+  { id: 3, name: 'Goldsand', ci: -53, cj: -14, r: 33, seed: 37, lvl: 11, cost: { gold: 5000, holz: 2000, rum: 300 }, bonus: { gold: 1.3 }, info: 'Reiche Händler: +30 % Gold', strength: 16 },
+  { id: 4, name: 'Kronfeste', navy: true, ci: 30, cj: -52, r: 27, seed: 49, info: 'Hauptquartier der Kronmarine', strength: 40 },
 ];
+
+// Kartenversion: Version 2 hat eine größere Heimatinsel, die anderen Inseln liegen weiter draußen.
+// Alte Spielstände verschieben Gebäude und Wege auf den Außeninseln mit ihrer Insel.
+export const MAP_VERSION = 2;
+const OLD_CENTERS = { 1: [41, 6], 2: [-8, 45], 3: [-45, -12], 4: [27, -47] };
+export function moveOldIsleCells(list) {
+  for (const o of list || []) for (const d of ISLES) {
+    const old = OLD_CENTERS[d.id]; if (!old) continue;
+    const R = Math.ceil(d.r * 1.25 / ISLAND.cell) + 1;
+    if (Math.abs(o.i - old[0]) <= R && Math.abs(o.j - old[1]) <= R) { o.i += d.ci - old[0]; o.j += d.cj - old[1]; break; }
+  }
+}
 
 const smooth = (a, b, t) => { t = Math.min(1, Math.max(0, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
 

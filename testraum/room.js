@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createIsland, createWater, createSky, addLights } from '../shared/models.js';
+import { createIsland, createWater, createSky, addLights, ISLAND } from '../shared/models.js';
 import { THEMES } from '../shared/catalog.js';
 import { createPirate } from '../shared/kit.js';
 import { createFxLayer, PIXEL_FX } from '../shared/fx.js';
@@ -78,9 +78,9 @@ function makeObject(it) {
   if (it.id === 'island') {
     const isle = createIsland({ withWater: false });
     const dio = new THREE.Group(); dio.add(isle);
-    const sea = new THREE.Mesh(new THREE.BoxGeometry(96, 14.2, 96), new THREE.MeshStandardMaterial({ color: 0x1aa7c4, transparent: true, opacity: 0.55, roughness: 0.2 }));
+    const sea = new THREE.Mesh(new THREE.BoxGeometry(ISLAND.size, 14.2, ISLAND.size), new THREE.MeshStandardMaterial({ color: 0x1aa7c4, transparent: true, opacity: 0.55, roughness: 0.2 }));
     sea.position.y = -7; dio.add(sea);
-    const earth = new THREE.Mesh(new THREE.BoxGeometry(96.4, 2, 96.4), new THREE.MeshStandardMaterial({ color: 0x5b4330, flatShading: true }));
+    const earth = new THREE.Mesh(new THREE.BoxGeometry(ISLAND.size + 0.4, 2, ISLAND.size + 0.4), new THREE.MeshStandardMaterial({ color: 0x5b4330, flatShading: true }));
     earth.position.y = -15.1; dio.add(earth);
     dio.userData.update = t => isle.userData.update?.(t);
     dio.userData.name = 'Pirateninsel';
