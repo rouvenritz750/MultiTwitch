@@ -20,8 +20,13 @@
   .title { font-family:'Pirata One', Outfit, serif; font-size:28px; line-height:1; color:var(--paper); text-shadow:0 2px 0 #2a180a, 0 0 12px #0008; align-self:center; padding:0 6px; }
   .res { display:flex; gap:14px; align-items:center; min-height:44px; font-weight:700; font-size:17px; }
   .res span { display:flex; align-items:center; gap:6px; }
-  .res i { width:20px; height:20px; border-radius:50%; display:inline-block; box-shadow:inset 0 -2px 0 #0004; }
-  .i-gold { background:var(--gold); } .i-holz { background:#a06a3a; border-radius:4px !important; } .i-rum { background:#7a3b16; border-radius:6px 6px 3px 3px !important; }
+  .res img { width:24px; height:24px; display:block; filter:drop-shadow(0 1px 0 #0006); }
+  img.ico, .card img.ico, .scard img.ico { width:1.2em; height:1.2em; display:inline-block; vertical-align:-0.25em; margin:0; }
+  .cost { display:inline-flex; flex-wrap:wrap; gap:0 8px; justify-content:center; }
+  .cost > span { white-space:nowrap; }
+  .cost img.ico { margin-right:2px; }
+  .float img.ico { filter:drop-shadow(0 2px 2px #000a); }
+  .lvl img.ico { width:17px; height:17px; vertical-align:-3px; margin-right:3px; }
   .lvl { display:flex; flex-direction:column; justify-content:center; min-height:44px; min-width:130px; }
   .lvl b { font-size:14px; } .bar { height:7px; background:#0005; border-radius:4px; overflow:hidden; margin-top:3px; }
   .bar div { height:100%; background:var(--gold); width:0; transition:width .3s; }
@@ -40,7 +45,7 @@
   .tool.on { background:linear-gradient(#c84236,#8e2119); }
   #tip { position:fixed; pointer-events:none; background:var(--paper); border:2px solid #3a230f; border-radius:8px; padding:6px 10px; font-size:14px; display:none; box-shadow:0 4px 10px #0005; max-width:240px; }
   #msg { position:fixed; top:74px; left:50%; transform:translateX(-50%); padding:8px 16px; display:none; font-weight:600; text-align:center; }
-  .float { position:fixed; pointer-events:none; font:700 18px Outfit, sans-serif; color:#fff; text-shadow:0 2px 3px #000a; transition:transform 1.2s ease-out, opacity 1.2s; }
+  .float { position:fixed; white-space:nowrap; pointer-events:none; font:700 18px Outfit, sans-serif; color:#fff; text-shadow:0 2px 3px #000a; transition:transform 1.2s ease-out, opacity 1.2s; }
   #help { position:fixed; right:10px; bottom:196px; font-size:13px; color:#fff; text-shadow:0 1px 3px #000; text-align:right; pointer-events:none; }
   .sep{flex:none;width:2px;background:#3a230f66;margin:0 4px;align-self:stretch}
   #isles { position:fixed; left:10px; top:72px; display:flex; flex-direction:column; gap:6px; }
@@ -83,6 +88,7 @@
   .tiers li { background:#0003; border-radius:6px; padding:4px 8px; opacity:.6; font-size:13px; } .tiers li small { display:block; }
   .tiers li.done { opacity:.85; } .tiers li.cur { opacity:1; outline:2px solid var(--gold); }
   .two { display:flex; gap:4px; } .two .tool { flex:1; }
+  .tool .pts img.ico { width:15px; height:15px; vertical-align:-3px; margin-right:2px; }
   .tool .pts { font-style:normal; background:var(--gold); color:var(--ink); border-radius:9px; padding:0 6px; margin-left:4px; }
   .tool.glow { box-shadow:0 0 0 2px var(--gold), 0 3px 0 #2a180a; }
   button.lvl { font:inherit; color:var(--paper); text-align:left; cursor:pointer; } button.lvl small { font-size:12px; opacity:.9; }
@@ -109,12 +115,12 @@
   <div class="title">Piraten-Imperium</div>
   <div class="spacer"></div>
   <div class="plank res">
-    <span title="Gold"><i class="i-gold"></i><em id="r-gold">0</em></span>
-    <span title="Holz"><i class="i-holz"></i><em id="r-holz">0</em></span>
-    <span title="Rum"><i class="i-rum"></i><em id="r-rum">0</em></span>
+    <span title="Gold"><img src="icons/gold.svg" alt="Gold"><em id="r-gold">0</em></span>
+    <span title="Holz"><img src="icons/holz.svg" alt="Holz"><em id="r-holz">0</em></span>
+    <span title="Rum"><img src="icons/rum.svg" alt="Rum"><em id="r-rum">0</em></span>
   </div>
-  <div class="plank lvl"><b id="lvl">Stufe 1</b><div class="bar"><div id="xp"></div></div></div>
-  <button class="plank lvl" id="t-village" title="Siedlungsstufe und Häuser"><b id="tier">Piratenlager</b><small id="pop">0 Einwohner</small></button>
+  <div class="plank lvl"><b><img class="ico" src="icons/ruhm.svg" alt="Ruhm"><span id="lvl">Stufe 1</span></b><div class="bar"><div id="xp"></div></div></div>
+  <button class="plank lvl" id="t-village" title="Siedlungsstufe und Häuser"><b id="tier">Piratenlager</b><small><img class="ico" src="icons/einwohner.svg" alt=""><span id="pop">0 Einwohner</span></small></button>
 </div>
 <div id="msg" class="plank"></div>
 <div id="tip"></div>

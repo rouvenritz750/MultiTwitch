@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" stroke-linecap="round">
+<g id="log">
+<path d="M17 46l7-5" stroke="#2a1a0c" stroke-width="28"/>
+<path d="M17 46l7-5" stroke="#8a5428" stroke-width="21"/>
+<circle cx="17" cy="46" r="12.5" fill="#e8b878" stroke="#2a1a0c" stroke-width="4"/>
+<circle cx="17" cy="46" r="6.5" fill="none" stroke="#b67a40" stroke-width="2.2"/>
+<circle cx="17" cy="46" r="1.8" fill="#b67a40"/>
+</g>
+<use href="#log" x="23"/>
+<use href="#log" x="11.5" y="-20"/>
+</svg>

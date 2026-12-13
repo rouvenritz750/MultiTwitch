@@ -32,6 +32,11 @@ const DEFS = {
   kontor:     { name: 'Hafenkontor',    cost: {},                                prod: null,         time: 0,  xp: 0,  lvl: 99, info: 'Ziel aller Wege', size: 2 },
 };
 const RES_NAME = { gold: 'Gold', holz: 'Holz', rum: 'Rum' };
+// eigene Icons in piraten/icons/: Schlüssel -> [Datei, alt-Text]
+const ICONS = { gold: ['gold', 'Gold'], holz: ['holz', 'Holz'], rum: ['rum', 'Rum'], pop: ['einwohner', 'Einwohner'], xp: ['ruhm', 'Ruhm'],
+  skill: ['skillpunkt', 'Skillpunkte'], att: ['angriff', 'Angriff'], def: ['verteidigung', 'Verteidigung'], siege: ['belagerung', 'Belagerung'], cargo: ['fracht', 'Laderaum'] };
+const iconUrl = k => new URL(`icons/${ICONS[k][0]}.svg`, import.meta.url).href;
+const icon = (k, alt = ICONS[k][1]) => `<img class="ico" src="icons/${ICONS[k][0]}.svg" alt="${alt}">`;
 const SAVE_KEY = 'piraten-imperium-v1';
 // Ruhm für die nächste Stufe steigt mit jeder Stufe (100, 160, 220 …): Inseln kommen erst nach gutem Aufbau
 const xpAt = L => 100 * (L - 1) + 30 * (L - 1) * (L - 2);
@@ -182,19 +187,11 @@ function badgeTexture(kind) {
   const x = c.getContext('2d');
   x.fillStyle = '#fff'; x.strokeStyle = '#3a230f'; x.lineWidth = 8;
   x.beginPath(); x.arc(64, 64, 54, 0, Math.PI * 2); x.fill(); x.stroke();
-  if (kind === 'gold') {
-    x.fillStyle = '#f2c230'; x.beginPath(); x.arc(64, 64, 34, 0, Math.PI * 2); x.fill();
-    x.strokeStyle = '#b8891a'; x.lineWidth = 6; x.stroke();
-    x.fillStyle = '#b8891a'; x.font = 'bold 40px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('$', 64, 66);
-  } else if (kind === 'holz') {
-    x.fillStyle = '#a06a3a'; x.fillRect(26, 48, 76, 32);
-    x.fillStyle = '#e0b07a'; x.beginPath(); x.arc(30, 64, 16, 0, Math.PI * 2); x.fill();
-    x.strokeStyle = '#7a4a22'; x.lineWidth = 3; x.beginPath(); x.arc(30, 64, 8, 0, Math.PI * 2); x.stroke();
-  } else {
-    x.fillStyle = '#7a3b16'; x.fillRect(48, 50, 32, 46); x.fillRect(57, 28, 14, 24);
-    x.fillStyle = '#f4e6c4'; x.fillRect(50, 62, 28, 16);
-  }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  // das Icon kommt asynchron: sobald es geladen ist, in die Plakette zeichnen und die Textur neu hochladen
+  const img = new Image();
+  img.onload = () => { x.drawImage(img, 26, 26, 76, 76); t.needsUpdate = true; };
+  img.src = iconUrl(kind);
   return t;
 }
 const BADGES = { gold: badgeTexture('gold'), holz: badgeTexture('holz'), rum: badgeTexture('rum') };
@@ -389,13 +386,16 @@ let mode = { kind: 'view' }; // view | build | path | demolish
 let ghost = null, ghostRot = 0;
 
 const BUILDABLE = Object.keys(DEFS).filter(k => k !== 'kontor');
+// Kosten als reiner Text (Meldungen, Tooltips ohne HTML)
 const costText = cost => Object.entries(cost).map(([k, v]) => `${v} ${RES_NAME[k]}`).join(' · ');
+// Kosten/Mengen als Icon + Zahl (HTML); alt-Text hält es zugänglich
+const costHtml = cost => `<span class="cost">${Object.entries(cost).map(([k, v]) => `<span>${icon(k)}${v}</span>`).join('')}</span>`;
 const canAfford = cost => Object.entries(cost).every(([k, v]) => state.res[k] >= v);
 
 function renderBuildBar(thumbs = {}) {
   const card = (id, name, cost) => `<button class="card" data-id="${id}" id="card-${id.replace(':', '-')}">
       ${thumbs[id] ? `<img src="${thumbs[id]}" alt="">` : '<img alt="">'}
-      <b>${name}</b><small>${costText(cost)}</small><small class="lv"></small></button>`;
+      <b>${name}</b><small>${costHtml(cost)}</small><small class="lv"></small></button>`;
   buildEl.innerHTML = PATH_ORDER.map(t => card('path:' + t, PATH_TYPES[t].name, PATH_TYPES[t].cost)).join('')
     + '<span class="sep"></span>' + BUILDABLE.map(id => card(id, DEFS[id].name, costOf(id))).join('');
 }
@@ -419,7 +419,7 @@ function updateHud() {
     el.querySelector('.lv').textContent = locked ? `Skill: ${SKILLS[PATH_SKILL[t]].name}` : d.info;
   }
   $('t-demolish').classList.toggle('on', mode.kind === 'demolish');
-  const fp = freePoints(); $('t-skills').innerHTML = `Skills${fp > 0 ? ` <em class="pts">${fp}</em>` : ''}`; $('t-skills').classList.toggle('glow', fp > 0);
+  const fp = freePoints(); $('t-skills').innerHTML = `Skills${fp > 0 ? ` <em class="pts">${icon('skill', 'freie Skillpunkte:')}${fp}</em>` : ''}`; $('t-skills').classList.toggle('glow', fp > 0);
   $('tier').textContent = TIERS[state.tier].name; $('pop').textContent = `${population()} Einwohner`;
   gridMeshes.forEach((m, id) => m.visible = (mode.kind === 'build' || mode.kind === 'path') && owned(id));
   updateIsleUi();
@@ -429,9 +429,11 @@ function message(text) {
   const m = $('msg'); m.textContent = text; m.style.display = 'block';
   clearTimeout(msgTimer); msgTimer = setTimeout(() => m.style.display = 'none', 2400);
 }
-function floatText(text, pos) {
+// html: optionale Variante mit Icons (Text bleibt als Fallback/aria-label)
+function floatText(text, pos, html) {
   const v = pos.clone().project(camera);
-  const el = document.createElement('div'); el.className = 'float'; el.textContent = text;
+  const el = document.createElement('div'); el.className = 'float';
+  if (html) { el.innerHTML = html; el.setAttribute('aria-label', text); } else el.textContent = text;
   el.style.left = ((v.x + 1) / 2 * innerWidth - 30) + 'px'; el.style.top = ((1 - v.y) / 2 * innerHeight) + 'px';
   document.body.appendChild(el);
   requestAnimationFrame(() => { el.style.transform = 'translateY(-60px)'; el.style.opacity = '0'; });
@@ -536,7 +538,7 @@ function onHover(e) {
   const left = Math.ceil((prodTime(o.b) * 1000 - (Date.now() - o.b.start)) / 1000);
   const [k, v] = yieldOf(o.b);
   const colony = isleOf(o.b) !== 0;
-  showTip(e, `<b>${name}</b><br>${left > 0 ? `+${v} ${RES_NAME[k]} in ${left} s` : colony ? 'Wartet: Inselkontor voll' : `Bereit: Klicken für +${v} ${RES_NAME[k]}`}<br><small>${colony ? 'Ertrag geht ins Inselkontor, Handelsschiffe bringen ihn heim. ' : ''}${transportText(o.b)}${o.b.type === 'hut' ? `<br>${houseOf(o.b).pop} Bewohner${o.b.tier === 3 ? '' : ' · Klicken (wenn nicht bereit): ausbauen'}` : ''}</small>`);
+  showTip(e, `<b>${name}</b><br>${left > 0 ? `+${v} ${icon(k)} in ${left} s` : colony ? 'Wartet: Inselkontor voll' : `Bereit: Klicken für +${v} ${icon(k)}`}<br><small>${colony ? 'Ertrag geht ins Inselkontor, Handelsschiffe bringen ihn heim. ' : ''}${transportText(o.b)}${o.b.type === 'hut' ? `<br>${houseOf(o.b).pop} Bewohner${o.b.tier === 3 ? '' : ' · Klicken (wenn nicht bereit): ausbauen'}` : ''}</small>`);
 }
 
 function placePath(c) {
@@ -601,7 +603,7 @@ function onClick(e) {
   if (isReady(o.b)) {
     const [k, v] = yieldOf(o.b);
     state.res[k] += v; o.b.start = Date.now(); o.wasReady = false;
-    floatText(`+${v} ${RES_NAME[k]}`, o.badge.position);
+    floatText(`+${v} ${RES_NAME[k]}`, o.badge.position, `+${v} ${icon(k)}`);
     fx.play(k === 'gold' ? 'coin-drop' : 'poof', new THREE.Vector3(o.group.position.x, o.top + 0.3, o.group.position.z), { scale: 1.5, fx: { seed: o.b.id + state.xp } });
     gainXp(Math.ceil(d.xp / 5));
     o.born = performance.now() - 200;
@@ -610,7 +612,7 @@ function onClick(e) {
 }
 function gainXp(n, pos) {
   const before = level(); state.xp += n;
-  if (pos) floatText(`+${n} Ruhm`, pos);
+  if (pos) floatText(`+${n} Ruhm`, pos, `+${n} ${icon('xp')}`);
   if (level() > before) {
     const L = level(), news = [...Object.values(DEFS), ...Object.values(SHIPS)].filter(d => d.lvl === L && !d.skill).map(d => d.name)
       .concat(ISLES.filter(d => d.lvl === L).map(d => d.name + ' (Insel)'));
@@ -786,14 +788,14 @@ function fillPanel(isl) {
         : !n ? '<p class="bad">Keine Truppen bereit. Rekrutiere sie im Heer (Kaserne).</p>'
         : `<p>Landungstrupp (${o.slots}/${transportCap().all} Plätze): ${UNIT_ORDER.filter(k => pick[k]).map(k => `${pick[k]} ${UNITS[k].name}`).join(', ')}</p>
       <p>1. Seegefecht: Eskorte ${ok(o.escort >= o.guard, o.escort)} gegen ${o.guard}<br>
-      2. Belagerung: ${o.siege} zerstört ${Math.min(o.walls, o.siege)} von ${o.walls} Mauern<br>
-      3. Sturm: Angriff ${ok(o.att >= o.def, o.att)} gegen Verteidigung ${o.def}</p>
-      <p>${verdict}<br><small>Proviant: ${costText(prov)}. Kriegsschiffe begleiten als Eskorte. Kavallerie braucht Pferdetransporter.</small></p>`}`;
+      2. Belagerung: ${icon('siege')} ${o.siege} zerstört ${Math.min(o.walls, o.siege)} von ${o.walls} Mauern<br>
+      3. Sturm: ${icon('att')} ${ok(o.att >= o.def, o.att)} gegen ${icon('def')} ${o.def}</p>
+      <p>${verdict}<br><small>Proviant: ${costHtml(prov)}. Kriegsschiffe begleiten als Eskorte. Kavallerie braucht Pferdetransporter.</small></p>`}`;
     const go = !inv && n && o.escort >= o.guard && o.att >= o.def * 0.85 && canAfford(prov);
     btn = `<button class="plank tool${go ? '' : ' off'}" id="isle-go">${d.navy ? 'Festung stürmen' : 'Landung starten'}</button>`;
   } else {
     const tierNeed = ISLE_TIER[d.id] || 1;
-    body = `<p>Unbewohnt. ${d.info}</p><p>Besiedeln kostet ${costText(d.cost)}${level() < d.lvl ? `<br><b class="bad">ab Stufe ${d.lvl}</b>` : ''}${state.tier < tierNeed ? `<br><b class="bad">Siedlung muss ${TIERS[tierNeed].name} sein</b>` : ''}</p>`;
+    body = `<p>Unbewohnt. ${d.info}</p><p>Besiedeln kostet ${costHtml(d.cost)}${level() < d.lvl ? `<br><b class="bad">ab Stufe ${d.lvl}</b>` : ''}${state.tier < tierNeed ? `<br><b class="bad">Siedlung muss ${TIERS[tierNeed].name} sein</b>` : ''}</p>`;
     btn = `<button class="plank tool${level() >= d.lvl && state.tier >= tierNeed && canAfford(d.cost) ? '' : ' off'}" id="isle-go">Besiedeln</button>`;
   }
   setHtml(panel, `<button class="x" id="isle-x" aria-label="Schließen">✕</button><h3>${d.name}</h3>${body}${btn}`);
@@ -1133,7 +1135,7 @@ function tradeStep(o, def, dt) {
       const c = o.cargo || {}, parts = Object.entries(c).filter(([, v]) => v > 0);
       for (const [r, v] of parts) state.res[r] += v;
       if (parts.length && o.ship.w.position.distanceTo(cam.target) < 90) {
-        floatText(parts.map(([r, v]) => `+${v} ${RES_NAME[r]}`).join(' '), o.ship.w.position.clone().setY(5));
+        floatText(parts.map(([r, v]) => `+${v} ${RES_NAME[r]}`).join(' '), o.ship.w.position.clone().setY(5), parts.map(([r, v]) => `+${v} ${icon(r)}`).join(' '));
         fx.play('coin-drop', o.ship.w.position.clone().setY(3), { scale: 1.5 });
       }
       o.cargo = null; o.phase = 'idle'; updateHud();
@@ -1196,17 +1198,17 @@ function renderFleet() {
   const card = k => {
     const d = SHIPS[k], n = state.ships.filter(s => s.type === k).length, lock = lockText(d), off = !yard || lock || !canAfford(shipCost(d));
     return `<div class="scard${off ? ' off' : ''}">${thumbs['ship:' + k] ? `<img src="${thumbs['ship:' + k]}" alt="">` : ''}
-      <b>${d.name}</b><small>${d.kind === 'trade' ? `Laderaum ${tradeCap(d)}` : d.kind === 'troop' ? `${d.slots} Plätze` : `Stärke ${Math.round(d.str * warMult())}`} · ${d.info}</small>
-      <small>${costText(shipCost(d))}</small>
+      <b>${d.name}</b><small>${d.kind === 'trade' ? `${icon('cargo')} ${tradeCap(d)}` : d.kind === 'troop' ? `${d.slots} Plätze` : `${icon('att', 'Stärke')} ${Math.round(d.str * warMult())}`} · ${d.info}</small>
+      <small>${costHtml(shipCost(d))}</small>
       ${lock ? `<small class="bad">${lock}</small>` : `<button class="plank tool" data-build="${k}">Bauen</button>`}
       ${n ? `<em>${n}×</em>` : ''}</div>`;
   };
   const idle = tradeShips().filter(s => s.route == null).length;
   const routes = colonies().map(d => {
     const st = storeOf(d.id), full = Math.max(st.gold, st.holz, st.rum) >= storeCap();
-    return `<div class="route"><b>${d.name}</b> <span class="${full ? 'bad' : ''}">Lager: ${Math.floor(st.gold)} Gold · ${Math.floor(st.holz)} Holz · ${Math.floor(st.rum)} Rum${full ? ' (voll!)' : ''}</span>
+    return `<div class="route"><b>${d.name}</b> <span class="${full ? 'bad' : ''}">Lager: ${costHtml({ gold: Math.floor(st.gold), holz: Math.floor(st.holz), rum: Math.floor(st.rum) })}${full ? ' (voll!)' : ''}</span>
       <span class="ctl"><button class="plank tool" data-route="${d.id}" data-d="-1" aria-label="Schiff abziehen">−</button>
-      ${shipsOn(d.id)} Schiffe · ${capOn(d.id)} Laderaum
+      ${shipsOn(d.id)} Schiffe · ${icon('cargo')} ${capOn(d.id)}
       <button class="plank tool" data-route="${d.id}" data-d="1" aria-label="Schiff zuteilen">+</button></span></div>`;
   }).join('') || '<p><small>Noch keine Kolonie. Sobald du eine Insel besiedelst, bringt eine kostenlose Fleute ihre Waren nach Hause.</small></p>';
   setHtml(fleetEl, `<button class="x" id="fleet-x" aria-label="Schließen">✕</button><h3>Flotte &amp; Handel</h3>
@@ -1215,7 +1217,7 @@ function renderFleet() {
     <h4>Kriegsschiffe</h4><div class="srow">${SHIP_ORDER.filter(k => SHIPS[k].kind === 'war').map(card).join('')}</div>
     <h4>Truppentransporter</h4><div class="srow">${SHIP_ORDER.filter(k => SHIPS[k].kind === 'troop').map(card).join('')}</div>
     <h4>Handelsrouten</h4>${routes}<p><small>Im Hafen frei: ${idle} Handelsschiffe · Inselkontore fassen je ${storeCap()} pro Ware.</small></p>
-    <h4>Kriegsflotte</h4><p>${warships().length} Schiffe · Stärke ${fleetStr()}<br><small>Kreuzt vor der Schädelbucht, fängt Angreifer vor jeder deiner Inseln ab und begleitet Landungen als Eskorte.</small></p>`);
+    <h4>Kriegsflotte</h4><p>${warships().length} Schiffe · Stärke ${icon('att', '')} ${fleetStr()}<br><small>Kreuzt vor der Schädelbucht, fängt Angreifer vor jeder deiner Inseln ab und begleitet Landungen als Eskorte.</small></p>`);
 }
 fleetEl.addEventListener('click', e => {
   if (e.target.id === 'fleet-x') { fleetEl.hidden = true; return; }
@@ -1266,10 +1268,10 @@ function renderSkills() {
       const st = skillState(k);
       const why = st === 'need' ? `braucht „${SKILLS[s.need].name}“` : st === 'lvl' ? `ab Stufe ${s.lvl}` : st === 'pts' ? `${s.pts} Punkt${s.pts > 1 ? 'e' : ''} nötig` : '';
       return `<div class="skill ${st}"><b>${s.name}</b><small>${s.info}</small>
-        ${st === 'own' ? '<small class="ok">gelernt</small>' : st === 'ready' ? `<button class="plank tool" data-skill="${k}">Lernen · ${s.pts} P</button>` : `<small class="bad">${why}</small>`}</div>`;
+        ${st === 'own' ? '<small class="ok">gelernt</small>' : st === 'ready' ? `<button class="plank tool" data-skill="${k}">Lernen · ${s.pts} ${icon('skill', 'P')}</button>` : `<small class="bad">${why}</small>`}</div>`;
     }).join('')}</div>`).join('');
   setHtml(el, `<button class="x" aria-label="Schließen">✕</button><h3>Skill-Baum</h3>
-    <p>Freie Skillpunkte: <b>${freePoints()}</b> von ${skillPoints()}<br><small>Punkte gibt es für jede Spielerstufe, jede Siedlungsstufe und 2 für jede eroberte Insel.</small></p>
+    <p>${icon('skill', '')} Freie Skillpunkte: <b>${freePoints()}</b> von ${skillPoints()}<br><small>Punkte gibt es für jede Spielerstufe, jede Siedlungsstufe und 2 für jede eroberte Insel.</small></p>
     <div class="trees">${cols}</div>`);
 }
 $('skills').addEventListener('click', e => {
@@ -1292,9 +1294,9 @@ function renderVillage() {
   const ok = (v, t) => `<span class="${v ? 'ok' : 'bad'}">${v ? '✓' : '✗'} ${t}</span>`;
   const steps = TIERS.slice(1).map((t, i) => `<li class="${i + 1 === state.tier ? 'cur' : i + 1 < state.tier ? 'done' : ''}"><b>${i + 1}. ${t.name}</b><small>${t.info}</small></li>`).join('');
   setHtml(el, `<button class="x" aria-label="Schließen">✕</button><h3>${TIERS[state.tier].name}</h3>
-    <p>${population()} Einwohner · ${counts[0]} Hütten · ${counts[1]} Bürgerhäuser · ${counts[2]} Kapitänshäuser</p>
+    <p>${icon('pop', '')} ${population()} Einwohner · ${counts[0]} Hütten · ${counts[1]} Bürgerhäuser · ${counts[2]} Kapitänshäuser</p>
     <ol class="tiers">${steps}</ol>
-    ${c ? `<h4>Aufstieg ${state.tier + 1 === 2 ? 'zum' : 'zur'} ${c.next.name}</h4><p>${ok(c.pop, `${c.next.pop} Einwohner (jetzt ${population()})`)}<br>${c.need.map(([t, v]) => ok(v, NEED_NAME[t])).join('<br>')}<br>Kosten: ${costText(c.next.cost)}</p>
+    ${c ? `<h4>Aufstieg ${state.tier + 1 === 2 ? 'zum' : 'zur'} ${c.next.name}</h4><p>${ok(c.pop, `${c.next.pop} Einwohner (jetzt ${population()})`)}<br>${c.need.map(([t, v]) => ok(v, NEED_NAME[t])).join('<br>')}<br>Kosten: ${costHtml(c.next.cost)}</p>
       <button class="plank tool${c.ok ? '' : ' off'}" id="tier-up">Aufsteigen</button>` : '<p class="ok">Höchste Stufe erreicht. Deine Hauptstadt ist die Perle der Karibik!</p>'}
     <h4>Häuser ausbauen</h4><p><small>Klicke auf eine Hütte (wenn sie gerade nichts zum Einsammeln hat). Piratenhütte (4 Bewohner, 15 Gold) → Bürgerhaus (10 Bewohner, 35 Gold, ab Fischerdorf, braucht Weganschluss) → Kapitänshaus (20 Bewohner, 80 Gold, ab Hafenstadt, braucht Holzbohlenweg oder besser und eine Taverne auf der Insel).</small></p>
     <button class="plank tool" id="up-all">Alle möglichen Hütten ausbauen</button>`);
@@ -1341,8 +1343,8 @@ function fillHouse() {
   const b = panelHouse; if (!b) return;
   const h = houseOf(b), next = HOUSE[(b.tier || 1) + 1], block = houseBlock(b);
   setHtml(bpanel, `<button class="x" id="house-x" aria-label="Schließen">✕</button><h3>${h.name}</h3>
-    <p>${h.pop} Bewohner · ${yieldOf(b)[1]} Gold je Ernte</p>
-    ${next ? `<p>Ausbau zum <b>${next.name}</b>: ${next.pop} Bewohner, ${next.gold} Gold<br>Kosten: ${costText(next.cost)}${block ? `<br><b class="bad">${block}</b>` : ''}</p>
+    <p>${icon('pop', '')} ${h.pop} Bewohner · ${icon('gold')} ${yieldOf(b)[1]} je Ernte</p>
+    ${next ? `<p>Ausbau zum <b>${next.name}</b>: ${icon('pop', '')} ${next.pop} Bewohner, ${icon('gold')} ${next.gold} je Ernte<br>Kosten: ${costHtml(next.cost)}${block ? `<br><b class="bad">${block}</b>` : ''}</p>
       <button class="plank tool${!block && canAfford(next.cost) ? '' : ' off'}" id="house-up">Ausbauen</button>` : '<p class="ok">Prächtiger geht es nicht.</p>'}`);
 }
 bpanel.addEventListener('click', e => {
@@ -1401,14 +1403,14 @@ function renderArmy() {
   const card = k => {
     const u = UNITS[k], n = state.army[k] || 0, lock = !has(u.skill) ? `Skill: ${SKILLS[u.skill].name}` : !state.buildings.some(b => b.type === u.at) ? `braucht ${DEFS[u.at].name}` : '';
     return `<div class="scard${lock || !canAfford(u.cost) ? ' off' : ''}">${thumbs['unit:' + k] ? `<img src="${thumbs['unit:' + k]}" alt="">` : ''}
-      <b>${u.name}</b><small>Angriff ${u.att}${u.siege ? ` · Belagerung ${u.siege}` : ''} · ${u.slots} Platz${u.slots > 1 ? 'e' : ''}<br>${u.info}</small><small>${costText(u.cost)}</small>
+      <b>${u.name}</b><small>${icon('att')} ${u.att}${u.siege ? ` · ${icon('siege')} ${u.siege}` : ''} · ${u.slots} Platz${u.slots > 1 ? 'e' : ''}<br>${u.info}</small><small>${costHtml(u.cost)}</small>
       ${lock ? `<small class="bad">${lock}</small>` : `<span class="two"><button class="plank tool" data-rec="${k}" data-n="1">+1</button><button class="plank tool" data-rec="${k}" data-n="5">+5</button></span>`}
       ${n ? `<em>${n}×</em>` : ''}</div>`;
   };
   const targets = ISLES.filter(d => state.isles[d.id] === 'navy');
   setHtml(el, `<button class="x" aria-label="Schließen">✕</button><h3>Heer</h3>
     ${has('h1') ? '' : '<p class="bad">Lerne im Skill-Baum „Heer: Kaserne“, dann baue eine Kaserne.</p>'}
-    <p>Angriff <b>${attackOf(state.army)}</b> · Belagerung <b>${siegeOf(state.army)}</b> · Plätze ${used}/${armyCap()}${has('h7') ? ' · Drill +25 %' : ''}<br>
+    <p>${icon('att', '')} Angriff <b>${attackOf(state.army)}</b> · ${icon('siege', '')} Belagerung <b>${siegeOf(state.army)}</b> · Plätze ${used}/${armyCap()}${has('h7') ? ' · Drill +25 %' : ''}<br>
     <small>Truppenschiffe: ${troopShips().length} · ${cap.all} Plätze (davon ${cap.horse} für Pferde). Daheim verteidigt das halbe Heer die Schädelbucht mit.</small></p>
     <h4>Fußtruppen &amp; Reiter</h4><div class="srow">${['entermann', 'musketier', 'reiter'].map(card).join('')}</div>
     <h4>Kriegsmaschinen</h4><div class="srow">${['katapult', 'moerser', 'raketen'].map(card).join('')}</div>
