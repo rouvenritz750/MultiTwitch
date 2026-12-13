@@ -35,7 +35,7 @@
   .card.sel { outline:3px solid var(--gold); transform:translateY(-4px); }
   .card.off { opacity:.5; }
   .card:focus-visible, .tool:focus-visible, a:focus-visible { outline:3px solid #fff; }
-  .tools { display:flex; flex-direction:column; gap:8px; position:fixed; left:10px; bottom:172px; }
+  .tools { display:flex; flex-direction:column; gap:8px; position:fixed; left:10px; bottom:172px; z-index:2; }
   .tool { min-width:44px; min-height:44px; font:700 14px Outfit, sans-serif; cursor:pointer; }
   .tool.on { background:linear-gradient(#c84236,#8e2119); }
   #tip { position:fixed; pointer-events:none; background:var(--paper); border:2px solid #3a230f; border-radius:8px; padding:6px 10px; font-size:14px; display:none; box-shadow:0 4px 10px #0005; max-width:240px; }
@@ -64,11 +64,24 @@
   #diff .opt { font:inherit; color:var(--paper); text-align:left; cursor:pointer; padding:10px; }
   #diff .opt b { display:block; font-size:17px; } #diff .opt small { display:block; font-size:13px; opacity:.9; }
   #diff .opt:hover { filter:brightness(1.15); }
+  #fleet { position:fixed; right:10px; top:178px; bottom:180px; width:min(560px, calc(100% - 200px)); overflow-y:auto; color:var(--paper); z-index:3; }
+  #fleet h3 { margin:2px 0 4px; font-family:'Pirata One', serif; font-weight:400; font-size:28px; }
+  #fleet h4 { margin:12px 0 6px; font-size:15px; border-bottom:1px solid #f4e6c444; padding-bottom:2px; }
+  #fleet p { margin:4px 0; font-size:14px; } #fleet .bad { color:#ffb0a8; }
+  #fleet .x { position:absolute; right:6px; top:6px; background:none; border:0; color:var(--paper); font-size:18px; cursor:pointer; min-width:36px; min-height:36px; }
+  .srow { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+  .scard { position:relative; background:#0003; border:1px solid #f4e6c433; border-radius:8px; padding:6px; text-align:center; font-size:13px; }
+  .scard img { width:100%; height:auto; aspect-ratio:184/140; display:block; }
+  .scard b { display:block; } .scard small { display:block; opacity:.9; line-height:1.25; }
+  .scard .tool { margin-top:4px; width:100%; color:var(--paper); min-height:36px; }
+  .scard.off .tool { opacity:.55; } .scard em { position:absolute; top:4px; right:6px; font-style:normal; font-weight:700; background:var(--gold); color:var(--ink); border-radius:10px; padding:0 6px; }
+  .route { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; font-size:14px; padding:4px 0; border-bottom:1px dashed #f4e6c433; }
+  .route .ctl { margin-left:auto; display:flex; gap:6px; align-items:center; } .route .tool { min-width:36px; min-height:36px; color:var(--paper); padding:0; }
   [hidden] { display:none !important; }
   #load { position:fixed; inset:0; display:grid; place-items:center; background:#0f5d6e; color:var(--paper); font-family:'Pirata One', serif; font-size:34px; z-index:9; }
   @media (max-width:640px){ .title{font-size:22px} .res{gap:8px;font-size:15px} #help{display:none} .lvl{min-width:100px}
     #isles{top:118px} .isle{min-width:0;padding:4px 8px} .isle small{display:none} #threat{top:118px;max-width:170px;font-size:12px}
-    #isle-panel{left:10px;right:10px;width:auto;top:auto;bottom:180px} #diff .opts{grid-template-columns:1fr} }
+    #isle-panel{left:10px;right:10px;width:auto;top:auto;bottom:180px} #fleet{left:10px;right:10px;width:auto;top:118px} .srow{grid-template-columns:1fr 1fr} #diff .opts{grid-template-columns:1fr} }
 </style>
 </head>
 <body>
@@ -90,10 +103,12 @@
 <div id="isles" aria-label="Inseln"></div>
 <div id="threat" class="plank"></div>
 <div id="isle-panel" class="plank" hidden></div>
+<div id="fleet" class="plank" hidden></div>
 <div id="diff" hidden><div class="plank box"><h2>Kronmarine</h2><p></p><div class="opts"></div></div></div>
 <div id="help">Ziehen: Karte bewegen · Rad/Pinch: Zoom<br>Q/E oder rechte Maustaste: drehen · R: Gebäude drehen · Esc: abbrechen<br>Inseln links: hinfliegen, besiedeln, erobern<br>Wege: Karte wählen, gedrückt halten und ziehen</div>
 <div class="hud" id="bottom">
   <div class="tools">
+    <button class="plank tool" id="t-fleet" title="Schiffe bauen, Handelsrouten">Flotte</button>
     <button class="plank tool" id="t-demolish" title="Gebäude abreißen">Abreißen</button>
     <button class="plank tool" id="t-reset" title="Neues Spiel">Neu</button>
   </div>

@@ -7,6 +7,7 @@ import * as K from './kit.js';
 import { createPathSample } from './paths.js';
 import { createPixelFx, PIXEL_FX } from './fx.js';
 import { createGalleon, createSloop, createRowboat, createSkullIsland } from './models-detail.js';
+import { createFluyt, createMerchantman, createBrigantine, createWarGalleon } from './ships.js';
 import { createNavyFrigate, createShipOfLine, createNavyCutter, createNavyFort, createNavyOutpost, createMarine } from './navy.js';
 import { createOuterIsland, ISLES } from './islands.js';
 // Insel als Exponat: um den Ursprung statt an ihrer Spielposition
@@ -32,6 +33,7 @@ export const THEMES = [
     { id: 'fisher', name: 'Fischerhütte', make: B.createFisherHut },
     { id: 'tower', name: 'Wachturm', make: B.createWatchtower },
     { id: 'fort', name: 'Kanonen-Fort', make: B.createFort },
+    { id: 'shipyard', name: 'Werft', make: B.createShipyard },
     { id: 'lighthouse', name: 'Leuchtturm', make: B.createLighthouse },
     { id: 'dock', name: 'Hafensteg', make: B.createDock },
   ] },
@@ -51,10 +53,14 @@ export const THEMES = [
     { id: 'path-plank', name: 'Holzbohlenweg', make: () => createPathSample('plank') },
     { id: 'path-stone', name: 'Pflasterstraße', make: () => createPathSample('stone') },
   ] },
-  { key: 'S', name: 'Schiffe', items: [
-    { id: 'galleon', name: 'Galeone', make: createGalleon },
-    { id: 'sloop', name: 'Schaluppe', make: createSloop },
+  { key: 'S', name: 'Schiffe der Piraten (Handel & Krieg)', items: [
     { id: 'rowboat', name: 'Ruderboot', make: createRowboat },
+    { id: 'sloop', name: 'Handelsschaluppe', make: createSloop },
+    { id: 'fluyt', name: 'Fleute (Handel)', make: createFluyt },
+    { id: 'merchant', name: 'Kauffahrer (Handel)', make: createMerchantman },
+    { id: 'brig', name: 'Kaperbrigantine (Krieg)', make: createBrigantine },
+    { id: 'galleon', name: 'Kriegsgaleone', make: createGalleon },
+    { id: 'black', name: 'Schwarze Galeone (Flaggschiff)', make: createWarGalleon },
   ] },
   { key: 'M', name: 'Kronmarine (Gegenspieler)', items: [
     { id: 'navy-cutter', name: 'Marine-Kutter', make: createNavyCutter },
@@ -97,7 +103,7 @@ THEMES.forEach(t => t.items.forEach((it, i) => { it.code = t.key + (i + 1); it.t
 // Gebäude für das Spiel
 export const BUILDINGS = {
   kontor: B.createKontor, hut: B.createHut, lumber: B.createLumberCamp, distillery: B.createDistillery,
-  tavern: B.createTavern, fisher: B.createFisherHut, tower: B.createWatchtower, fort: B.createFort,
+  tavern: B.createTavern, fisher: B.createFisherHut, tower: B.createWatchtower, fort: B.createFort, shipyard: B.createShipyard,
   palm: () => N.createPalm(11, 5.2), flowers: () => N.createBush(7, 0.9, true),
   chest: () => { const c = K.createChest(); c.scale.setScalar(1.3); return c; },
 };

@@ -471,3 +471,66 @@ export function createDock() {
   g.add(cyl(0.03, 0.04, 1.2, W.dark, 5, 0.45, Y + 0.6, L + 0.95)); g.add(lantern(0.45, Y + 1.25, L + 0.95, 0.6));
   return finish(g, 'Hafensteg');
 }
+
+/* ---------- Werft (2 × 2 Bauplätze): Helling mit Schiff im Bau, Kran, Werkstatt ---------- */
+
+export function createShipyard() {
+  const g = new THREE.Group(), r = rng(121);
+  // Boden: festgestampfter Sand mit Bohlen
+  g.add(box(5.4, 0.08, 5.4, 0xc9ae74, 0, 0.04, 0));
+  // Helling: geneigte Bohlenbahn zur Vorderseite (+z)
+  const slip = new THREE.Group(); slip.position.set(0.4, 0.08, 0.3); slip.rotation.x = 0.05; g.add(slip);
+  for (let i = 0; i < 22; i++) slip.add(box(2.0, 0.06, 0.2, tint(W.pale, r, 0.2), 0, 0.03, -2.3 + i * 0.22));
+  for (const x of [-0.5, 0.5]) slip.add(box(0.12, 0.12, 4.9, W.dark, x, 0.1, 0));
+  // Schiffsrumpf im Bau: Kiel, Steven, Spanten, erste Planken
+  const hull = new THREE.Group(); hull.position.set(0, 0.55, 0); hull.rotation.y = Math.PI / 2; slip.add(hull);
+  const L = 4.2, hw = x => 0.85 * Math.sqrt(Math.max(0.02, 1 - Math.pow(Math.abs(x) / (L / 2), 2.2)));
+  hull.add(box(L, 0.14, 0.14, W.dark, 0, -0.35, 0));
+  for (let i = 0; i < 4; i++) { const st = box(0.12, 0.25, 0.12, W.dark, L / 2 - 0.05 + i * 0.03, -0.25 + i * 0.25, 0); hull.add(st); }
+  hull.add(box(0.12, 1.1, 0.12, W.dark, -L / 2, 0.15, 0));
+  for (let x = -L / 2 + 0.35; x < L / 2 - 0.2; x += 0.38) {
+    const w = hw(x);
+    const curve = new THREE.CatmullRomCurve3([-1, -0.7, -0.3, 0, 0.3, 0.7, 1].map(s => new THREE.Vector3(x, -0.35 + Math.pow(Math.abs(s), 1.6) * 1.1, s * w)));
+    hull.add(mesh(new THREE.TubeGeometry(curve, 12, 0.045, 4), 0xa0703f));
+  }
+  for (const s of [-1, 1]) for (const lv of [0.15, 0.35]) {
+    const curve = new THREE.CatmullRomCurve3([-1.7, -1, 0, 1, 1.7].map(x => new THREE.Vector3(x, -0.35 + Math.pow(lv, 1.6) * 1.1 + 0.05, s * hw(x) * lv * 1.05 + s * 0.03)));
+    hull.add(mesh(new THREE.TubeGeometry(curve, 16, 0.05, 4), 0x8a5a33));
+  }
+  // Stützen und Gerüst
+  for (const x of [-1.4, 0, 1.4]) for (const s of [-1, 1]) { const p = box(0.07, 0.9, 0.07, W.dark, x, 0.05, s * 0.95); p.rotation.x = -s * 0.35; hull.add(p); }
+  for (const s of [-1, 1]) {
+    for (const x of [-1.8, -0.6, 0.6, 1.8]) hull.add(box(0.08, 1.5, 0.08, W.mid, x, 0.4, s * 1.25));
+    hull.add(box(4.0, 0.06, 0.3, W.pale, 0, 0.75, s * 1.25));
+  }
+  // Kran mit Last
+  const crane = new THREE.Group(); crane.position.set(-1.9, 0.08, -1.6); g.add(crane);
+  crane.add(box(0.18, 3.6, 0.18, W.dark, 0, 1.8, 0));
+  for (const [dx, dz] of [[0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) { const s = box(0.07, 1.2, 0.07, W.dark, dx * 0.6, 0.5, dz * 0.6); s.rotation.set(dz * 0.9, 0, -dx * 0.9); crane.add(s); }
+  const jib = new THREE.Group(); jib.position.y = 3.4; crane.add(jib);
+  const arm = box(2.6, 0.12, 0.12, W.mid, 1.1, 0, 0); arm.rotation.z = 0.3; jib.add(arm);
+  jib.add(rope([V(2.3, 0.65, 0), V(2.3, -1.9, 0)], 0.015));
+  const load = createCrate(0.36, r); load.position.set(2.3, -2.2, 0); jib.add(load);
+  jib.add(rope([V(0, 0.2, 0), V(2.2, 0.62, 0)], 0.012));
+  // Werkstatt mit Pultdach
+  const shed = new THREE.Group(); shed.position.set(-1.7, 0.08, 1.3); g.add(shed);
+  for (const [x, z] of [[-0.7, -0.6], [0.7, -0.6], [-0.7, 0.6], [0.7, 0.6]]) shed.add(box(0.1, z < 0 ? 1.55 : 1.25, 0.1, W.dark, x, (z < 0 ? 1.55 : 1.25) / 2, z));
+  const sr = new THREE.Group(); sr.position.set(0, 1.42, 0); sr.rotation.x = 0.25; shed.add(sr);
+  for (let i = 0; i < 10; i++) sr.add(box(0.17, 0.05, 1.6, tint(0x8a6a48, r, 0.25), -0.78 + i * 0.17, 0, 0));
+  shed.add(box(1.3, 0.08, 0.5, W.light, 0, 0.75, -0.3));
+  for (const x of [-0.5, 0.5]) shed.add(box(0.08, 0.75, 0.08, W.dark, x, 0.37, -0.3));
+  // Sägegrube, Holzstapel, Planken, Teerfass
+  const pile = logPile(10, 2.2, 0.13, r); pile.position.set(1.9, 0.08, -1.8); pile.rotation.y = Math.PI / 2; g.add(pile);
+  for (let i = 0; i < 6; i++) g.add(box(2.0, 0.05, 0.22, tint(W.pale, r, 0.15), 2.05, 0.12 + i * 0.055, 1.6 + (i % 2) * 0.05));
+  const tar = createBarrel(0x1d1a18); tar.position.set(-0.9, 0.08, 2.2); g.add(tar);
+  g.add(fire(-0.4, 0.1, 2.3, 0.7));
+  g.add(cyl(0.18, 0.2, 0.3, W.iron, 10, -0.4, 0.4, 2.3));
+  // Arbeiter
+  [[0.4, 1.0, -0.3, 2], [1.4, 0.08, 1.2, 5], [-1.6, 0.08, 1.0, 7], [-1.2, 0.08, -0.9, 3]].forEach(([x, y, z, seed], i) => {
+    const p = createPirate(seed); p.position.set(x, y, z); p.rotation.y = i * 1.3; g.add(p);
+  });
+  const fp = flagPole(2.4, 0.9); fp.position.set(2.4, 0.08, 2.4); g.add(fp);
+  g.add(lantern(-1.7, 1.2, 1.95, 0.6));
+  g.userData.update = t => { jib.rotation.y = Math.sin(t * 0.35) * 0.6; load.position.y = -2.2 + Math.sin(t * 0.7) * 0.5; };
+  return finish(g, 'Werft');
+}

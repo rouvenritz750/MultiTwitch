@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { createIsland, createSky, addLights, buildCells, ISLAND } from '../shared/models.js';
 import { BUILDINGS } from '../shared/catalog.js';
 import { createPathTile, createPathSample, PATH_TYPES, PATH_ORDER } from '../shared/paths.js';
-import { createGalleon } from '../shared/models-detail.js';
+import { createGalleon, createSloop } from '../shared/models-detail.js';
+import { createFluyt, createMerchantman, createBrigantine, createWarGalleon } from '../shared/ships.js';
 import { createPirate } from '../shared/kit.js';
 import { createFxLayer } from '../shared/fx.js';
 import { ISLES, createOuterIsland } from '../shared/islands.js';
@@ -22,30 +23,38 @@ const DEFS = {
   palm:       { name: 'Palme',          cost: { gold: 10 },                      prod: null,         time: 0,  xp: 2,  lvl: 1, info: 'Deko' },
   flowers:    { name: 'Blütenbusch',    cost: { gold: 8 },                       prod: null,         time: 0,  xp: 1,  lvl: 1, info: 'Deko' },
   chest:      { name: 'Schatztruhe',    cost: { gold: 150 },                     prod: null,         time: 0,  xp: 30, lvl: 1, info: 'Deko, Ruhm' },
+  shipyard:   { name: 'Werft',          cost: { gold: 250, holz: 150 },          prod: null,         time: 0,  xp: 40, lvl: 4, info: 'Baut Schiffe · 2×2', size: 2 },
   kontor:     { name: 'Hafenkontor',    cost: {},                                prod: null,         time: 0,  xp: 0,  lvl: 99, info: 'Ziel aller Wege', size: 2 },
 };
 const RES_NAME = { gold: 'Gold', holz: 'Holz', rum: 'Rum' };
 const SAVE_KEY = 'piraten-imperium-v1';
-const XP_PER_LVL = 100;
+// Ruhm für die nächste Stufe steigt mit jeder Stufe (100, 160, 220 …): Inseln kommen erst nach gutem Aufbau
+const xpAt = L => 100 * (L - 1) + 30 * (L - 1) * (L - 2);
 
 // Schwierigkeitsgrade der Kronmarine (Zeiten in Spielsekunden, nur während das Spiel offen ist)
+// Die Marine startet mit Vorsprung (höhere Marine-Stufe, besetzte Insel), wächst aber langsam.
+// Erst kleine Geplänkel mit Kuttern, der große Krieg beginnt deutlich später.
 const DIFFS = {
-  friedlich: { name: 'Friedlich', info: 'Keine Angriffe. Die Marine bleibt in ihrer Festung.', raids: false, mult: 0.6 },
-  leicht: { name: 'Leicht', info: 'Seltene, schwache Angriffe. Viel Zeit zum Aufbauen.', raids: true, first: 480, every: 420, str0: 2, strUp: 1, loot: 0.1, claimFirst: 1500, claimEvery: 900, mult: 0.75 },
-  mittel: { name: 'Mittel', info: 'Regelmäßige Angriffe, die Marine besetzt freie Inseln.', raids: true, first: 300, every: 270, str0: 3, strUp: 1.5, loot: 0.2, claimFirst: 900, claimEvery: 600, mult: 1 },
-  schwer: { name: 'Schwer', info: 'Häufige, harte Angriffe und schnelle Besetzung.', raids: true, first: 180, every: 165, str0: 5, strUp: 2.5, loot: 0.3, claimFirst: 480, claimEvery: 360, mult: 1.4 },
+  friedlich: { name: 'Friedlich', info: 'Keine Angriffe. Die Marine bleibt in ihrer Festung.', raids: false, mult: 0.6, nl0: 1, grow: 0 },
+  leicht: { name: 'Leicht', info: 'Erste Kutter nach ~20 Min., großer Krieg nach ~2 Std.', raids: true, nl0: 1, grow: 1 / 1800, skirmish: 1200, skirmishEvery: 720, war: 7200, warEvery: 540, claimEvery: 1500, loot: 0.08, mult: 0.75 },
+  mittel: { name: 'Mittel', info: 'Marine mit Vorsprung. Kutter nach ~12 Min., Krieg nach ~75 Min.', raids: true, head: true, nl0: 2, grow: 1 / 1500, skirmish: 720, skirmishEvery: 540, war: 4500, warEvery: 420, claimEvery: 1200, loot: 0.15, mult: 1 },
+  schwer: { name: 'Schwer', info: 'Großer Vorsprung. Kutter nach ~7 Min., Krieg nach ~45 Min.', raids: true, head: true, nl0: 3, grow: 1 / 1200, skirmish: 420, skirmishEvery: 360, war: 2700, warEvery: 300, claimEvery: 900, loot: 0.25, mult: 1.3 },
 };
+const HEAD_ISLE = 3; // Vorsprung: die Marine hält von Anfang an Goldsand
 const KRON = ISLES.find(d => d.navy);
-const freshNavy = () => ({ clock: 0, raids: 0, nextRaid: null, nextClaim: null, won: false });
-const fresh = diff => ({ res: { gold: 300, holz: 80, rum: 0 }, xp: 0, buildings: [], paths: [], seq: 1, isles: { 0: 'player', [KRON.id]: 'navy' }, diff, navy: freshNavy() });
+const freshNavy = () => ({ v: 2, clock: 0, raids: 0, nextSkirmish: null, nextRaid: null, nextClaim: null, warOn: false, won: false });
+const fresh = diff => ({ res: { gold: 300, holz: 80, rum: 0 }, xp: 0, buildings: [], paths: [], ships: [], store: {}, seq: 1,
+  isles: { 0: 'player', [KRON.id]: 'navy', ...(DIFFS[diff]?.head ? { [HEAD_ISLE]: 'navy' } : {}) }, diff, navy: freshNavy() });
 const firstVisit = !load();
 let state = load() || fresh(null);
 state.paths ||= [];
 state.isles ||= { 0: 'player', [KRON.id]: 'navy' };
 state.navy ||= freshNavy();
+if (state.navy.v !== 2) state.navy = { ...freshNavy(), clock: state.navy.clock || 0, won: !!state.navy.won };
+state.ships ||= []; state.store ||= {};
 function load() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)); } catch { return null; } }
 function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch {} }
-const level = () => Math.floor(state.xp / XP_PER_LVL) + 1;
+const level = () => { let L = 1; while (state.xp >= xpAt(L + 1)) L++; return L; };
 
 /* ---------- Szene ---------- */
 
@@ -285,7 +294,7 @@ function newGame(diff = state.diff) {
   carriers.splice(0).forEach(c => scene.remove(c.fig));
   state = fresh(diff);
   pathMap = new Map(); buildingCells = new Map();
-  resetNavy();
+  clearFleet(); resetNavy();
   setupStart();
   state.buildings.forEach(spawn);
   pathMap = new Map(state.paths.map(p => [cellKey(p.i, p.j), p]));
@@ -360,7 +369,8 @@ function renderBuildBar(thumbs = {}) {
 function updateHud() {
   for (const k of ['gold', 'holz', 'rum']) $('r-' + k).textContent = Math.floor(state.res[k]);
   $('lvl').textContent = 'Stufe ' + level();
-  $('xp').style.width = (state.xp % XP_PER_LVL) + '%';
+  const L = level(); $('xp').style.width = Math.min(100, (state.xp - xpAt(L)) / (xpAt(L + 1) - xpAt(L)) * 100) + '%';
+  $('lvl').title = `${state.xp - xpAt(L)} / ${xpAt(L + 1) - xpAt(L)} Ruhm bis Stufe ${L + 1}`;
   for (const id of BUILDABLE) {
     const el = $('card-' + id); if (!el) continue;
     const d = DEFS[id], locked = level() < d.lvl;
@@ -483,12 +493,14 @@ function onHover(e) {
   }
   canvas.style.cursor = 'pointer';
   const d = DEFS[o.b.type], name = d.name;
+  if (o.b.type === 'kontor' && isleOf(o.b) !== 0) { const st = storeOf(isleOf(o.b)); return showTip(e, `<b>Inselkontor ${ISLES[isleOf(o.b)].name}</b><br>Lager: ${Math.floor(st.gold)} Gold · ${Math.floor(st.holz)} Holz · ${Math.floor(st.rum)} Rum (je max. ${STORE_CAP})<br>${shipsOn(isleOf(o.b))} Handelsschiffe holen die Waren ab.`); }
   if (o.b.type === 'kontor') return showTip(e, `<b>${name}</b><br>Hierhin bringen die Träger die Waren.<br>Verbinde Gebäude mit Wegen: je besser der Weg, desto schneller.`);
   if (mode.kind === 'demolish') return showTip(e, `<b>${name}</b><br>Klicken zum Abreißen (50 % zurück)`);
   if (!d.prod) return showTip(e, `<b>${name}</b><br>${d.info}`);
   const left = Math.ceil((prodTime(o.b) * 1000 - (Date.now() - o.b.start)) / 1000);
   const [k, v0] = Object.entries(d.prod)[0], v = Math.round(v0 * (ISLES[cellMap.get(cellKey(o.b.i, o.b.j))?.isl]?.bonus?.[k] || 1));
-  showTip(e, `<b>${name}</b><br>${left > 0 ? `+${v} ${RES_NAME[k]} in ${left} s` : `Bereit: Klicken für +${v} ${RES_NAME[k]}`}<br><small>${transportText(o.b)}</small>`);
+  const colony = isleOf(o.b) !== 0;
+  showTip(e, `<b>${name}</b><br>${left > 0 ? `+${v} ${RES_NAME[k]} in ${left} s` : colony ? 'Wartet: Inselkontor voll' : `Bereit: Klicken für +${v} ${RES_NAME[k]}`}<br><small>${colony ? 'Ertrag geht ins Inselkontor, Handelsschiffe bringen ihn heim. ' : ''}${transportText(o.b)}</small>`);
 }
 
 function placePath(c) {
@@ -546,6 +558,7 @@ function onClick(e) {
     return;
   }
   const d = DEFS[o.b.type];
+  if (isReady(o.b) && isleOf(o.b) !== 0) { if (!autoHarvest(o)) message('Das Inselkontor ist voll. Schicke mehr Handelsschiffe auf die Route (Flotte).'); return; }
   if (isReady(o.b)) {
     const [k, v0] = Object.entries(d.prod)[0], v = Math.round(v0 * (ISLES[cellMap.get(cellKey(o.b.i, o.b.j))?.isl]?.bonus?.[k] || 1));
     state.res[k] += v; o.b.start = Date.now(); o.wasReady = false;
@@ -560,7 +573,9 @@ function gainXp(n, pos) {
   const before = level(); state.xp += n;
   if (pos) floatText(`+${n} Ruhm`, pos);
   if (level() > before) {
-    message(`Stufe ${level()} erreicht! Neue Gebäude und Wege verfügbar.`);
+    const L = level(), news = [...Object.values(DEFS), ...Object.values(PATH_TYPES), ...Object.values(SHIPS)].filter(d => d.lvl === L).map(d => d.name)
+      .concat(ISLES.filter(d => d.lvl === L).map(d => d.name + ' (Insel)'));
+    message(`Stufe ${L} erreicht!${news.length ? ' Neu: ' + news.join(', ') : ''}`);
     const k = objects.get(state.buildings.find(b => b.type === 'kontor')?.id);
     if (k) {
       const p = k.group.position;
@@ -634,13 +649,15 @@ function flyToIsle(isl) {
   camFly = { from: cam.target.clone(), to: new THREE.Vector3(c.x, 1, c.z + (isl === 0 ? 14 : 0)), d0: cam.dist, d1: isl === 0 ? 42 : isleInfo[isl].R * 2.4, t: 0 };
 }
 const diff = () => DIFFS[state.diff] || DIFFS.mittel;
-const isleStrength = d => Math.round(d.strength * diff().mult);
+// Marine-Stufe: Vorsprung zu Beginn, danach langsames Wachstum
+const navyLevel = () => (diff().nl0 || 1) + state.navy.clock * (diff().grow || 0);
+const isleStrength = d => Math.round((d.navy ? 40 + navyLevel() * 4 : d.strength + navyLevel() * 2) * diff().mult);
 // Verteidigung einer Insel gegen Überfälle und Kampfkraft für Eroberungen
 const DEF_VAL = { kontor: 1, tower: 2, fort: 6 };
 const POW_VAL = { tower: 2, fort: 6, tavern: 1 };
 const isleOf = b => cellMap.get(cellKey(b.i, b.j))?.isl;
 const defenseOf = isl => state.buildings.reduce((s, b) => s + (isleOf(b) === isl ? DEF_VAL[b.type] || 0 : 0), 0);
-const power = () => state.buildings.reduce((s, b) => s + (POW_VAL[b.type] || 0), 0);
+const power = () => state.buildings.reduce((s, b) => s + (POW_VAL[b.type] || 0), 0) + fleetStr();
 const conquerCost = d => d.navy ? { gold: 2000, rum: 150 } : { gold: 100 + isleStrength(d) * 20, rum: isleStrength(d) * 3 };
 
 // Ankerfeld für ein Kontor (bzw. den Außenposten der Marine) möglichst nah am Hafen der Insel
@@ -651,6 +668,11 @@ function anchorFor(isl) {
 }
 function takeIsle(isl) {
   state.isles[isl] = 'player';
+  // das Siedlerschiff bleibt als Fleute auf der neuen Handelsroute; freie Handelsschiffe fahren gleich mit
+  if (!ISLES[isl].home) {
+    const gift = { id: state.seq++, type: 'fluyt', route: isl }; state.ships.push(gift); spawnShip(gift);
+    state.ships.filter(x => SHIPS[x.type].kind === 'trade' && x.route == null).forEach(x => x.route = isl);
+  }
   refreshNavyDeco();
   const a = anchorFor(isl); if (!a) return;
   const b = { id: state.seq++, type: 'kontor', i: a.i, j: a.j, rot: 0, start: Date.now() };
@@ -694,12 +716,14 @@ function updateIsleUi() {
   updateLabels();
   if (panelIsl !== null) fillPanel(panelIsl);
   const n = state.navy, D = diff();
-  const raidTxt = !state.diff ? 'Schwierigkeit wählen' : n.won ? 'besiegt' : !D.raids ? 'friedlich' : raid ? raidText() : `nächster Angriff in ${fmtTime(Math.max(0, (n.nextRaid ?? D.first) - n.clock))}`;
-  $('threat').innerHTML = `<b>Kronmarine</b> · ${D.name}<br><span class="${raid && raid.phase !== 'leave' && raid.phase !== 'sink' ? 'alarm' : ''}">${raidTxt}</span><br>${raid ? '<small>Klicken: zum Schiff</small><br>' : ''}<small>Kampfkraft ${power()} · Verteidigung hier ${defenseOf(nearestIsle())}</small>`;
+  const raidTxt = !state.diff ? 'Schwierigkeit wählen' : n.won ? 'besiegt' : !D.raids ? 'friedlich' : raid ? raidText()
+    : n.warOn ? `Krieg! Nächster Angriff in ${fmtTime(Math.max(0, n.nextRaid - n.clock))}`
+    : `Geplänkel: nächster Kutter in ${fmtTime(Math.max(0, (n.nextSkirmish ?? D.skirmish) - n.clock))}<br><small>Großer Krieg in etwa ${Math.ceil(Math.max(0, D.war - n.clock) / 60)} Min.</small>`;
+  $('threat').innerHTML = `<b>Kronmarine</b> · ${D.name} · Marine-Stufe ${navyLevel().toFixed(1).replace('.', ',')}<br><span class="${raid && raid.phase !== 'leave' && raid.phase !== 'sink' ? 'alarm' : ''}">${raidTxt}</span><br>${raid ? '<small>Klicken: zum Schiff</small><br>' : ''}<small>Kampfkraft ${power()} · Verteidigung hier ${defenseOf(nearestIsle())} + Flotte ${fleetStr()}</small>`;
 }
 function raidText() {
   const n = ISLES[raid.target].name;
-  if (raid.phase === 'prep' || raid.phase === 'sail') return `${raid.name} (Stärke ${raid.str}) → ${n}: ${fmtTime(raid.eta)} · Verteidigung dort ${defenseOf(raid.target)}`;
+  if (raid.phase === 'prep' || raid.phase === 'sail') return `${raid.name} (Stärke ${raid.str}) → ${n}: ${fmtTime(raid.eta)} · Verteidigung dort ${defenseOf(raid.target) + fleetStr()}`;
   if (raid.phase === 'battle') return `Seeschlacht vor ${n}!`;
   return raid.phase === 'sink' ? `${raid.name} sinkt` : `${raid.name} zieht ab`;
 }
@@ -717,7 +741,7 @@ function fillPanel(isl) {
   else if (st === 'navy') {
     const s = isleStrength(d), cost = conquerCost(d), ok = power() >= s && canAfford(cost);
     body = `<p>${d.navy ? 'Das Hauptquartier der Kronmarine. Wer es erobert, hat die Marine besiegt.' : 'Von der Kronmarine besetzt.'}${d.bonus ? '<br>' + d.info : ''}</p>
-      <p>Stärke der Besatzung: <b>${s}</b><br>Deine Kampfkraft: <b class="${power() >= s ? 'ok' : 'bad'}">${power()}</b><br><small>Kampfkraft: Fort 6 · Wachturm 2 · Taverne 1 (Mannschaft)</small></p>
+      <p>Stärke der Besatzung: <b>${s}</b><br>Deine Kampfkraft: <b class="${power() >= s ? 'ok' : 'bad'}">${power()}</b><br><small>Kampfkraft: Fort 6 · Wachturm 2 · Taverne 1 · plus alle Kriegsschiffe (${fleetStr()})</small></p>
       <p>Angriff kostet ${costText(cost)}</p>`;
     btn = `<button class="plank tool${ok ? '' : ' off'}" id="isle-go">${d.navy ? 'Festung stürmen' : 'Insel erobern'}</button>`;
   } else {
@@ -732,7 +756,7 @@ panel.addEventListener('click', e => {
   const isl = panelIsl, d = ISLES[isl], st = state.isles[isl];
   if (st === 'navy') {
     const s = isleStrength(d), cost = conquerCost(d);
-    if (power() < s) return message(`Zu schwach: Kampfkraft ${power()} von ${s}. Baue Forts, Wachtürme und Tavernen.`);
+    if (power() < s) return message(`Zu schwach: Kampfkraft ${power()} von ${s}. Baue Forts, Wachtürme, Tavernen und Kriegsschiffe.`);
     if (!canAfford(cost)) return message(`Nicht genug Vorräte: ${costText(cost)}`);
     for (const [r, v] of Object.entries(cost)) state.res[r] -= v;
     battleAt(isleInfo[isl].harbor, 8);
@@ -838,22 +862,24 @@ function resetNavy() {
   refreshNavyDeco();
 }
 function endRaid() { if (raid) { scene.remove(raid.ship.w); raid = null; } }
-function startRaid() {
+function startRaid(skirmish = false) {
   const D = diff(), n = state.navy;
   const mine = ISLES.filter(d => owned(d.id));
-  const target = mine[Math.floor(Math.random() * mine.length)].id;
+  const target = skirmish ? 0 : mine[Math.floor(Math.random() * mine.length)].id;
   const bases = ISLES.filter(d => state.isles[d.id] === 'navy');
   if (!bases.length) return;
   const tc = isleInfo[target].center;
   const base = bases.sort((a, b) => isleInfo[a.id].center.distanceTo(tc) - isleInfo[b.id].center.distanceTo(tc))[0].id;
-  const str = Math.round(D.str0 + D.strUp * n.raids); n.raids++;
+  // Geplänkel: einzelne Kutter (Stärke 1–3); im Krieg wächst die Stärke mit der Marine-Stufe
+  const nl = navyLevel();
+  const str = skirmish ? 1 + Math.floor(Math.random() * Math.min(3, nl)) : Math.round((2 + nl * 1.5) * D.mult); n.raids++;
   const kind = str <= 3 ? 'cutter' : str <= 8 ? 'frigate' : 'line';
   const start = offshore(base, tc, 4), goal = offshore(target, isleInfo[base].center, 3);
   const pts = route(start, goal, [base, target]);
   const ship = makeShip(kind); ship.w.position.copy(start);
   const len = pts.reduce((s, p, i) => i ? s + p.distanceTo(pts[i - 1]) : 0, 0), speed = kind === 'cutter' ? 4.2 : kind === 'frigate' ? 3.4 : 2.8, PREP = 20;
   raid = { ship, kind, name: SHIP_NAMES[kind], str, target, base, pts, seg: 0, u: 0, speed, phase: 'prep', t: 0, fireT: 0, eta: PREP + len / speed };
-  message(`Alarm! ${SHIP_A[kind]} ${SHIP_NAMES[kind]} (Stärke ${str}) läuft aus und nimmt Kurs auf ${ISLES[target].name}. Ankunft in etwa ${Math.round(raid.eta)} s, Verteidigung dort: ${defenseOf(target)}.`);
+  message(`Alarm! ${SHIP_A[kind]} ${SHIP_NAMES[kind]} (Stärke ${str}) läuft aus und nimmt Kurs auf ${ISLES[target].name}. Ankunft in etwa ${Math.round(raid.eta)} s, Verteidigung dort: ${defenseOf(target) + fleetStr()}.`);
   updateHud();
 }
 function claimIsle() {
@@ -882,18 +908,20 @@ function burn(b) {
   scene.add(grp); burning.push({ grp, parent: scene, until: performance.now() + 25000 });
 }
 function resolveRaid() {
-  const D = diff(), isl = raid.target, def = defenseOf(isl), name = ISLES[isl].name;
+  const D = diff(), isl = raid.target, def = defenseOf(isl) + fleetStr(), name = ISLES[isl].name;
   if (def >= raid.str) {
     const g = raid.str * 15;
     state.res.gold += g; gainXp(raid.str * 3, raid.ship.w.position.clone().setY(6));
     message(`Sieg bei ${name}! ${raid.kind === 'frigate' ? 'Die' : 'Der'} ${raid.name} sinkt (Verteidigung ${def} gegen ${raid.str}). +${g} Gold`);
     raid.phase = 'sink'; raid.t = 0;
   } else {
-    const lg = Math.floor(state.res.gold * D.loot), lr = Math.floor(state.res.rum * D.loot);
-    state.res.gold -= lg; state.res.rum -= lr;
+    // auf der Heimatinsel wird die Schatzkammer geplündert, auf Kolonien das Inselkontor
+    const pot = isl === 0 ? state.res : storeOf(isl);
+    const lg = Math.floor(pot.gold * D.loot * (isl === 0 ? 1 : 3)), lr = Math.floor(pot.rum * D.loot * (isl === 0 ? 1 : 3));
+    pot.gold -= lg; pot.rum -= lr;
     const prod = state.buildings.filter(b => isleOf(b) === isl && DEFS[b.type].prod);
     for (let k = 0; k < 2 && prod.length; k++) { const b = prod.splice(Math.floor(Math.random() * prod.length), 1)[0]; b.start = Date.now(); burn(b); }
-    message(`${name} geplündert! −${lg} Gold, −${lr} Rum (Verteidigung ${def} gegen ${raid.str}). Baue Wachtürme und Forts!`);
+    message(`${name} geplündert! −${lg} Gold, −${lr} Rum (Verteidigung ${def} gegen ${raid.str}). Baue Wachtürme, Forts oder Kriegsschiffe!`);
     raid.phase = 'leave'; raid.pts = route(raid.ship.w.position.clone(), harborWater(raid.base), [raid.base, isl]); raid.seg = 0; raid.u = 0;
   }
   save(); updateHud();
@@ -914,9 +942,16 @@ function navyUpdate(dt, t) {
   const n = state.navy, D = diff();
   if (state.diff && D.raids && !n.won) {
     n.clock += dt;
-    n.nextRaid ??= D.first; n.nextClaim ??= D.claimFirst;
-    if (!raid && n.clock >= n.nextRaid) { n.nextRaid = n.clock + D.every; startRaid(); }
-    if (n.clock >= n.nextClaim) { n.nextClaim = n.clock + D.claimEvery; claimIsle(); }
+    n.nextSkirmish ??= D.skirmish;
+    if (!n.warOn && n.clock >= D.war) {
+      n.warOn = true; n.nextRaid = n.clock + 60; n.nextClaim = n.clock + D.claimEvery / 2;
+      message('Die Kronmarine erklärt den Krieg! Ab jetzt kommen Fregatten und Linienschiffe, und freie Inseln werden besetzt.');
+    }
+    if (!n.warOn) { if (!raid && n.clock >= n.nextSkirmish) { n.nextSkirmish = n.clock + D.skirmishEvery; startRaid(true); } }
+    else {
+      if (!raid && n.clock >= n.nextRaid) { n.nextRaid = n.clock + D.warEvery; startRaid(); }
+      if (n.clock >= n.nextClaim) { n.nextClaim = n.clock + D.claimEvery; claimIsle(); }
+    }
   }
   anchored.forEach(s => s.s.userData.update(t));
   // Inselschilder nur aus der Ferne
@@ -939,7 +974,9 @@ function navyUpdate(dt, t) {
         const targets = state.buildings.filter(b => isleOf(b) === isl);
         const tb = targets[Math.floor(Math.random() * targets.length)];
         const tp = tb ? centerOf(tb.type, tb.i, tb.j).setY(Y + 1) : isleInfo[isl].harbor.clone().setY(1);
-        if (Math.random() < 0.55 || !defenseOf(isl)) shoot(sp, tp.add(new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3)), p => fx.play('poof', p, { scale: 2 }));
+        const fs = fightingShips();
+        if (fs.length && Math.random() < 0.35) { const f = fs[Math.floor(Math.random() * fs.length)]; shoot(f.ship.w.position.clone().setY(2), sp.clone(), p => fx.play('poof', p, { scale: 2 })); }
+        else if (Math.random() < 0.55 || !defenseOf(isl)) shoot(sp, tp.add(new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3)), p => fx.play('poof', p, { scale: 2 }));
         else {
           const guns = targets.filter(b => DEF_VAL[b.type]);
           const g = guns[Math.floor(Math.random() * guns.length)];
@@ -967,6 +1004,191 @@ function navyUpdate(dt, t) {
   }
 }
 
+/* ---------- Flotte: Werft, Handelsschiffe, Kriegsschiffe ---------- */
+
+// Handelsschiffe holen die Erträge der Kolonien (Inselkontor) in die Schatzkammer der Heimatinsel.
+// Kriegsschiffe kreuzen vor der Heimatinsel, fangen Angreifer ab und zählen zur Kampfkraft.
+const SHIPS = {
+  sloop:    { name: 'Handelsschaluppe',  kind: 'trade', cap: 40,  speed: 4.6, lvl: 5, xp: 15, cost: { gold: 150, holz: 80 },              make: createSloop,       info: 'klein und schnell' },
+  fluyt:    { name: 'Fleute',            kind: 'trade', cap: 120, speed: 3.9, lvl: 6, xp: 30, cost: { gold: 350, holz: 200 },             make: createFluyt,       info: 'der Lastesel der Meere' },
+  merchant: { name: 'Kauffahrer',        kind: 'trade', cap: 300, speed: 3.5, lvl: 8, xp: 60, cost: { gold: 800, holz: 450, rum: 40 },    make: createMerchantman, info: 'riesiger Laderaum' },
+  brig:     { name: 'Kaperbrigantine',   kind: 'war',   str: 3,   speed: 4.8, lvl: 4, xp: 25, cost: { gold: 200, holz: 120, rum: 15 },    make: createBrigantine,  info: 'schnell, 8 Kanonen' },
+  galleon:  { name: 'Kriegsgaleone',     kind: 'war',   str: 7,   speed: 3.8, lvl: 6, xp: 50, cost: { gold: 500, holz: 300, rum: 40 },    make: createGalleon,     info: '20 Kanonen' },
+  black:    { name: 'Schwarze Galeone',  kind: 'war',   str: 15,  speed: 3.6, lvl: 9, xp: 100, cost: { gold: 1500, holz: 700, rum: 120 }, make: createWarGalleon,  info: 'Flaggschiff, gefürchtet' },
+};
+const SHIP_ORDER = Object.keys(SHIPS);
+const STORE_CAP = 500;
+const storeOf = isl => (state.store[isl] ||= { gold: 0, holz: 0, rum: 0 });
+const hasYard = () => state.buildings.some(b => b.type === 'shipyard');
+function warships() { return state.ships.filter(s => SHIPS[s.type]?.kind === 'war'); }
+function fleetStr() { return warships().reduce((a, s) => a + SHIPS[s.type].str, 0); }
+const tradeShips = () => state.ships.filter(s => SHIPS[s.type]?.kind === 'trade');
+const colonies = () => ISLES.filter(d => !d.home && owned(d.id));
+
+// Kolonie-Gebäude ernten selbst ins Inselkontor (solange Platz ist)
+function autoHarvest(o) {
+  const d = DEFS[o.b.type], isl = isleOf(o.b), st = storeOf(isl);
+  const [k, v0] = Object.entries(d.prod)[0], v = Math.round(v0 * (ISLES[isl]?.bonus?.[k] || 1));
+  if (st[k] >= STORE_CAP) return false;
+  st[k] = Math.min(STORE_CAP, st[k] + v); o.b.start = Date.now(); o.wasReady = false;
+  if (o.group.position.distanceTo(cam.target) < 70) fx.play('poof', new THREE.Vector3(o.group.position.x, o.top + 0.3, o.group.position.z), { scale: 1 });
+  gainXp(Math.ceil(d.xp / 5));
+  return true;
+}
+
+const fleet = new Map(); // id -> Laufzeitobjekt
+const homeWater = () => harborWater(0);
+function berth(id) {
+  const hw = homeWater(), k = id % 8;
+  return hw.clone().add(new THREE.Vector3((k - 3.5) * 7, 0, 6 + Math.floor(k / 4) * 2));
+}
+const routeCache = new Map();
+function tradePath(isl) {
+  if (!routeCache.has(isl)) routeCache.set(isl, route(homeWater(), harborWater(isl), [0, isl]));
+  return routeCache.get(isl);
+}
+function spawnShip(data) {
+  const def = SHIPS[data.type]; if (!def) return;
+  const s = def.make(), w = new THREE.Group(); w.add(s); scene.add(w);
+  const o = { data, ship: { w, s }, speed: def.speed, phase: 'idle', t: Math.random() * 3, pts: null, seg: 0, u: 0, cargo: null, ang: 0, mode: 'patrol', k: fleet.size };
+  if (def.kind === 'war') { o.ang = (data.id * 2.4) % (Math.PI * 2); o.R = 56 + (data.id % 3) * 7; }
+  else { w.position.copy(berth(data.id)); w.rotation.y = Math.PI / 2; }
+  fleet.set(data.id, o);
+  return o;
+}
+function clearFleet() { fleet.forEach(o => scene.remove(o.ship.w)); fleet.clear(); }
+const go = (o, pts) => { o.pts = pts; o.seg = 0; o.u = 0; };
+
+function fleetUpdate(dt, t) {
+  fleet.forEach(o => {
+    const def = SHIPS[o.data.type], w = o.ship.w;
+    if (w.position.distanceTo(cam.target) < 160) o.ship.s.userData.update(t);
+    if (def.kind === 'trade') return tradeStep(o, def, dt);
+    warStep(o, def, dt, t);
+  });
+}
+function tradeStep(o, def, dt) {
+  const isl = o.data.route;
+  if (o.phase === 'idle') {
+    if (isl != null && owned(isl)) { const p = tradePath(isl); go(o, [o.ship.w.position.clone(), ...p]); o.phase = 'out'; o.dest = isl; }
+  } else if (o.phase === 'out') { if (sail(o, dt)) { o.phase = 'load'; o.t = 0; } }
+  else if (o.phase === 'load') {
+    o.t += dt;
+    const st = storeOf(o.dest), total = st.gold + st.holz + st.rum;
+    if (o.t > 3 && (total > 0 || o.t > 12)) {
+      // nach Anteil laden, bis der Laderaum voll ist
+      const k = total ? Math.min(1, def.cap / total) : 0;
+      o.cargo = {}; for (const r of ['gold', 'holz', 'rum']) { const v = Math.floor(st[r] * k); o.cargo[r] = v; st[r] -= v; }
+      go(o, [...tradePath(o.dest)].reverse().concat([berth(o.data.id)])); o.phase = 'back';
+    }
+  } else if (o.phase === 'back') { if (sail(o, dt)) { o.phase = 'unload'; o.t = 0; } }
+  else if (o.phase === 'unload') {
+    o.t += dt;
+    if (o.t > 2) {
+      const c = o.cargo || {}, parts = Object.entries(c).filter(([, v]) => v > 0);
+      for (const [r, v] of parts) state.res[r] += v;
+      if (parts.length && o.ship.w.position.distanceTo(cam.target) < 90) {
+        floatText(parts.map(([r, v]) => `+${v} ${RES_NAME[r]}`).join(' '), o.ship.w.position.clone().setY(5));
+        fx.play('coin-drop', o.ship.w.position.clone().setY(3), { scale: 1.5 });
+      }
+      o.cargo = null; o.phase = 'idle'; updateHud();
+    }
+  }
+}
+function warStep(o, def, dt, t) {
+  const w = o.ship.w, threat = raid && (raid.phase === 'battle' || (raid.phase === 'sail' && raid.eta < 35));
+  if (threat && (o.mode === 'patrol' || o.mode === 'return')) {
+    const goal = raid.pts[raid.pts.length - 1], k = o.k % 4;
+    const off = new THREE.Vector3(Math.cos(k * 1.6) * 9, 0, Math.sin(k * 1.6) * 9);
+    go(o, route(w.position.clone(), goal.clone().add(off), [])); o.mode = 'go';
+  } else if (!threat && (o.mode === 'go' || o.mode === 'fight')) {
+    const a = Math.atan2(w.position.z, w.position.x); o.ang = a;
+    go(o, route(w.position.clone(), new THREE.Vector3(Math.cos(a) * o.R, 0.1, Math.sin(a) * o.R), [])); o.mode = 'return';
+  }
+  if (o.mode === 'patrol') {
+    o.ang += dt * def.speed * 0.35 / o.R;
+    w.position.set(Math.cos(o.ang) * o.R, 0.1, Math.sin(o.ang) * o.R); w.rotation.y = -o.ang - Math.PI / 2;
+  } else if (o.mode === 'go') { if (sail(o, dt)) o.mode = 'fight'; }
+  else if (o.mode === 'return') { if (sail(o, dt)) o.mode = 'patrol'; }
+  else if (o.mode === 'fight' && raid) {
+    const d = raid.ship.w.position.clone().sub(w.position);
+    const want = Math.atan2(-d.z, d.x) + Math.PI / 2; let dd = want - w.rotation.y; dd = Math.atan2(Math.sin(dd), Math.cos(dd)); w.rotation.y += dd * Math.min(1, dt);
+  }
+}
+// Kriegsschiffe, die gerade am Gefecht teilnehmen
+const fightingShips = () => [...fleet.values()].filter(o => o.mode === 'fight');
+
+function buildShip(type) {
+  const def = SHIPS[type];
+  if (!hasYard()) return message('Du brauchst zuerst eine Werft (ab Stufe 4).');
+  if (level() < def.lvl) return message(`${def.name} gibt es ab Stufe ${def.lvl}.`);
+  if (!canAfford(def.cost)) return message(`Nicht genug Vorräte: ${costText(def.cost)}`);
+  for (const [r, v] of Object.entries(def.cost)) state.res[r] -= v;
+  const data = { id: state.seq++, type, route: null };
+  // neue Handelsschiffe fahren gleich die Route mit dem vollsten Inselkontor
+  if (def.kind === 'trade') {
+    const c = colonies().sort((a, b) => fill(b.id) / (1 + shipsOn(b.id)) - fill(a.id) / (1 + shipsOn(a.id)))[0];
+    if (c) data.route = c.id;
+  }
+  state.ships.push(data); const o = spawnShip(data);
+  fx.play('confetti', o.ship.w.position.clone().setY(4), { scale: 2 });
+  gainXp(def.xp, o.ship.w.position.clone().setY(6));
+  message(`${def.name} vom Stapel gelaufen!${data.route != null ? ' Fährt die Route nach ' + ISLES[data.route].name + '.' : ''}`);
+  save(); updateHud(); renderFleet();
+}
+const fill = isl => { const s = storeOf(isl); return s.gold + s.holz + s.rum; };
+const shipsOn = isl => state.ships.filter(s => s.route === isl).length;
+const capOn = isl => state.ships.filter(s => s.route === isl).reduce((a, s) => a + SHIPS[s.type].cap, 0);
+
+// Panel "Flotte & Handel"
+const fleetEl = $('fleet');
+let thumbs = {};
+function renderFleet() {
+  if (fleetEl.hidden) return;
+  const L = level(), yard = hasYard();
+  const card = k => {
+    const d = SHIPS[k], n = state.ships.filter(s => s.type === k).length, off = !yard || L < d.lvl || !canAfford(d.cost);
+    return `<div class="scard${off ? ' off' : ''}">${thumbs['ship:' + k] ? `<img src="${thumbs['ship:' + k]}" alt="">` : ''}
+      <b>${d.name}</b><small>${d.kind === 'trade' ? `Laderaum ${d.cap}` : `Stärke ${d.str}`} · ${d.info}</small>
+      <small>${costText(d.cost)}</small>
+      ${L < d.lvl ? `<small class="bad">ab Stufe ${d.lvl}</small>` : `<button class="plank tool" data-build="${k}">Bauen</button>`}
+      ${n ? `<em>${n}×</em>` : ''}</div>`;
+  };
+  const idle = tradeShips().filter(s => s.route == null).length;
+  const routes = colonies().map(d => {
+    const st = storeOf(d.id), full = Math.max(st.gold, st.holz, st.rum) >= STORE_CAP;
+    return `<div class="route"><b>${d.name}</b> <span class="${full ? 'bad' : ''}">Lager: ${Math.floor(st.gold)} Gold · ${Math.floor(st.holz)} Holz · ${Math.floor(st.rum)} Rum${full ? ' (voll!)' : ''}</span>
+      <span class="ctl"><button class="plank tool" data-route="${d.id}" data-d="-1" aria-label="Schiff abziehen">−</button>
+      ${shipsOn(d.id)} Schiffe · ${capOn(d.id)} Laderaum
+      <button class="plank tool" data-route="${d.id}" data-d="1" aria-label="Schiff zuteilen">+</button></span></div>`;
+  }).join('') || '<p><small>Noch keine Kolonie. Sobald du eine Insel besiedelst, bringt eine kostenlose Fleute ihre Waren nach Hause.</small></p>';
+  fleetEl.innerHTML = `<button class="x" id="fleet-x" aria-label="Schließen">✕</button><h3>Flotte &amp; Handel</h3>
+    ${yard ? '' : '<p class="bad">Baue eine Werft (ab Stufe 4), dann kannst du hier Schiffe bauen.</p>'}
+    <h4>Handelsschiffe</h4><div class="srow">${SHIP_ORDER.filter(k => SHIPS[k].kind === 'trade').map(card).join('')}</div>
+    <h4>Kriegsschiffe</h4><div class="srow">${SHIP_ORDER.filter(k => SHIPS[k].kind === 'war').map(card).join('')}</div>
+    <h4>Handelsrouten</h4>${routes}<p><small>Im Hafen frei: ${idle} Handelsschiffe · Inselkontore fassen je ${STORE_CAP} pro Ware.</small></p>
+    <h4>Kriegsflotte</h4><p>${warships().length} Schiffe · Stärke ${fleetStr()}<br><small>Kreuzt vor der Schädelbucht, fängt Angreifer vor jeder deiner Inseln ab und zählt zur Kampfkraft.</small></p>`;
+}
+fleetEl.addEventListener('click', e => {
+  if (e.target.id === 'fleet-x') { fleetEl.hidden = true; return; }
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.build) return buildShip(b.dataset.build);
+  if (b.dataset.route) {
+    const isl = +b.dataset.route;
+    if (b.dataset.d === '1') {
+      const s = tradeShips().filter(x => x.route == null).sort((a, c) => SHIPS[c.type].cap - SHIPS[a.type].cap)[0];
+      if (!s) return message('Kein freies Handelsschiff im Hafen. Baue eins in der Werft oder ziehe eins von einer anderen Route ab.');
+      s.route = isl;
+    } else {
+      const s = state.ships.filter(x => x.route === isl).sort((a, c) => SHIPS[a.type].cap - SHIPS[c.type].cap)[0];
+      if (s) s.route = null;
+    }
+    save(); renderFleet();
+  }
+});
+$('t-fleet').onclick = () => { fleetEl.hidden = !fleetEl.hidden; renderFleet(); };
+state.ships.forEach(spawnShip);
+
 // Schwierigkeitsauswahl (neues Spiel oder alter Spielstand ohne Einstellung)
 function askDifficulty(isNew) {
   const box = $('diff');
@@ -978,13 +1200,16 @@ function askDifficulty(isNew) {
     if (!b) { if (e.target === box && state.diff) box.hidden = true; return; }
     box.hidden = true;
     if (isNew) { newGame(b.dataset.d); flyToIsle(0); message(`Neue Insel, neues Glück! Schwierigkeit: ${DIFFS[b.dataset.d].name}`); }
-    else { state.diff = b.dataset.d; state.navy = freshNavy(); save(); updateHud(); message(`Schwierigkeit: ${DIFFS[b.dataset.d].name}. Viel Erfolg, Kapitän!`); }
+    else {
+      state.diff = b.dataset.d; state.navy = freshNavy();
+      if (DIFFS[state.diff].head && !state.isles[HEAD_ISLE]) { state.isles[HEAD_ISLE] = 'navy'; refreshNavyDeco(); }
+      save(); updateHud(); message(`Schwierigkeit: ${DIFFS[b.dataset.d].name}. Viel Erfolg, Kapitän!`); }
   };
 }
 renderIsles();
 refreshNavyDeco();
 // Testzugang: piraten/index.html?debug
-if (location.search.includes('debug')) window.__pi = { get state() { return state; }, cells, canPlace, spawnAt: (type, c) => { const b = { id: state.seq++, type, i: c.i, j: c.j, rot: 0, start: Date.now() }; state.buildings.push(b); buildingCells = buildingAt_(); spawn(b); }, startRaid, claimIsle, get raid() { return raid; } };
+if (location.search.includes('debug')) window.__pi = { get state() { return state; }, cells, canPlace, spawnAt: (type, c) => { const b = { id: state.seq++, type, i: c.i, j: c.j, rot: 0, start: Date.now() }; state.buildings.push(b); buildingCells = buildingAt_(); spawn(b); }, startRaid, claimIsle, get raid() { return raid; }, buildShip: k => buildShip(k), fleet: () => fleet, storeOf: i => storeOf(i), takeIsle: i => takeIsle(i) };
 
 /* ---------- Bauleisten-Vorschaubilder ---------- */
 
@@ -996,7 +1221,7 @@ function makeThumbs() {
   const l = new THREE.DirectionalLight(0xffffff, 2.2); l.position.set(3, 5, 4); s.add(l);
   const c = new THREE.PerspectiveCamera(30, 184 / 140, 0.1, 100);
   const out = {};
-  const items = [...PATH_ORDER.map(t => ['path:' + t, () => createPathSample(t)]), ...BUILDABLE.map(id => [id, BUILDINGS[id]])];
+  const items = [...PATH_ORDER.map(t => ['path:' + t, () => createPathSample(t)]), ...BUILDABLE.map(id => [id, BUILDINGS[id]]), ...SHIP_ORDER.map(k => ['ship:' + k, SHIPS[k].make])];
   for (const [id, make] of items) {
     const m = make(); s.add(m);
     const bb = bounds(m), size = bb.getSize(new THREE.Vector3()), ctr = bb.getCenter(new THREE.Vector3());
@@ -1018,7 +1243,7 @@ else {
 }
 updateHud();
 if (!state.diff) askDifficulty(false);
-try { renderBuildBar(makeThumbs()); } catch (err) { console.warn('Vorschaubilder fehlgeschlagen', err); }
+try { thumbs = makeThumbs(); renderBuildBar(thumbs); } catch (err) { console.warn('Vorschaubilder fehlgeschlagen', err); }
 updateHud();
 
 /* ---------- Schleife ---------- */
@@ -1041,8 +1266,10 @@ function frame() {
   const a = t * 0.035, R = 54;
   ship.position.set(Math.cos(a) * R, 0.1, Math.sin(a) * R);
   ship.rotation.y = -a - Math.PI / 2;
-  ship.userData.update(t);
+  ship.visible = !warships().length;
+  if (ship.visible) ship.userData.update(t);
   ship.position.set(Math.cos(a) * R, 0.1 + ship.position.y, Math.sin(a) * R);
+  fleetUpdate(dt, t);
   const now = performance.now();
   objects.forEach(o => {
     const age = (now - o.born) / 400;
@@ -1050,15 +1277,16 @@ function frame() {
     else if (o.group.scale.x !== o.base) o.group.scale.setScalar(o.base);
     o.group.userData.update?.(t);
     if (o.badge) {
-      const ready = isReady(o.b);
+      let ready = isReady(o.b);
       if (ready && !o.wasReady) sendCarrier(o.b);
+      if (ready && isleOf(o.b) !== 0 && autoHarvest(o)) ready = false;
       o.wasReady = ready;
       o.badge.visible = ready; o.badge.position.y = o.top + 0.9 + Math.sin(t * 3 + o.b.id) * 0.2;
     }
   });
   updateCarriers(dt, t);
   fx.update(t);
-  if ((hudTick += dt) > 1) { hudTick = 0; updateHud(); if (++saveTick % 10 === 0) save(); }
+  if ((hudTick += dt) > 1) { hudTick = 0; updateHud(); renderFleet(); if (++saveTick % 10 === 0) save(); }
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }

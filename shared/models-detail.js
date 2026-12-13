@@ -58,8 +58,8 @@ export function makeHull({ L = 12, W: hw = 1.9, D = 1.1, deck = 1.3, bowRise = 0
   m.castShadow = m.receiveShadow = true;
   return { mesh: m, halfW, top, bottom, zAt, xB, xS };
 }
-export const plankColor = (seed, { wales = [], below = -99, belowColor = 0x7d2a22 } = {}) => {
-  const base = [new THREE.Color(0x5a3920), new THREE.Color(0x6b4426), new THREE.Color(0x4f321c)];
+export const plankColor = (seed, { wales = [], below = -99, belowColor = 0x7d2a22, base: baseHex = [0x5a3920, 0x6b4426, 0x4f321c] } = {}) => {
+  const base = baseHex.map(h => new THREE.Color(h));
   return (c, x, y) => {
     if (y < below) return c.set(belowColor);
     for (const [y0, y1, hex] of wales) if (y >= y0 && y <= y1) return c.set(hex);
@@ -127,9 +127,10 @@ export function triSail(pts, belly, phase, color = 0xeee1c2) {
 
 /* ---------- Detail-Galeone ---------- */
 
-export function createGalleon() {
+// Optionen für Varianten (z. B. Schwarze Galeone): Segel-, Rumpf-, Klappenfarbe und Name
+export function createGalleon({ sail = 0xf0e4c6, patches = true, wales = [[0.42, 0.56, 0xd9a93a], [1.02, 1.12, 0x2b1a0e], [1.45, 1.55, 0xd9a93a]], base, lid = W.red, name = 'Galeone' } = {}) {
   const g = new THREE.Group(), r = rng(5);
-  const H = makeHull({ color: plankColor(0, { wales: [[0.42, 0.56, 0xd9a93a], [1.02, 1.12, 0x2b1a0e], [1.45, 1.55, 0xd9a93a]], below: -0.55 }) });
+  const H = makeHull({ color: plankColor(0, { wales, below: -0.55, ...(base ? { base } : {}) }) });
   g.add(H.mesh);
   const { zAt, halfW, top } = H;
   // Deck (Planken)
@@ -160,7 +161,7 @@ export function createGalleon() {
   for (const s of [1, -1]) for (const x of [-2.6, -1.4, -0.2, 1.0, 2.2]) {
     const y = 0.78, z = s * (zAt(x, y) + 0.02);
     g.add(box(0.34, 0.3, 0.05, 0x1a120c, x, y, z));
-    const lid = box(0.38, 0.34, 0.04, W.red, x, y + 0.32, z + s * 0.12); lid.rotation.x = s * -1.0; g.add(lid);
+    const lidM = box(0.38, 0.34, 0.04, lid, x, y + 0.32, z + s * 0.12); lidM.rotation.x = s * -1.0; g.add(lidM);
     const gun = cyl(0.07, 0.09, 0.5, W.iron, 8, x, y, z + s * 0.12); gun.rotation.x = Math.PI / 2; g.add(gun);
   }
   // Heckspiegel: Fenster, Galerie, Laternen
@@ -208,8 +209,8 @@ export function createGalleon() {
     let y = baseY + 1.7, w = m.w, hh = m.h * 0.24;
     for (let t = 0; t < m.tiers; t++) {
       const yard = cyl(0.05, 0.05, w + 0.4, W.dark, 6, m.x + 0.12, y + hh, 0); yard.rotation.x = Math.PI / 2; g.add(yard);
-      const sail = squareSail(w, hh * 0.95, 0.55 * (w / 4), phase++, r);
-      sail.rotation.y = Math.PI / 2; sail.position.set(m.x + 0.18, y + hh / 2, 0); g.add(sail);
+      const sl = squareSail(w, hh * 0.95, 0.55 * (w / 4), phase++, r, { color: sail, patches });
+      sl.rotation.y = Math.PI / 2; sl.position.set(m.x + 0.18, y + hh / 2, 0); g.add(sl);
       y += hh + 0.12; w *= 0.78; hh *= 0.82;
     }
     // Wanten mit Webeleinen
@@ -224,7 +225,7 @@ export function createGalleon() {
     }
     if (m.x === -4.4) {
       // Gaffelsegel am Besan
-      const gaff = triSail([[m.x - 0.1, baseY + 1.1, 0], [m.x - 0.1, baseY + m.h * 0.85, 0], [m.x - 2.6, baseY + 1.3, 0]], 0.35, 7);
+      const gaff = triSail([[m.x - 0.1, baseY + 1.1, 0], [m.x - 0.1, baseY + m.h * 0.85, 0], [m.x - 2.6, baseY + 1.3, 0]], 0.35, 7, sail);
       g.add(gaff);
       const boom = cyl(0.04, 0.04, 2.7, W.dark, 6, m.x - 1.3, baseY + 1.2, 0); boom.rotation.z = Math.PI / 2; g.add(boom);
     }
@@ -233,8 +234,8 @@ export function createGalleon() {
   // Stage & Klüver
   rigging.push(new THREE.Vector3(3.0, 9.2, 0), new THREE.Vector3(9.3, 2.75, 0), new THREE.Vector3(-0.1, 11.2, 0), new THREE.Vector3(3.0, 9.2, 0),
     new THREE.Vector3(-0.1, 11.2, 0), new THREE.Vector3(-4.4, 8.5, 0), new THREE.Vector3(-4.4, 8.5, 0), new THREE.Vector3(-6.0, 2.2, 0));
-  g.add(triSail([[3.1, 8.4, 0], [8.6, 2.55, 0], [3.4, 1.8, 0]], 0.3, 3));
-  g.add(triSail([[3.1, 6.2, 0], [6.8, 2.1, 0], [3.3, 1.7, 0]], 0.25, 4));
+  g.add(triSail([[3.1, 8.4, 0], [8.6, 2.55, 0], [3.4, 1.8, 0]], 0.3, 3, sail));
+  g.add(triSail([[3.1, 6.2, 0], [6.8, 2.1, 0], [3.3, 1.7, 0]], 0.25, 4, sail));
   const rig = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(rigging), new THREE.LineBasicMaterial({ color: 0x3b2c1d }));
   g.add(rig);
   // Deckausstattung
@@ -243,7 +244,7 @@ export function createGalleon() {
   const coil = mesh(new THREE.TorusGeometry(0.22, 0.07, 5, 12), W.rope); coil.rotation.x = Math.PI / 2; coil.position.set(0.9, 1.1, -1.1); g.add(coil);
   g.add(box(1.0, 0.12, 0.8, W.mid, 1.2, 1.1, -0.2)); // Ladeluke
   for (let i = 0; i < 4; i++) g.add(box(0.04, 0.13, 0.8, W.dark, 0.8 + i * 0.27, 1.11, -0.2));
-  g.userData.name = 'Galeone';
+  g.userData.name = name;
   g.userData.update = t => { g.rotation.z = Math.sin(t * 0.8) * 0.035; g.rotation.x = Math.sin(t * 0.55) * 0.025; g.position.y = Math.sin(t * 1.1) * 0.06; wheel.rotation.x = Math.sin(t * 0.4) * 0.5; };
   bake(g);
   return collectUpdates(g);

@@ -9,23 +9,23 @@ import { createDock } from './buildings.js';
 // Lage, Größe und Eigenschaften der Inseln (Mittelpunkt in Rasterfeldern)
 export const ISLES = [
   { id: 0, name: 'Schädelbucht', home: true, ci: 0, cj: 0 },
-  { id: 1, name: 'Palmenatoll', ci: 34, cj: 8, r: 21, seed: 11, lvl: 2, cost: { gold: 400, holz: 150 }, bonus: { holz: 1.3 }, info: 'Dichter Wald: +30 % Holz', strength: 8 },
-  { id: 2, name: 'Rumfelsen', ci: -6, cj: 39, r: 23, seed: 23, lvl: 3, cost: { gold: 800, holz: 250, rum: 30 }, bonus: { rum: 1.4 }, info: 'Zuckerrohr: +40 % Rum', hill: 0.7, strength: 12 },
-  { id: 3, name: 'Goldsand', ci: -37, cj: -9, r: 25, seed: 37, lvl: 4, cost: { gold: 1500, holz: 400, rum: 60 }, bonus: { gold: 1.3 }, info: 'Reiche Händler: +30 % Gold', strength: 16 },
-  { id: 4, name: 'Kronfeste', navy: true, ci: 22, cj: -41, r: 23, seed: 49, info: 'Hauptquartier der Kronmarine', strength: 40 },
+  { id: 1, name: 'Palmenatoll', ci: 41, cj: 6, r: 30, seed: 11, lvl: 7, cost: { gold: 1500, holz: 600 }, bonus: { holz: 1.3 }, info: 'Dichter Wald: +30 % Holz', strength: 8 },
+  { id: 2, name: 'Rumfelsen', ci: -8, cj: 45, r: 31, seed: 23, lvl: 9, cost: { gold: 3000, holz: 1200, rum: 150 }, bonus: { rum: 1.4 }, info: 'Zuckerrohr: +40 % Rum', hill: 0.7, strength: 12 },
+  { id: 3, name: 'Goldsand', ci: -45, cj: -12, r: 33, seed: 37, lvl: 11, cost: { gold: 5000, holz: 2000, rum: 300 }, bonus: { gold: 1.3 }, info: 'Reiche Händler: +30 % Gold', strength: 16 },
+  { id: 4, name: 'Kronfeste', navy: true, ci: 27, cj: -47, r: 27, seed: 49, info: 'Hauptquartier der Kronmarine', strength: 40 },
 ];
 
 const smooth = (a, b, t) => { t = Math.min(1, Math.max(0, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 export function outerShape(def, lx, lz) {
   const len = Math.hypot(lx, lz);
-  return 1 - len / def.r + fbm(lx * 0.06 + def.seed, lz * 0.06, def.seed, 4) * 0.3;
+  return 1 - len / def.r + fbm(lx * 0.05 + def.seed, lz * 0.05, def.seed, 4) * 0.22;
 }
 export function outerHeight(def, lx, lz) {
   const t = outerShape(def, lx, lz);
-  let h = t < 0 ? Math.max(-14, t * 24) : smooth(0, 0.16, t) * ISLAND.plateau;
+  let h = t < 0 ? Math.max(-14, t * 24) : smooth(0, 0.08, t) * ISLAND.plateau;
   if (def.hill && t > 0) {
-    const k = Math.max(0, 1 - Math.hypot(lx - def.r * 0.3, lz + def.r * 0.3) / (def.r * 0.42));
+    const k = Math.max(0, 1 - Math.hypot(lx - def.r * 0.42, lz + def.r * 0.4) / (def.r * 0.26));
     if (k > 0) h += k * k * (3 - 2 * k) * 9 * def.hill * (0.8 + 0.4 * fbm(lx * 0.2, lz * 0.2, def.seed + 3, 3)) * smooth(0, 0.2, t);
   }
   const edge = Math.max(Math.abs(lx), Math.abs(lz)) / (def.r * 1.35);
@@ -83,13 +83,13 @@ export function createOuterIsland(def, { decor = true } = {}) {
   // Bauplätze (globale Rasterindizes)
   const harbor = harborOf(def, cx, cz);
   const cells = [];
-  const R = Math.ceil(def.r / cs) + 1;
+  const R = Math.ceil(def.r * 1.25 / cs) + 1;
   for (let di = -R; di <= R; di++) for (let dj = -R; dj <= R; dj++) {
     const lx = di * cs, lz = dj * cs;
     let ok = true;
     for (const [dx, dz] of [[0, 0], [-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]]) {
       const h = outerHeight(def, lx + dx, lz + dz);
-      if (outerShape(def, lx + dx, lz + dz) < 0.22 || Math.abs(h - ISLAND.plateau) > 0.05) { ok = false; break; }
+      if (outerShape(def, lx + dx, lz + dz) < 0.1 || Math.abs(h - ISLAND.plateau) > 0.05) { ok = false; break; }
     }
     if (Math.hypot(lx - harbor.lx, lz - harbor.lz) < 5.5) ok = false;
     if (ok) cells.push({ i: def.ci + di, j: def.cj + dj, x: cx + lx, z: cz + lz, isl: def.id });

@@ -14,7 +14,7 @@ export const ISLAND = {
   radius: 34,          // ungefährer Küstenradius
   plateau: 1.2,        // Höhe der bebaubaren Fläche
   cell: 3,             // Rastergröße eines Bauplatzes
-  hill: { x: -15, z: -13, r: 11, h: 10 },   // Totenkopf-Berg
+  hill: { x: -17, z: -15, r: 9.5, h: 10 },   // Totenkopf-Berg
   harbor: { x: 2, z: 30 },                  // Hafen im Süden
 };
 
@@ -37,7 +37,7 @@ export function islandHeight(x, z) {
   const t = islandShape(x, z);
   let h;
   if (t < 0) h = Math.max(-14, t * 22);
-  else h = smooth(0, 0.14, t) * ISLAND.plateau;
+  else h = smooth(0, 0.08, t) * ISLAND.plateau;
   const hill = hillAmount(x, z);
   if (hill > 0 && t > 0) {
     const k = hill * hill * (3 - 2 * hill);
@@ -49,14 +49,14 @@ export function islandHeight(x, z) {
 // Liste der bebaubaren Rasterfelder
 export function buildCells() {
   const cs = ISLAND.cell, cells = [];
-  for (let i = -12; i <= 12; i++) for (let j = -12; j <= 12; j++) {
+  for (let i = -14; i <= 14; i++) for (let j = -14; j <= 14; j++) {
     const x = i * cs, z = j * cs;
     let ok = true;
     for (const [dx, dz] of [[0, 0], [-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]]) {
       const px = x + dx, pz = z + dz;
-      if (islandShape(px, pz) < 0.2 || hillAmount(px, pz) > 0.02) { ok = false; break; }
+      if (islandShape(px, pz) < 0.1 || hillAmount(px, pz) > 0.02) { ok = false; break; }
     }
-    if (Math.hypot(x - ISLAND.harbor.x, z - ISLAND.harbor.z) < 9) ok = false;
+    if (Math.hypot(x - ISLAND.harbor.x, z - ISLAND.harbor.z) < 7) ok = false;
     if (ok) cells.push({ i, j, x, z });
   }
   return cells;
