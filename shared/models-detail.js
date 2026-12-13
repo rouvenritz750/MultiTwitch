@@ -377,7 +377,7 @@ export function createSkullIsland() {
   const stream = mesh(new THREE.PlaneGeometry(0.6, 3.5), new THREE.MeshStandardMaterial({ map: fallTex, transparent: true, opacity: 0.8 })); stream.rotation.set(-Math.PI / 2, 0, -0.5); stream.position.set(4.3, 0.98, 1.0); g.add(stream);
   // Strandausstattung
   for (const [x, z, s] of [[4.5, 2.5, 11], [-4.6, 1.8, 12], [-3.2, 4.4, 13], [1.4, 4.8, 14]]) { const p = createPalm(s, 4.2 + (s % 3) * 0.6); p.position.set(x, 0.75 - (Math.hypot(x, z) > 5 ? 0.25 : 0), z); p.scale.setScalar(0.72); g.add(p); }
-  const chest = createChest(); chest.scale.setScalar(1.6); chest.position.set(-0.6, 0.85, 1.5); chest.rotation.y = 0.3; g.add(chest);
+  const chest = createChest(); chest.scale.setScalar(1.2); chest.position.set(-0.6, 0.85, 1.5); chest.rotation.y = 0.3; g.add(chest);
   const wreck = rowboat(r); wreck.position.set(-5.8, 0.15, -2.6); wreck.rotation.set(0.35, 1.2, 0.5); g.add(wreck);
   const br = createBarrel(); br.position.set(3.6, 0.7, 3.2); br.rotation.z = Math.PI / 2; br.scale.setScalar(0.8); g.add(br);
   for (const [x, z] of [[-2.2, 2.0], [1.0, 2.2]]) g.add(torch(x, 0.82, z));

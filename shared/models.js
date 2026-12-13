@@ -171,7 +171,7 @@ export function createIsland({ withWater = true, waterSize = 1600, decor = true 
     const hx = ISLAND.harbor.x, hz = ISLAND.harbor.z - 4;
     dock.position.set(hx, 0.25, hz); g.add(dock);
     // Schatz am Fuß des Berges
-    const chest = createChest(); chest.rotation.y = 0.6; chest.scale.setScalar(1.4);
+    const chest = createChest(); chest.rotation.y = 0.6; chest.scale.setScalar(1.0);
     const cx = ISLAND.hill.x + 6, cz = ISLAND.hill.z + 5;
     chest.position.set(cx, islandHeight(cx, cz), cz); g.add(chest);
     // Leuchtturm auf einer Landspitze

@@ -31,7 +31,7 @@ const leafMat = vcMat({ side: THREE.DoubleSide, roughness: 0.8 });
 
 export function createPalm(seed = 3, height = 5.5) {
   const g = new THREE.Group(), r = rng(seed);
-  const lean = height * (0.15 + r() * 0.22), dir = r() * Math.PI * 2;
+  const lean = height * (0.1 + r() * 0.16), dir = r() * Math.PI * 2;
   const top = new THREE.Vector3(Math.cos(dir) * lean, height, Math.sin(dir) * lean);
   const curve = new THREE.CubicBezierCurve3(new THREE.Vector3(), new THREE.Vector3(0, height * 0.4, 0), new THREE.Vector3(top.x * 0.6, height * 0.75, top.z * 0.6), top);
   const trunk = new THREE.Group(), up = new THREE.Vector3(0, 1, 0), segs = 13;
@@ -47,7 +47,7 @@ export function createPalm(seed = 3, height = 5.5) {
   // Krone
   const crown = new THREE.Group();
   crown.add(mesh(new THREE.IcosahedronGeometry(height * 0.045, 0), 0x6b5a2c));
-  const n = 9, L = height * 0.48;
+  const n = 9, L = height * 0.4;
   for (let i = 0; i < n + 2; i++) {
     const dry = i >= n;
     const f = new THREE.Mesh(frondGeometry(L * (0.85 + r() * 0.3), dry ? 1.4 : 0.75 + r() * 0.3, dry), leafMat);

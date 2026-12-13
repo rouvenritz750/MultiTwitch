@@ -53,7 +53,7 @@ export const THEMES = [
     { id: 'crate', name: 'Kiste', make: () => K.createCrate(0.4) },
     { id: 'sack', name: 'Sack', make: () => K.createSack() },
     { id: 'cannon', name: 'Kanone', make: K.createCannon },
-    { id: 'chest', name: 'Schatztruhe', make: () => K.createChest() },
+    { id: 'chest', name: 'Schatztruhe', make: () => { const c = K.createChest(); c.scale.setScalar(0.7); return c; } },
     { id: 'torch', name: 'Fackel', make: () => K.createTorch() },
     { id: 'lantern', name: 'Laterne', make: () => { const l = K.lantern(0, 0.2, 0, 1); l.userData.name = 'Laterne'; return l; } },
   ] },
@@ -76,5 +76,5 @@ export const BUILDINGS = {
   kontor: B.createKontor, hut: B.createHut, lumber: B.createLumberCamp, distillery: B.createDistillery,
   tavern: B.createTavern, fisher: B.createFisherHut, tower: B.createWatchtower, fort: B.createFort,
   palm: () => N.createPalm(11, 5.2), flowers: () => N.createBush(7, 0.9, true),
-  chest: () => { const c = K.createChest(); c.scale.setScalar(1.8); return c; },
+  chest: () => { const c = K.createChest(); c.scale.setScalar(1.3); return c; },
 };
