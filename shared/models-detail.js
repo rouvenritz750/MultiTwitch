@@ -58,7 +58,7 @@ export function makeHull({ L = 12, W: hw = 1.9, D = 1.1, deck = 1.3, bowRise = 0
   m.castShadow = m.receiveShadow = true;
   return { mesh: m, halfW, top, bottom, zAt, xB, xS };
 }
-const plankColor = (seed, { wales = [], below = -99, belowColor = 0x7d2a22 } = {}) => {
+export const plankColor = (seed, { wales = [], below = -99, belowColor = 0x7d2a22 } = {}) => {
   const base = [new THREE.Color(0x5a3920), new THREE.Color(0x6b4426), new THREE.Color(0x4f321c)];
   return (c, x, y) => {
     if (y < below) return c.set(belowColor);
@@ -72,15 +72,15 @@ const plankColor = (seed, { wales = [], below = -99, belowColor = 0x7d2a22 } = {
 
 /* ---------- Segel ---------- */
 
-function squareSail(w, h, belly, phase, r) {
+export function squareSail(w, h, belly, phase, r, { color = 0xf0e4c6, patches = true } = {}) {
   const geo = new THREE.PlaneGeometry(w, h, 10, 7);
   const base = geo.attributes.position.array.slice();
   const cols = new Float32Array(geo.attributes.position.count * 3), c = new THREE.Color();
   const px = (r() - 0.5) * w * 0.6, py = (r() - 0.5) * h * 0.5;
   for (let i = 0; i < geo.attributes.position.count; i++) {
     const x = base[i * 3], y = base[i * 3 + 1];
-    c.set(0xf0e4c6).offsetHSL(0, 0, (r() - 0.5) * 0.04);
-    if (Math.abs(x - px) < w * 0.12 && Math.abs(y - py) < h * 0.14) c.set(0xcdb88f);
+    c.set(color).offsetHSL(0, 0, (r() - 0.5) * 0.04);
+    if (patches && Math.abs(x - px) < w * 0.12 && Math.abs(y - py) < h * 0.14) c.set(0xcdb88f);
     if (Math.abs(Math.abs(x) - w / 2) < 0.01 || Math.abs(Math.abs(y) - h / 2) < 0.01) c.multiplyScalar(0.88);
     cols.set([c.r, c.g, c.b], i * 3);
   }
@@ -98,7 +98,7 @@ function squareSail(w, h, belly, phase, r) {
   m.userData.update(0);
   return m;
 }
-function triSail(pts, belly, phase) {
+export function triSail(pts, belly, phase, color = 0xeee1c2) {
   const [a, b, c] = pts.map(p => new THREE.Vector3(...p));
   const n = 8, pos = [], idx = [], base = [];
   for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) {
@@ -114,7 +114,7 @@ function triSail(pts, belly, phase) {
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx);
   const orig = new Float32Array(pos);
   const normal = new THREE.Vector3().crossVectors(b.clone().sub(a), c.clone().sub(a)).normalize();
-  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xeee1c2, side: THREE.DoubleSide, roughness: 0.95 }));
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, side: THREE.DoubleSide, roughness: 0.95 }));
   m.castShadow = true;
   m.userData.update = t => {
     const arr = geo.attributes.position.array, s = belly * (1 + Math.sin(t * 1.4 + phase) * 0.15);

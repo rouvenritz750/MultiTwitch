@@ -14,6 +14,8 @@ Statische Seite ohne Build-Schritt. Lokal starten: `python3 -m http.server` und 
 | `shared/buildings.js` | Alle Gebäude (Kontor, Hütte, Holzfäller, Brennerei, Taverne, Fischer, Wachturm, Fort, Leuchtturm, Steg) |
 | `shared/paths.js` | Wegtypen (Trampelpfad, Bohlenweg, Pflasterstraße) mit Bonus auf die Transportzeit |
 | `shared/models-detail.js` | Schiffe (Galeone, Schaluppe, Ruderboot) und Totenkopf-Insel |
+| `shared/navy.js` | Kronmarine (Gegenspieler): Kutter, Fregatte, Linienschiff, Festung, Außenposten, Matrosen |
+| `shared/islands.js` | weitere Inseln (Palmenatoll, Rumfelsen, Goldsand, Kronfeste) auf dem gemeinsamen Bauraster |
 | `shared/models.js` | Insel, Wasser, Himmel, Licht |
 | `shared/catalog.js` | Verzeichnis aller Modelle nach Themen mit Codes (G1, N3 …) |
 | `shared/fx.js` | Pixel-Effekte aus pixelfx als three.js-Sprites (`createPixelFx`, `createFxLayer`) |

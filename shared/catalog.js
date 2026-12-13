@@ -1,11 +1,21 @@
 // Zentrales Verzeichnis aller Modelle, nach Themen geordnet. Jedes Objekt hat einen Code (z. B. G3),
 // mit dem es im Testraum ausgewählt und in Anweisungen benannt werden kann.
+import * as THREE from 'three';
 import * as B from './buildings.js';
 import * as N from './nature.js';
 import * as K from './kit.js';
 import { createPathSample } from './paths.js';
 import { createPixelFx, PIXEL_FX } from './fx.js';
 import { createGalleon, createSloop, createRowboat, createSkullIsland } from './models-detail.js';
+import { createNavyFrigate, createShipOfLine, createNavyCutter, createNavyFort, createNavyOutpost, createMarine } from './navy.js';
+import { createOuterIsland, ISLES } from './islands.js';
+// Insel als Exponat: um den Ursprung statt an ihrer Spielposition
+const isleAtOrigin = id => () => {
+  const g = createOuterIsland(ISLES[id]); g.position.set(0, 0, 0);
+  const S = ISLES[id].r * 2.7, sea = K.mesh(new THREE.BoxGeometry(S, 14.2, S), new THREE.MeshStandardMaterial({ color: 0x1aa7c4, transparent: true, opacity: 0.55, roughness: 0.2 }));
+  sea.position.y = -7; sea.castShadow = false; sea.userData.noBounds = false; g.add(sea);
+  return g;
+};
 
 // Pixel-Effekt als Exponat: läuft in Schleife, hat einen unsichtbaren Kasten zum Anklicken
 function fx(id) {
@@ -46,6 +56,16 @@ export const THEMES = [
     { id: 'sloop', name: 'Schaluppe', make: createSloop },
     { id: 'rowboat', name: 'Ruderboot', make: createRowboat },
   ] },
+  { key: 'M', name: 'Kronmarine (Gegenspieler)', items: [
+    { id: 'navy-cutter', name: 'Marine-Kutter', make: createNavyCutter },
+    { id: 'navy-frigate', name: 'Marine-Fregatte', make: createNavyFrigate },
+    { id: 'navy-line', name: 'Linienschiff', make: createShipOfLine },
+    { id: 'navy-outpost', name: 'Marine-Außenposten', make: createNavyOutpost },
+    { id: 'navy-fort', name: 'Marine-Festung', make: createNavyFort },
+    { id: 'marine', name: 'Matrose', make: () => createMarine(1) },
+    { id: 'marine2', name: 'Matrose mit Muskete', make: () => createMarine(2) },
+    { id: 'marine3', name: 'Seesoldat', make: () => createMarine(3) },
+  ] },
   { key: 'R', name: 'Requisiten & Figuren', items: [
     { id: 'pirate', name: 'Pirat (Maßstabsfigur)', make: () => K.createPirate(2) },
     { id: 'pirate2', name: 'Träger mit Kiste', make: () => K.createPirate(5, { carry: true }) },
@@ -66,6 +86,9 @@ export const THEMES = [
   { key: 'I', name: 'Inseln', items: [
     { id: 'island', name: 'Pirateninsel', make: null, fit: 20 },
     { id: 'skull', name: 'Totenkopf-Insel', make: createSkullIsland, fit: 16 },
+    { id: 'atoll', name: 'Palmenatoll', make: isleAtOrigin(1), fit: 16 },
+    { id: 'rumfelsen', name: 'Rumfelsen', make: isleAtOrigin(2), fit: 16 },
+    { id: 'goldsand', name: 'Goldsand', make: isleAtOrigin(3), fit: 16 },
   ] },
 ];
 for (let i = THEMES.length - 1; i >= 0; i--) if (!THEMES[i].items.length) THEMES.splice(i, 1);

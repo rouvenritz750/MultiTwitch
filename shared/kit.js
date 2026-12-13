@@ -112,10 +112,10 @@ export function jollyRoger() {
   jollyTex = new THREE.CanvasTexture(c); jollyTex.colorSpace = THREE.SRGBColorSpace;
   return jollyTex;
 }
-export function wavingFlag(w = 1.4, h = 0.9, color) {
+export function wavingFlag(w = 1.4, h = 0.9, color, map) {
   const geo = new THREE.PlaneGeometry(w, h, 12, 4); geo.translate(w / 2, 0, 0);
   const base = geo.attributes.position.array.slice();
-  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial(color ? { color, side: THREE.DoubleSide, roughness: 0.9 } : { map: jollyRoger(), side: THREE.DoubleSide, roughness: 0.9 }));
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial(color ? { color, side: THREE.DoubleSide, roughness: 0.9 } : { map: map || jollyRoger(), side: THREE.DoubleSide, roughness: 0.9 }));
   m.castShadow = true;
   m.userData.update = t => {
     const a = geo.attributes.position.array;

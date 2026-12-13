@@ -43,8 +43,32 @@
   .float { position:fixed; pointer-events:none; font:700 18px Outfit, sans-serif; color:#fff; text-shadow:0 2px 3px #000a; transition:transform 1.2s ease-out, opacity 1.2s; }
   #help { position:fixed; right:10px; bottom:196px; font-size:13px; color:#fff; text-shadow:0 1px 3px #000; text-align:right; pointer-events:none; }
   .sep{flex:none;width:2px;background:#3a230f66;margin:0 4px;align-self:stretch}
+  #isles { position:fixed; left:10px; top:72px; display:flex; flex-direction:column; gap:6px; }
+  .isle { font:inherit; color:var(--paper); text-align:left; cursor:pointer; padding:5px 10px; min-height:44px; min-width:150px; }
+  .isle b { display:block; font-size:14px; } .isle small { display:block; font-size:12px; opacity:.9; }
+  .isle.navy { background:linear-gradient(#2c4f94,#1f3a72); border-color:#13264d; }
+  .isle.own { background:linear-gradient(#3f8a45,#2f6b34); border-color:#1d4421; }
+  #threat { position:fixed; right:10px; top:72px; font-size:13px; text-align:right; max-width:300px; cursor:pointer; }
+  #threat .alarm { color:#ffb0a8; font-weight:700; animation:blink 1s infinite; }
+  @keyframes blink { 50% { opacity:.45 } }
+  #isle-panel { position:fixed; left:180px; top:72px; width:300px; color:var(--paper); }
+  #isle-panel h3 { margin:2px 0 6px; font-family:'Pirata One', serif; font-size:26px; font-weight:400; }
+  #isle-panel p { margin:6px 0; font-size:14px; } #isle-panel small { opacity:.85; }
+  #isle-panel .ok { color:#a8f0a0; } #isle-panel .bad { color:#ffb0a8; }
+  #isle-panel .tool { width:100%; color:var(--paper); margin-top:4px; } #isle-panel .tool.off { opacity:.55; }
+  #isle-panel .x { position:absolute; right:6px; top:6px; background:none; border:0; color:var(--paper); font-size:18px; cursor:pointer; min-width:36px; min-height:36px; }
+  #diff { position:fixed; inset:0; background:#0009; display:grid; place-items:center; z-index:8; }
+  #diff .box { max-width:520px; width:calc(100% - 24px); color:var(--paper); padding:16px; }
+  #diff h2 { font-family:'Pirata One', serif; font-weight:400; font-size:32px; margin:0 0 4px; }
+  #diff .opts { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+  #diff .opt { font:inherit; color:var(--paper); text-align:left; cursor:pointer; padding:10px; }
+  #diff .opt b { display:block; font-size:17px; } #diff .opt small { display:block; font-size:13px; opacity:.9; }
+  #diff .opt:hover { filter:brightness(1.15); }
+  [hidden] { display:none !important; }
   #load { position:fixed; inset:0; display:grid; place-items:center; background:#0f5d6e; color:var(--paper); font-family:'Pirata One', serif; font-size:34px; z-index:9; }
-  @media (max-width:640px){ .title{font-size:22px} .res{gap:8px;font-size:15px} #help{display:none} .lvl{min-width:100px} }
+  @media (max-width:640px){ .title{font-size:22px} .res{gap:8px;font-size:15px} #help{display:none} .lvl{min-width:100px}
+    #isles{top:118px} .isle{min-width:0;padding:4px 8px} .isle small{display:none} #threat{top:118px;max-width:170px;font-size:12px}
+    #isle-panel{left:10px;right:10px;width:auto;top:auto;bottom:180px} #diff .opts{grid-template-columns:1fr} }
 </style>
 </head>
 <body>
@@ -63,7 +87,11 @@
 </div>
 <div id="msg" class="plank"></div>
 <div id="tip"></div>
-<div id="help">Ziehen: Karte bewegen · Rad/Pinch: Zoom<br>Q/E oder rechte Maustaste: drehen · R: Gebäude drehen · Esc: abbrechen<br>Wege: Karte wählen, gedrückt halten und ziehen</div>
+<div id="isles" aria-label="Inseln"></div>
+<div id="threat" class="plank"></div>
+<div id="isle-panel" class="plank" hidden></div>
+<div id="diff" hidden><div class="plank box"><h2>Kronmarine</h2><p></p><div class="opts"></div></div></div>
+<div id="help">Ziehen: Karte bewegen · Rad/Pinch: Zoom<br>Q/E oder rechte Maustaste: drehen · R: Gebäude drehen · Esc: abbrechen<br>Inseln links: hinfliegen, besiedeln, erobern<br>Wege: Karte wählen, gedrückt halten und ziehen</div>
 <div class="hud" id="bottom">
   <div class="tools">
     <button class="plank tool" id="t-demolish" title="Gebäude abreißen">Abreißen</button>
