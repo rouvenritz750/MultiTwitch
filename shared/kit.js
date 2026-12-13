@@ -1,6 +1,7 @@
 // Baukasten: Materialien, Zufall, Grundformen, Effekte, Requisiten und Mesh-Zusammenführung.
 // Maßstab für alle Modelle: 1 Einheit ≈ 2 m. Eine Tür ist ca. 1 Einheit hoch, eine Figur 0,9.
 import * as THREE from 'three';
+import { rigFigure, liteIdle, muzzleMark, effectsFor } from './anim.js';
 
 /* ---------- Materialien & Zufall ---------- */
 
@@ -319,16 +320,47 @@ export function createSack(r = Math.random) {
   g.userData.name = 'Sack';
   return g;
 }
-export function createCannon() {
+// Kanone (Mündung zeigt nach +x). live: eigene Animation (Rückstoß, im Testraum Vorführ-Schüsse);
+// sonst bleibt sie statisch und wird mit dem Gebäude/Schiff zusammengeführt – die Mündung ist trotzdem markiert,
+// sodass fireFrom(gebäude, ziel) dort Mündungsfeuer und Rauch erzeugt.
+export function createCannon({ live = false } = {}) {
   const g = new THREE.Group();
-  g.add(box(0.5, 0.14, 0.36, W.mid, 0, 0.17, 0));
-  for (const z of [-0.17, 0.17]) { const s = box(0.5, 0.18, 0.05, W.dark, 0, 0.26, z); g.add(s); }
-  for (const z of [-0.2, 0.2]) for (const x of [-0.17, 0.17]) { const w = cyl(0.1, 0.1, 0.05, W.dark, 10, x, 0.1, z); w.rotation.x = Math.PI / 2; g.add(w); }
+  const car = new THREE.Group(); g.add(car);
+  car.add(box(0.5, 0.14, 0.36, W.mid, 0, 0.17, 0));
+  for (const z of [-0.17, 0.17]) { const s = box(0.5, 0.18, 0.05, W.dark, 0, 0.26, z); car.add(s); }
+  for (const z of [-0.2, 0.2]) for (const x of [-0.17, 0.17]) { const w = cyl(0.1, 0.1, 0.05, W.dark, 10, x, 0.1, z); w.rotation.x = Math.PI / 2; car.add(w); }
+  const gun = new THREE.Group(); gun.position.set(-0.22, 0.36, 0); car.add(gun);
   const prof = [new THREE.Vector2(0, 0), new THREE.Vector2(0.11, 0), new THREE.Vector2(0.12, 0.08), new THREE.Vector2(0.1, 0.12), new THREE.Vector2(0.075, 0.7), new THREE.Vector2(0.09, 0.72), new THREE.Vector2(0.09, 0.78), new THREE.Vector2(0.05, 0.78)];
-  const bar = mesh(new THREE.LatheGeometry(prof, 12), W.iron); bar.rotation.z = -Math.PI / 2 + 0.12; bar.position.set(-0.22, 0.36, 0); g.add(bar);
-  const knob = mesh(new THREE.SphereGeometry(0.05, 6, 4), W.iron); knob.position.set(-0.27, 0.36, 0); g.add(knob);
+  const bar = mesh(new THREE.LatheGeometry(prof, 12), W.iron); bar.rotation.z = -Math.PI / 2 + 0.12; gun.add(bar);
+  const knob = mesh(new THREE.SphereGeometry(0.05, 6, 4), W.iron); knob.position.set(-0.05, 0, 0); gun.add(knob);
   for (let i = 0; i < 3; i++) { const b = mesh(new THREE.SphereGeometry(0.06, 8, 6), W.iron); b.position.set(0.15 + i * 0.12, 0.06, 0.32); g.add(b); }
+  const mz = muzzleMark(gun, 0.8, 0.1, 0, 0);
   g.userData.name = 'Kanone';
+  g.userData.isCannon = true;
+  if (live) {
+    // Rückstoß: Lafette rollt zurück, Rohr springt hoch, rollt langsam wieder vor
+    let t0 = null, pending = false, last = 0, next = null, nowT = 0;
+    gun.userData.recoil = () => { pending = true; };
+    g.userData.fire = () => {
+      const fx = effectsFor(g); if (!fx) { pending = true; return; }
+      g.updateMatrixWorld(true);
+      const p = mz.getWorldPosition(new THREE.Vector3()), d = new THREE.Vector3(1, 0, 0).transformDirection(mz.matrixWorld);
+      fx.muzzle(p, d, g.getWorldScale(new THREE.Vector3()).x);
+      pending = true;
+      return p;
+    };
+    g.userData.auto ??= true;
+    g.userData.update = t => {
+      nowT = t;
+      if (g.userData.auto !== false) { next ??= t + 1; if (t >= next) { next = t + 3.5; g.userData.fire(); } }
+      if (pending) { pending = false; t0 = t; }
+      const a = t0 === null ? 9 : t - t0;
+      const back = a < 0.08 ? a / 0.08 : Math.max(0, 1 - (a - 0.08) / 1.4);
+      car.position.x = -0.16 * back * back; gun.rotation.z = a < 0.5 ? Math.sin(Math.min(1, a / 0.5) * Math.PI) * 0.12 : 0;
+      car.rotation.z = a < 0.35 ? Math.sin(a / 0.35 * Math.PI) * 0.05 : 0;
+      last = nowT;
+    };
+  }
   return g;
 }
 export function createChest(seed = 4) {
@@ -360,16 +392,63 @@ export function createTorch(h = 0.9) {
 
 /* ---------- Figur (Maßstab & Träger) ---------- */
 
-export function createPirate(seed = 1, { carry = false } = {}) {
-  const r = rng(seed), g = new THREE.Group();
-  const shirts = [0xe9e2d0, 0xa33a2c, 0x2f5f7a, 0xd9c08a], pants = [0x3b3f4a, 0x5b4630, 0x2b2b30];
-  const legs = [];
+// Beine mit Knie (Oberschenkel an der Hüfte, Unterschenkel samt Stiefel am Knie)
+export function figureLegs(g, pants, boots = 0x1f1712) {
+  const legs = [], knees = [];
   for (const s of [-1, 1]) {
     const hip = new THREE.Group(); hip.position.set(0, 0.42, s * 0.07); g.add(hip);
-    hip.add(box(0.1, 0.36, 0.1, pants[seed % 3], 0, -0.18, 0));
-    hip.add(box(0.13, 0.08, 0.11, 0x1f1712, 0.02, -0.38, 0));
-    legs.push(hip);
+    hip.add(box(0.1, 0.2, 0.1, pants, 0, -0.09, 0));
+    const knee = new THREE.Group(); knee.position.y = -0.18; hip.add(knee);
+    knee.add(box(0.095, 0.19, 0.095, pants, 0, -0.085, 0));
+    knee.add(box(0.13, 0.08, 0.11, boots, 0.02, -0.2, 0));
+    hip.userData.knee = knee;
+    legs.push(hip); knees.push(knee);
   }
+  return { legs, knees };
+}
+
+/**
+ * Schließt eine Baukasten-Figur ab: alles in eine innere Gruppe (Drehpunkt Füße) für Wippen und Neigen,
+ * jedes Körperteil zu einem Mesh zusammenführen (wenige Draw-Calls) und die Animationen anhängen.
+ * opts: siehe rigFigure (weapon, gun, muzzle, work, seed). keep: weitere eigenständig bewegte Gruppen.
+ * lite: alles zu einem Mesh, nur Umsehen/Drehen (für Mannschaften an Deck und Wachen in Festungen).
+ */
+export function finishFigure(g, opts = {}) {
+  const { legs, arms, head } = g.userData.parts;
+  const knees = legs.map(l => l.userData.knee || null);
+  const updates = [];
+  g.traverse(o => { if (o !== g && o.userData.update) updates.push(o.userData.update); });
+  if (opts.lite) {
+    bake(g);
+    liteIdle(g, opts.seed || 1);
+    if (updates.length) { const own = g.userData.update; g.userData.update = t => { own(t); updates.forEach(u => u(t)); }; }
+    return g;
+  }
+  const rig = new THREE.Group(); rig.name = 'rig';
+  [...g.children].forEach(c => rig.add(c)); g.add(rig);
+  const parts = [...legs, ...knees, ...arms, head, opts.gun, ...(opts.keep || [])].filter(Boolean);
+  parts.forEach(p => { p.userData.noBake = true; });
+  parts.forEach(p => bake(p));
+  bake(rig);
+  rigFigure(g, { rig, legs, knees, arms, head }, opts);
+  g.userData.parts = { legs, knees, arms, head, rig };
+  if (updates.length) { const own = g.userData.update; g.userData.update = t => { own(t); updates.forEach(u => u(t)); }; }
+  return g;
+}
+// Werkzeuge in der Hand (entlang der Armachse, Hand bei y = -0,3)
+export function tool(arm, kind) {
+  if (kind === 'hammer') { arm.add(box(0.025, 0.26, 0.025, W.pale, 0.02, -0.42, 0)); arm.add(box(0.07, 0.06, 0.12, W.iron, 0.02, -0.55, 0)); }
+  else if (kind === 'axe') { arm.add(box(0.03, 0.5, 0.03, W.pale, 0.02, -0.5, 0)); arm.add(box(0.04, 0.12, 0.14, W.iron, 0.02, -0.7, 0.05)); }
+  else if (kind === 'saw') { arm.add(box(0.012, 0.42, 0.1, 0xbfc4c8, 0.04, -0.5, 0)); }
+  else if (kind === 'brush') { arm.add(box(0.06, 0.05, 0.12, 0x5b3a1f, 0.04, -0.34, 0)); }
+  else if (kind === 'mug') { arm.add(cyl(0.04, 0.04, 0.09, 0x7a5230, 7, 0.05, -0.33, 0)); arm.add(box(0.05, 0.03, 0.06, 0xf4ecd8, 0.05, -0.28, 0)); }
+}
+
+// Pirat (Maßstabsfigur). work: Arbeitsschleife ('hammer', 'chop', 'saw', 'drink', 'brush'), lite: Deckfigur
+export function createPirate(seed = 1, { carry = false, work = null, lite = false } = {}) {
+  const r = rng(seed), g = new THREE.Group();
+  const shirts = [0xe9e2d0, 0xa33a2c, 0x2f5f7a, 0xd9c08a], pants = [0x3b3f4a, 0x5b4630, 0x2b2b30];
+  const { legs } = figureLegs(g, pants[seed % 3]);
   const shirt = shirts[seed % 4];
   g.add(box(0.16, 0.3, 0.26, shirt, 0, 0.58, 0));
   if (seed % 2) for (let i = 0; i < 3; i++) g.add(box(0.165, 0.03, 0.265, 0xa33a2c, 0, 0.5 + i * 0.09, 0));
@@ -385,19 +464,18 @@ export function createPirate(seed = 1, { carry = false } = {}) {
   head.add(box(0.03, 0.04, 0.03, 0xcf8f66, 0.09, -0.01, 0));
   if (seed % 3 === 0) { head.add(box(0.06, 0.07, 0.16, 0x3a2414, -0.03, -0.09, 0)); }
   if (seed % 2 === 0) {
-    const hat = mesh(new THREE.ConeGeometry(0.17, 0.1, 3), 0x1f1a17); hat.position.y = 0.12; hat.rotation.y = Math.PI / 6; g.add(hat); head.add(hat); hat.position.set(0, 0.12, 0);
+    const hat = mesh(new THREE.ConeGeometry(0.17, 0.1, 3), 0x1f1a17); hat.rotation.y = Math.PI / 6; head.add(hat); hat.position.set(0, 0.12, 0);
   } else {
     head.add(box(0.17, 0.06, 0.17, 0xa33a2c, 0, 0.07, 0)); head.add(box(0.05, 0.04, 0.12, 0xa33a2c, -0.1, 0.05, 0));
   }
   if (seed % 4 === 1) head.add(box(0.02, 0.05, 0.05, 0x111111, 0.085, 0.02, 0.04));
-  if (carry) { const c = createCrate(0.24); c.position.set(0.12, 0.66, 0); arms.forEach(a => a.rotation.z = 1.1); g.add(c); }
+  if (carry) { const c = createCrate(0.24); c.position.set(0.12, 0.66, 0); arms.forEach(a => { a.rotation.z = 1.1; a.userData.hold = true; }); g.add(c); }
+  const T = { hammer: 'hammer', chop: 'axe', saw: 'saw', drink: 'mug', brush: 'brush' };
+  if (work && T[work]) { tool(arms[1], T[work]); if (work === 'chop') tool(arms[0], null); }
+  if (work === 'drink') { arms[1].rotation.z = 0.5; arms[1].userData.hold = true; }
   g.userData.name = 'Pirat';
-  g.userData.walk = t => {
-    legs.forEach((l, i) => l.rotation.z = Math.sin(t * 9 + i * Math.PI) * 0.5);
-    if (!carry) arms.forEach((a, i) => a.rotation.z = Math.sin(t * 9 + i * Math.PI + Math.PI) * 0.4);
-    g.children.forEach(c => { if (c !== legs[0] && c !== legs[1]) c.position.y += 0; });
-  };
-  return g;
+  g.userData.parts = { legs, arms, head };
+  return finishFigure(g, { seed, work, lite });
 }
 
 /* ---------- Zusammenführen statischer Teile (weniger Draw-Calls) ---------- */
@@ -410,6 +488,8 @@ function bakeable(o, root) {
   for (let p = o.parent; p && p !== root; p = p.parent) if (p.userData.update || p.userData.noBake) return false;
   return true;
 }
+const BAKED = {};
+const bakedMat = dbl => (BAKED[dbl] ||= vcMat(dbl ? { side: THREE.DoubleSide } : {}));
 export function bake(root) {
   root.updateMatrixWorld(true);
   const inv = root.matrixWorld.clone().invert();
@@ -440,7 +520,7 @@ export function bake(root) {
     geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(Cc, 3));
-    const m = new THREE.Mesh(geo, vcMat(k === 'double' ? { side: THREE.DoubleSide } : {}));
+    const m = new THREE.Mesh(geo, bakedMat(k === 'double'));
     m.castShadow = m.receiveShadow = true; m.userData.baked = true;
     root.add(m);
   }

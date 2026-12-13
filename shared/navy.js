@@ -5,6 +5,9 @@
 import * as THREE from 'three';
 import { mat, rng, mesh, box, cyl, tint, glow, W, lantern, wavingFlag, collectUpdates, createBarrel, createCannon, createCrate, stoneWall, quoins, tiledRoof, window2, door, bake } from './kit.js';
 import { makeHull, squareSail, triSail } from './models-detail.js';
+import { figureLegs, finishFigure } from './kit.js';
+import { shipMotion, muzzleMark } from './anim.js';
+import { musketModel } from './people.js';
 
 export const NAVY = { blue: 0x1f3a72, blue2: 0x2c4f94, white: 0xf3f0e6, sail: 0xfbf9f1, black: 0x1d1c1f, copper: 0xb5703a, stone: 0xd9d3c3, slate: 0x3c5078, gold: 0xe2b23a };
 
@@ -72,6 +75,7 @@ function gunRow(g, H, xs, y, open = true) {
     if (open) {
       const lid = box(0.34, 0.3, 0.04, NAVY.black, x, y + 0.3, z + s * 0.11); lid.rotation.x = s * -1.0; g.add(lid);
       const gun = cyl(0.065, 0.085, 0.46, 0x202024, 8, x, y, z + s * 0.11); gun.rotation.x = Math.PI / 2; g.add(gun);
+      muzzleMark(g, x, y, z + s * 0.36, -s * Math.PI / 2, s);
     }
   }
 }
@@ -111,8 +115,8 @@ function rigMast(g, H, rigging, { x, baseY, h, w, tiers, phase, r, topPennant = 
   }
   if (topPennant) { const p = pennant(h * 0.28); p.position.set(x, baseY + h + 0.05, 0); p.rotation.y = Math.PI; g.add(p); }
 }
-function marinesOnDeck(g, list) { list.forEach(([x, y, z, ry], i) => { const m = createMarine(i + 1); m.position.set(x, y, z); m.rotation.y = ry; g.add(m); }); }
-const sway = (g, a = 1) => t => { g.rotation.z = Math.sin(t * 0.8) * 0.03 * a; g.rotation.x = Math.sin(t * 0.55) * 0.02 * a; g.position.y = Math.sin(t * 1.1) * 0.05; };
+function marinesOnDeck(g, list) { list.forEach(([x, y, z, ry], i) => { const m = createMarine(i + 1, { lite: true }); m.position.set(x, y, z); m.rotation.y = ry; g.add(m); }); }
+const sway = (g, a = 1, H, extra) => shipMotion(g, { roll: 0.03 * a, pitch: 0.02 * a, bob: 0.05, fr: 0.8, fp: 0.55, fb: 1.1, bow: H.xB, stern: H.xS, hw: H.halfW(0), extra });
 
 /* ---------- Fregatte (Standard-Kriegsschiff, ein Geschützdeck) ---------- */
 
@@ -163,7 +167,7 @@ export function createNavyFrigate() {
   for (const [x, z] of [[2.4, 1.0], [2.65, 0.75]]) { const b = createBarrel(0x5a4632); b.position.set(x, 1.12, z); g.add(b); }
   marinesOnDeck(g, [[-4.0, 1.77, 0.6, Math.PI], [0.6, 1.12, -1.0, 0.4], [4.6, 1.6, 0.2, 0], [-1.6, 1.12, 0.9, 2.2]]);
   g.userData.name = 'Marine-Fregatte';
-  g.userData.update = t => { sway(g)(t); wheel.rotation.x = Math.sin(t * 0.4) * 0.4; };
+  g.userData.update = sway(g, 1, H, t => { wheel.rotation.x = Math.sin(t * 0.4) * 0.4; });
   bake(g);
   return collectUpdates(g);
 }
@@ -206,7 +210,7 @@ export function createShipOfLine() {
   for (const s of [1, -1]) for (const x of [-6.8, -5.4]) { const c = createCannon(); c.position.set(x, 2.7, s * 1.1); c.rotation.y = s * Math.PI / 2; g.add(c); }
   marinesOnDeck(g, [[-5.0, 2.7, 0.4, Math.PI], [-6.6, 2.7, -0.4, Math.PI], [1.2, 1.85, -1.2, 0.3], [5.8, 2.35, 0.3, 0], [-2.0, 1.85, 1.1, 2.4], [2.6, 1.85, 0.9, -1.2]]);
   g.userData.name = 'Linienschiff';
-  g.userData.update = sway(g, 0.7);
+  g.userData.update = sway(g, 0.7, H);
   bake(g);
   return collectUpdates(g);
 }
@@ -237,22 +241,17 @@ export function createNavyCutter() {
   g.add(box(0.35, 1.0, 0.06, NAVY.black, -3.35, 0.1, 0));
   marinesOnDeck(g, [[-2.6, 0.62, 0, Math.PI], [1.6, 0.62, 0.3, 0.3]]);
   g.userData.name = 'Marine-Kutter';
-  g.userData.update = t => { g.rotation.z = Math.sin(t * 1.0) * 0.04; g.rotation.x = Math.sin(t * 0.7) * 0.03; g.position.y = Math.sin(t * 1.3) * 0.05; };
+  g.userData.update = shipMotion(g, { roll: 0.04, pitch: 0.03, bob: 0.05, fr: 1.0, fp: 0.7, fb: 1.3, bow: H.xB, stern: H.xS, hw: H.halfW(0) });
   bake(g);
   return collectUpdates(g);
 }
 
 /* ---------- Matrose / Seesoldat ---------- */
 
-export function createMarine(seed = 1) {
+export function createMarine(seed = 1, { lite = false } = {}) {
   const g = new THREE.Group();
-  const legs = [], arms = [];
-  for (const s of [-1, 1]) {
-    const hip = new THREE.Group(); hip.position.set(0, 0.42, s * 0.07); g.add(hip);
-    hip.add(box(0.1, 0.36, 0.1, NAVY.white, 0, -0.18, 0));
-    hip.add(box(0.13, 0.08, 0.11, 0x141416, 0.02, -0.38, 0));
-    legs.push(hip);
-  }
+  const arms = [];
+  const { legs } = figureLegs(g, NAVY.white, 0x141416);
   const coat = seed % 3 === 0 ? 0xa3302a : NAVY.blue;   // jeder dritte: Seesoldat im roten Rock
   g.add(box(0.17, 0.32, 0.27, coat, 0, 0.58, 0));
   g.add(box(0.06, 0.2, 0.28, coat, -0.04, 0.36, 0));   // Rockschöße
@@ -270,13 +269,22 @@ export function createMarine(seed = 1) {
   // Zweispitz
   const hat = mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 3, 1), 0x141416); hat.scale.set(0.45, 1, 1); hat.position.y = 0.12; head.add(hat);
   head.add(box(0.03, 0.05, 0.05, NAVY.gold, 0.02, 0.15, 0.08));
-  if (seed % 2 === 0) { const musket = box(0.03, 0.62, 0.03, 0x4a2f1a, 0.02, 0.55, -0.24); musket.rotation.z = 0.08; g.add(musket); }
   g.userData.name = seed % 3 === 0 ? 'Seesoldat' : 'Matrose der Kronmarine';
-  g.userData.walk = t => {
-    legs.forEach((l, i) => l.rotation.z = Math.sin(t * 9 + i * Math.PI) * 0.5);
-    arms.forEach((a, i) => a.rotation.z = Math.sin(t * 9 + i * Math.PI + Math.PI) * 0.4);
-  };
-  return g;
+  g.userData.parts = { legs, arms, head };
+  let opts = { seed, lite };
+  if (seed % 2 === 0) {
+    // Muskete mit Bajonett, geschultert links
+    const musket = musketModel(); musket.add(box(0.2, 0.012, 0.012, 0xd8dde2, 0.82, 0.03, 0));
+    musket.position.set(0.02, 0.32, -0.24); musket.rotation.set(0, 0, Math.PI / 2 - 0.08); g.add(musket);
+    arms[0].rotation.z = 0.15; arms[0].userData.hold = true;
+    opts = { ...opts, weapon: 'bayonet', gun: musket, muzzle: musket.children.find(o => o.userData.gun) };
+  } else {
+    // Entermesser
+    arms[1].add(box(0.02, 0.34, 0.045, 0xd8dde2, 0.03, -0.5, 0)); arms[1].add(box(0.05, 0.03, 0.09, NAVY.gold, 0.03, -0.33, 0));
+    arms[1].rotation.z = 0.3; arms[1].userData.hold = true;
+    opts = { ...opts, weapon: 'sword' };
+  }
+  return finishFigure(g, opts);
 }
 
 /* ---------- Marine-Festung (Hauptquartier, ~4 × 4 Bauplätze) ---------- */
@@ -345,8 +353,8 @@ export function createNavyFort() {
   // Pulvermagazin, Kugelpyramide, Kisten, Exerzierplatz mit Soldaten
   for (let i = 0; i < 14; i++) { const lay = i < 9 ? 0 : 1, k = lay ? i - 9 : i; const b = mesh(new THREE.SphereGeometry(0.1, 6, 4), W.iron); b.position.set(2.4 + (k % 3) * 0.2 + lay * 0.1, 0.27 + lay * 0.16, 1.2 + Math.floor(k / 3) * 0.2 + lay * 0.1); g.add(b); }
   for (const [x, z] of [[3.0, 2.6], [3.35, 2.4], [3.1, 2.95]]) { const c = createCrate(0.4, r); c.position.set(x, 0.17, z); g.add(c); }
-  for (let i = 0; i < 6; i++) { const m = createMarine(i + 1); m.position.set(-0.8 + (i % 3) * 0.5, 0.17, 1.4 + Math.floor(i / 3) * 0.6); m.rotation.y = Math.PI / 2; g.add(m); }
-  for (const [x, z, ry] of [[S / 2 - 0.5, 1.2, 0], [-S / 2 + 0.5, -2.4, Math.PI], [1.6, -S / 2 + 0.5, Math.PI / 2]]) { const m = createMarine(2); m.position.set(x, h + 0.14, z); m.rotation.y = ry; g.add(m); }
+  for (let i = 0; i < 6; i++) { const m = createMarine(i + 1, { lite: true }); m.position.set(-0.8 + (i % 3) * 0.5, 0.17, 1.4 + Math.floor(i / 3) * 0.6); m.rotation.y = Math.PI / 2; g.add(m); }
+  for (const [x, z, ry] of [[S / 2 - 0.5, 1.2, 0], [-S / 2 + 0.5, -2.4, Math.PI], [1.6, -S / 2 + 0.5, Math.PI / 2]]) { const m = createMarine(2, { lite: true }); m.position.set(x, h + 0.14, z); m.rotation.y = ry; g.add(m); }
   g.add(lantern(-1.35, 2.2, S / 2 + 0.55, 0.7)); g.add(lantern(1.35, 2.2, S / 2 + 0.55, 0.7));
   g.userData.name = 'Marine-Festung';
   bake(g);
@@ -372,7 +380,7 @@ export function createNavyOutpost() {
   for (const x of [-0.7, 0.7]) bh.add(window2(x, 0.95, 0.97, 0, { w: 0.24, h: 0.3, r, shutterColor: NAVY.blue }));
   const fp = navyFlagPole(2.2, 1.0); fp.position.set(-1.6, 0.12, -1.6); g.add(fp);
   for (const [x, z, ry] of [[1.5, 1.6, -Math.PI / 2], [-1.5, 1.6, -Math.PI / 2]]) { const c = createCannon(); c.position.set(x, 0.12, z); c.rotation.y = ry; g.add(c); }
-  for (const [x, z, ry] of [[0.6, 1.4, -Math.PI / 2], [1.6, -1.4, 0]]) { const m = createMarine(x > 1 ? 3 : 2); m.position.set(x, 0.12, z); m.rotation.y = ry; g.add(m); }
+  for (const [x, z, ry] of [[0.6, 1.4, -Math.PI / 2], [1.6, -1.4, 0]]) { const m = createMarine(x > 1 ? 3 : 2, { lite: true }); m.position.set(x, 0.12, z); m.rotation.y = ry; g.add(m); }
   const b = createBarrel(0x5a4632); b.position.set(-1.2, 0.12, 0.9); g.add(b);
   g.add(lantern(0.45, 1.25, 0.6, 0.6));
   g.userData.name = 'Marine-Außenposten';

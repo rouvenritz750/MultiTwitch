@@ -10,8 +10,9 @@
 //   Anker, Steuerrad, sich blähende Segel mit Flicken, wehende Totenkopf-Flagge, Seegang.
 // – Insel: Totenkopf-Felsen mit Höhle, Wasserfall, Lagune, Wrack, Fackeln, kreisende Möwen.
 import * as THREE from 'three';
-import { mat, rng, mesh, box, cyl, tint, glow, vcMat, W, lantern, wavingFlag, collectUpdates, createChest, createBarrel, bake } from './kit.js';
+import { mat, rng, mesh, box, cyl, tint, glow, vcMat, W, lantern, wavingFlag, collectUpdates, createChest, createBarrel, createPirate, bake } from './kit.js';
 import { createPalm } from './nature.js';
+import { shipMotion, muzzleMark } from './anim.js';
 
 /* ---------- Rumpf (Loft aus Querschnitten) ---------- */
 
@@ -163,6 +164,7 @@ export function createGalleon({ sail = 0xf0e4c6, patches = true, wales = [[0.42,
     g.add(box(0.34, 0.3, 0.05, 0x1a120c, x, y, z));
     const lidM = box(0.38, 0.34, 0.04, lid, x, y + 0.32, z + s * 0.12); lidM.rotation.x = s * -1.0; g.add(lidM);
     const gun = cyl(0.07, 0.09, 0.5, W.iron, 8, x, y, z + s * 0.12); gun.rotation.x = Math.PI / 2; g.add(gun);
+    muzzleMark(g, x, y, z + s * 0.4, -s * Math.PI / 2, s);
   }
   // Heckspiegel: Fenster, Galerie, Laternen
   const sx = -6.02;
@@ -245,7 +247,7 @@ export function createGalleon({ sail = 0xf0e4c6, patches = true, wales = [[0.42,
   g.add(box(1.0, 0.12, 0.8, W.mid, 1.2, 1.1, -0.2)); // Ladeluke
   for (let i = 0; i < 4; i++) g.add(box(0.04, 0.13, 0.8, W.dark, 0.8 + i * 0.27, 1.11, -0.2));
   g.userData.name = name;
-  g.userData.update = t => { g.rotation.z = Math.sin(t * 0.8) * 0.035; g.rotation.x = Math.sin(t * 0.55) * 0.025; g.position.y = Math.sin(t * 1.1) * 0.06; wheel.rotation.x = Math.sin(t * 0.4) * 0.5; };
+  g.userData.update = shipMotion(g, { roll: 0.035, pitch: 0.025, bob: 0.06, fr: 0.8, fp: 0.55, fb: 1.1, bow: H.xB, stern: H.xS, hw: halfW(0), extra: t => { wheel.rotation.x = Math.sin(t * 0.4) * 0.5; } });
   bake(g);
   return collectUpdates(g);
 }
@@ -277,17 +279,36 @@ export function createSloop() {
   g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([
     new THREE.Vector3(0.6, 5.6, 0), new THREE.Vector3(0.4, top(0.4), 1.05), new THREE.Vector3(0.6, 5.6, 0), new THREE.Vector3(0.4, top(0.4), -1.05),
     new THREE.Vector3(0.6, 6.4, 0), new THREE.Vector3(-3.2, 1.0, 0)]), new THREE.LineBasicMaterial({ color: 0x3b2c1d })));
-  for (const s of [1, -1]) { const c = cyl(0.06, 0.08, 0.45, W.iron, 8, -0.6, 0.85, s * 0.9); c.rotation.x = Math.PI / 2; g.add(c); g.add(box(0.36, 0.22, 0.3, W.dark, -0.6, 0.72, s * 0.7)); }
+  for (const s of [1, -1]) { const c = cyl(0.06, 0.08, 0.45, W.iron, 8, -0.6, 0.85, s * 0.9); c.rotation.x = Math.PI / 2; g.add(c); g.add(box(0.36, 0.22, 0.3, W.dark, -0.6, 0.72, s * 0.7)); muzzleMark(g, -0.6, 0.85, s * 1.13, -s * Math.PI / 2, s); }
   const tiller = box(1.0, 0.05, 0.05, W.dark, -2.8, 0.85, 0); tiller.rotation.z = 0.15; g.add(tiller);
   g.add(box(0.35, 1.0, 0.06, W.dark, -3.25, 0.1, 0));
   for (const [x, z] of [[1.6, 0.4], [1.95, 0.2]]) { const b = createBarrel(); b.position.set(x, 0.6, z); g.add(b); }
   g.userData.name = 'Schaluppe';
-  g.userData.update = t => { g.rotation.z = Math.sin(t * 1.0) * 0.04; g.rotation.x = Math.sin(t * 0.7) * 0.03; g.position.y = Math.sin(t * 1.3) * 0.05; };
+  g.userData.update = shipMotion(g, { roll: 0.04, pitch: 0.03, bob: 0.05, fr: 1.0, fp: 0.7, fb: 1.3, bow: H.xB, stern: H.xS, hw: halfW(0) });
   bake(g);
   return collectUpdates(g);
 }
 
-export function createRowboat() { const b = rowboat(rng(3)); b.userData.name = 'Ruderboot'; b.userData.update = t => { b.rotation.z = Math.sin(t * 1.2) * 0.04; }; return b; }
+// Ruderboot mit Ruderer: Riemen tauchen ein, ziehen durch, heben aus; der Ruderer legt sich in jeden Schlag
+export function createRowboat() {
+  const b = rowboat(rng(3)); b.remove(b.children.at(-1)); b.userData.name = 'Ruderboot';
+  const oars = [1, -1].map(s => {
+    const o = new THREE.Group(); o.position.set(0.05, 0.22, s * 0.46); b.add(o);
+    o.add(box(0.04, 0.04, 1.5, W.pale, 0, 0, s * 0.45)); o.add(box(0.03, 0.16, 0.32, W.pale, 0, 0, s * 1.2));
+    return [o, s];
+  });
+  const man = createPirate(4); man.position.set(0.42, -0.28, 0); man.rotation.y = Math.PI; b.add(man);
+  const { legs, knees, arms, rig, head } = man.userData.parts;
+  legs.forEach(l => { l.rotation.z = 1.45; }); knees.forEach(k => { k.rotation.z = -1.5; });
+  b.userData.update = t => {
+    const ph = t * 2.6, c = Math.cos(ph), dip = Math.sin(ph);
+    oars.forEach(([o, s]) => { o.rotation.y = s * 0.5 * c; o.rotation.x = s * (0.12 + 0.16 * dip); });
+    rig.rotation.z = -0.3 * c; arms.forEach(a => { a.rotation.z = 1.0 + 0.45 * c; a.rotation.x = 0; });
+    head.rotation.z = 0.15 * c;
+    b.rotation.z = Math.sin(t * 1.2) * 0.04 + Math.max(0, -dip) * 0.02; b.position.y = Math.sin(t * 1.5) * 0.02;
+  };
+  return b;
+}
 
 /* ---------- Ruderboot ---------- */
 

@@ -2,7 +2,7 @@
 // (Feld i, j → Welt i·3, j·3) wie die Heimatinsel, damit Wege und Gebäude überall gleich funktionieren.
 import * as THREE from 'three';
 import { rng, fbm } from './kit.js';
-import { ISLAND } from './models.js';
+import { ISLAND, shoreFoam } from './models.js';
 import { createPalm, createBroadleafTree, createBush, createFern, createGrass, createBanana, createRock } from './nature.js';
 import { createDock } from './buildings.js';
 
@@ -77,7 +77,7 @@ export function createOuterIsland(def, { decor = true } = {}) {
   }
   const fg = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 240, 0.22, 4, true); fg.scale(1, 0.2, 1);
   const foam = new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 }));
-  foam.userData.update = t => { foam.material.opacity = 0.35 + Math.sin(t * 1.6 + def.seed) * 0.2; };
+  foam.userData.update = shoreFoam(foam, fg, def.seed);
   g.add(foam);
 
   // Bauplätze (globale Rasterindizes)

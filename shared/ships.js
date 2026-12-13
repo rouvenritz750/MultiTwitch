@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mat, rng, mesh, box, cyl, W, lantern, wavingFlag, collectUpdates, createBarrel, createCrate, createSack, createCannon, createPirate, bake } from './kit.js';
 import { makeHull, squareSail, triSail, plankColor, createGalleon } from './models-detail.js';
 import { createSoldier, createHorse, createCatapult } from './people.js';
+import { shipMotion, muzzleMark } from './anim.js';
 
 const MERCHANT_RED = 0x9c2f26;
 
@@ -32,6 +33,7 @@ function gunPorts(g, H, xs, y, lid = W.red) {
     g.add(box(0.3, 0.27, 0.05, 0x1a120c, x, y, z));
     const l = box(0.34, 0.3, 0.04, lid, x, y + 0.3, z + s * 0.11); l.rotation.x = s * -1.0; g.add(l);
     const gun = cyl(0.065, 0.085, 0.46, W.iron, 8, x, y, z + s * 0.11); gun.rotation.x = Math.PI / 2; g.add(gun);
+    muzzleMark(g, x, y, z + s * 0.36, -s * Math.PI / 2, s);
   }
 }
 // Mast mit Rahsegeln und Wanten
@@ -75,7 +77,7 @@ const cargo = (g, list, r) => list.forEach(([kind, x, y, z]) => {
   const o = kind === 'b' ? createBarrel() : kind === 's' ? createSack(r) : createCrate(0.42, r);
   o.position.set(x, y, z); o.rotation.y = r() * 0.6; g.add(o);
 });
-const crew = (g, list) => list.forEach(([x, y, z, ry, seed]) => { const p = createPirate(seed); p.position.set(x, y, z); p.rotation.y = ry; g.add(p); });
+const crew = (g, list) => list.forEach(([x, y, z, ry, seed]) => { const p = createPirate(seed, { lite: true }); p.position.set(x, y, z); p.rotation.y = ry; g.add(p); });
 
 /* ---------- Fleute: bauchiges Frachtschiff mit hohem, schmalem Heck ---------- */
 
@@ -115,7 +117,7 @@ export function createFluyt() {
   g.add(cyl(0.02, 0.025, 1.0, W.dark, 5, -5.55, 2.4, 0));
   crew(g, [[-3.8, 1.98, 0, Math.PI, 3], [1.9, 1.0, -0.5, 0.4, 5], [-1.6, 1.0, 0.6, 2.0, 2]]);
   g.userData.name = 'Fleute';
-  g.userData.update = t => { g.rotation.z = Math.sin(t * 0.8) * 0.04; g.rotation.x = Math.sin(t * 0.6) * 0.025; g.position.y = Math.sin(t * 1.1) * 0.06; };
+  g.userData.update = shipMotion(g, { roll: 0.04, pitch: 0.025, bob: 0.06, fr: 0.8, fp: 0.6, fb: 1.1, bow: H.xB, stern: H.xS, hw: H.halfW(0) });
   bake(g);
   return collectUpdates(g);
 }
@@ -162,7 +164,7 @@ export function createMerchantman() {
   for (const s of [1, -1]) { const c = createCannon(); c.position.set(-6.2, 2.2, s * 0.95); c.rotation.y = s * Math.PI / 2; g.add(c); }
   crew(g, [[-5.2, 2.2, 0.3, Math.PI, 1], [0.9, 1.3, -1.0, 0.5, 4], [5.8, 2.0, 0.2, 0, 6], [-2.6, 1.3, 1.1, 2.4, 7]]);
   g.userData.name = 'Kauffahrer';
-  g.userData.update = t => { g.rotation.z = Math.sin(t * 0.7) * 0.03; g.rotation.x = Math.sin(t * 0.5) * 0.02; g.position.y = Math.sin(t * 1.0) * 0.06; };
+  g.userData.update = shipMotion(g, { roll: 0.03, pitch: 0.02, bob: 0.06, fr: 0.7, fp: 0.5, fb: 1.0, bow: H.xB, stern: H.xS, hw: H.halfW(0) });
   bake(g);
   return collectUpdates(g);
 }
@@ -199,7 +201,7 @@ export function createBrigantine() {
   for (const s of [1, -1]) { const c = createCannon(); c.scale.setScalar(0.85); c.position.set(3.4, 0.82, s * 0.5); c.rotation.y = s * Math.PI / 2 + s * 0.4; g.add(c); }
   crew(g, [[-3.3, 1.2, 0.2, Math.PI, 2], [0.6, 0.82, 0.5, 0.2, 9], [3.0, 0.82, -0.3, 0, 4]]);
   g.userData.name = 'Kaperbrigantine';
-  g.userData.update = t => { g.rotation.z = Math.sin(t * 1.0) * 0.045; g.rotation.x = Math.sin(t * 0.7) * 0.03; g.position.y = Math.sin(t * 1.3) * 0.05; };
+  g.userData.update = shipMotion(g, { roll: 0.045, pitch: 0.03, bob: 0.05, fr: 1.0, fp: 0.7, fb: 1.3, bow: H.xB, stern: H.xS, hw: H.halfW(0) });
   bake(g);
   return collectUpdates(g);
 }
@@ -218,7 +220,8 @@ export function createWarGalleon() {
 
 /* ---------- Truppenschiff: breiter Rumpf, Soldaten an Deck, Landungsboote ---------- */
 
-const troops = (g, list) => list.forEach(([k, x, y, z, ry, seed]) => { const s = createSoldier(k, seed); s.position.set(x, y, z); s.rotation.y = ry; g.add(s); });
+// Truppen an Deck: Reihen als Deckfiguren (ein Mesh je Figur), Offizier und Fahnenträger voll animiert
+const troops = (g, list, lite = true) => list.forEach(([k, x, y, z, ry, seed]) => { const s = createSoldier(k, seed, { lite }); s.position.set(x, y, z); s.rotation.y = ry; s.userData.auto = false; g.add(s); });
 
 export function createTroopship() {
   const g = new THREE.Group(), r = rng(52);
@@ -243,7 +246,7 @@ export function createTroopship() {
   const rows = [];
   for (let i = 0; i < 4; i++) for (const z of [-0.55, 0, 0.55]) rows.push([i % 2 ? 'musketier' : 'entermann', -2.4 + i * 0.75, 0.95, z, 0, i * 3 + z * 10 + 20]);
   troops(g, rows);
-  troops(g, [['offizier', -4.0, 1.87, 0, 0, 7], ['fahnentraeger', 2.6, 0.95, 0.4, 0, 8]]);
+  troops(g, [['offizier', -4.0, 1.87, 0, 0, 7], ['fahnentraeger', 2.6, 0.95, 0.4, 0, 8]], false);
   // Takelage: zwei rahgetakelte Masten
   const rig = [];
   const fTop = rigMast(g, H, rig, { x: 2.0, baseY: 0.95, h: 7.4, w: 3.1, tiers: 2, phase: 1, r });
@@ -255,7 +258,7 @@ export function createTroopship() {
   g.add(lines(rig));
   const f = wavingFlag(1.1, 0.68); f.position.set(-1.0, mTop + 0.05, 0); f.rotation.y = Math.PI; g.add(f);
   g.userData.name = 'Truppenschiff';
-  g.userData.update = t => { g.rotation.z = Math.sin(t * 0.85) * 0.04; g.rotation.x = Math.sin(t * 0.6) * 0.025; g.position.y = Math.sin(t * 1.1) * 0.06; };
+  g.userData.update = shipMotion(g, { roll: 0.04, pitch: 0.025, bob: 0.06, fr: 0.85, fp: 0.6, fb: 1.1, bow: H.xB, stern: H.xS, hw: H.halfW(0) });
   bake(g);
   return collectUpdates(g);
 }
@@ -275,7 +278,7 @@ export function createHorseTransport() {
     g.add(box(1.35, 0.03, 1.9, W.straw, x, 1.22, 0));
     for (const z of [-1.0, 1.0]) g.add(box(1.35, 0.45, 0.06, W.mid, x, 1.45, z));
     g.add(box(0.06, 0.45, 1.9, W.mid, x - 0.7, 1.45, 0));
-    const h = createHorse([0x6b4426, 0x2a1d14, 0x8a6a48, 0xd8cdb4][i]); h.scale.setScalar(0.8); h.position.set(x, 1.2, i % 2 ? 0.45 : -0.45); h.rotation.y = i % 2 ? 0.1 : -0.1; g.add(h);
+    const h = createHorse([0x6b4426, 0x2a1d14, 0x8a6a48, 0xd8cdb4][i], { lite: true }); h.scale.setScalar(0.8); h.position.set(x, 1.2, i % 2 ? 0.45 : -0.45); h.rotation.y = i % 2 ? 0.1 : -0.1; g.add(h);
   }
   // Seitenrampe (hochgeklappt) und Ladebaum
   g.add(box(1.6, 0.08, 1.2, W.light, 2.7, 1.9, H.halfW(2.7) + 0.05)); g.children.at(-1).rotation.x = -1.3;
@@ -301,7 +304,7 @@ export function createHorseTransport() {
   crew(g, [[-6.2, 1.2, 0.5, Math.PI, 3]]);
   troops(g, [['entermann', 2.0, 1.2, 0.8, 1.2, 31]]);
   g.userData.name = 'Pferdetransporter';
-  g.userData.update = t => { g.rotation.z = Math.sin(t * 0.7) * 0.035; g.rotation.x = Math.sin(t * 0.5) * 0.02; g.position.y = Math.sin(t * 0.9) * 0.06; };
+  g.userData.update = shipMotion(g, { roll: 0.035, pitch: 0.02, bob: 0.06, fr: 0.7, fp: 0.5, fb: 0.9, bow: H.xB, stern: H.xS, hw: H.halfW(0) });
   bake(g);
   return collectUpdates(g);
 }
