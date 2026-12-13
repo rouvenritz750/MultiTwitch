@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createIsland, createWater, createSky, addLights, CATALOG } from '../shared/models.js';
+import { DETAIL_CATALOG } from '../shared/models-detail.js';
 
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -27,11 +28,12 @@ function plankTexture() {
     x.fillStyle = '#0003'; x.fillRect(0, i * 32 + 30, 256, 2);
     const off = Math.random() * 256; x.fillRect(off, i * 32, 2, 32);
   }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(14, 14);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(22, 22);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
-const floor = new THREE.Mesh(new THREE.CylinderGeometry(42, 42, 1, 48), [
+const FLOOR_R = 66;
+const floor = new THREE.Mesh(new THREE.CylinderGeometry(FLOOR_R, FLOOR_R, 1, 64), [
   new THREE.MeshStandardMaterial({ color: 0x5e3b20, roughness: 0.9 }),
   new THREE.MeshStandardMaterial({ map: plankTexture(), roughness: 0.85 }),
   new THREE.MeshStandardMaterial({ color: 0x5e3b20 }),
@@ -39,9 +41,9 @@ const floor = new THREE.Mesh(new THREE.CylinderGeometry(42, 42, 1, 48), [
 floor.position.y = -0.5; floor.receiveShadow = true;
 scene.add(floor);
 // Pfähle
-for (let a = 0; a < Math.PI * 2; a += Math.PI / 12) {
+for (let a = 0; a < Math.PI * 2; a += Math.PI / 18) {
   const p = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 6, 8), new THREE.MeshStandardMaterial({ color: 0x4a2e18, flatShading: true }));
-  p.position.set(Math.cos(a) * 41.5, -2, Math.sin(a) * 41.5); scene.add(p);
+  p.position.set(Math.cos(a) * (FLOOR_R - 0.5), -2, Math.sin(a) * (FLOOR_R - 0.5)); scene.add(p);
 }
 
 function label(text) {
@@ -70,16 +72,26 @@ function pedestal(radius, height) {
   return g;
 }
 
+// Begrenzungsbox ohne Rauch, Möwen u. Ä. (userData.noBounds)
+function bounds(obj) {
+  obj.updateMatrixWorld(true);
+  const bb = new THREE.Box3(), skip = new Set();
+  obj.traverse(o => {
+    if (o.userData.noBounds || (o.parent && skip.has(o.parent))) { skip.add(o); return; }
+    if (o.isMesh) { o.geometry.computeBoundingBox(); bb.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld)); }
+  });
+  return bb;
+}
 function fit(obj, maxSize) {
-  const bb = new THREE.Box3().setFromObject(obj), size = bb.getSize(new THREE.Vector3());
+  const bb = bounds(obj), size = bb.getSize(new THREE.Vector3());
   const s = maxSize / Math.max(size.x, size.y, size.z);
   obj.scale.multiplyScalar(s);
-  const bb2 = new THREE.Box3().setFromObject(obj);
+  const bb2 = bounds(obj);
   obj.position.y -= bb2.min.y;
   return bb2.getSize(new THREE.Vector3()).y;
 }
 
-function exhibit(name, obj, pos, { radius = 2.4, height = 1, size = 3.6, spin = true } = {}) {
+function exhibit(name, obj, pos, { radius = 2.4, height = 1, size = 3.6, spin = true, group = 'Basis-Modelle' } = {}) {
   const g = new THREE.Group(); g.position.copy(pos);
   g.add(pedestal(radius, height));
   const holder = new THREE.Group(); holder.position.y = height + 0.06;
@@ -88,7 +100,7 @@ function exhibit(name, obj, pos, { radius = 2.4, height = 1, size = 3.6, spin = 
   g.add(holder);
   const l = label(name); l.position.y = height + h + 1.2; g.add(l);
   scene.add(g);
-  exhibits.push({ name, group: g, holder, spin, obj, look: new THREE.Vector3(pos.x, height + h / 2, pos.z), dist: Math.max(size * 1.6, 6) });
+  exhibits.push({ name, cat: group, group: g, holder, spin, obj, look: new THREE.Vector3(pos.x, height + h / 2, pos.z), dist: Math.max(size * (group === 'Basis-Modelle' ? 1.6 : 1.05), 6) });
 }
 
 /* ---------- Mittelstück: Insel als Diorama ---------- */
@@ -107,7 +119,7 @@ dio.scale.setScalar(0.17);
   dio.position.y = 1.3 + 16.1 * 0.17; g.add(dio);
   const l = label('Pirateninsel'); l.position.y = 6.5; g.add(l);
   scene.add(g);
-  exhibits.unshift({ name: 'Pirateninsel', group: g, holder: dio, spin: false, obj: isle, look: new THREE.Vector3(0, 2.5, 0), dist: 22 });
+  exhibits.unshift({ name: 'Pirateninsel', cat: 'Basis-Modelle', group: g, holder: dio, spin: false, obj: isle, look: new THREE.Vector3(0, 2.5, 0), dist: 22 });
 }
 
 /* ---------- Ring aus Modellen ---------- */
@@ -120,10 +132,22 @@ CATALOG.forEach((m, k) => {
   exhibit(m.name, m.make(), pos, big ? { radius: 3.6, size: 6.2 } : {});
 });
 
+/* ---------- Äußerer Ring: Detail-Modelle (animiert) ---------- */
+
+DETAIL_CATALOG.forEach((m, k) => {
+  const a = (k / DETAIL_CATALOG.length) * Math.PI * 2 - Math.PI / 2 + 0.35;
+  const pos = new THREE.Vector3(Math.cos(a) * 51, 0, Math.sin(a) * 51);
+  exhibit(m.name, m.make(), pos, { radius: m.size * 0.55, height: 1.2, size: m.size, spin: m.id !== 'skull', group: 'Detail-Modelle (animiert)' });
+});
+
 /* ---------- Seitenliste ---------- */
 
 const list = document.getElementById('list');
-list.innerHTML = exhibits.map((e, i) => `<button data-i="${i}">${e.name}</button>`).join('');
+let lastCat = '';
+list.innerHTML = exhibits.map((e, i) => {
+  const head = e.cat !== lastCat ? `<h3>${e.cat}</h3>` : ''; lastCat = e.cat;
+  return head + `<button data-i="${i}">${e.name}</button>`;
+}).join('');
 list.addEventListener('click', ev => {
   const b = ev.target.closest('button'); if (!b) return;
   flyTo(exhibits[+b.dataset.i]);
@@ -133,13 +157,14 @@ list.addEventListener('click', ev => {
 
 const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 1500);
 camera.rotation.order = 'YXZ';
-const player = { pos: new THREE.Vector3(0, 7, 46), yaw: 0, pitch: -0.2 };
+const player = { pos: new THREE.Vector3(0, 9, 64), yaw: 0, pitch: -0.18 };
 const keys = new Set();
 let fly = null;
 
 function flyTo(e) {
   const dir = new THREE.Vector3(e.look.x, 0, e.look.z);
   if (dir.lengthSq() < 0.01) dir.set(0, 0, 1); dir.normalize();
+  if (e.cat !== 'Basis-Modelle') dir.negate();
   const to = e.look.clone().add(dir.multiplyScalar(e.dist)); to.y = e.look.y + e.dist * 0.35;
   const d = e.look.clone().sub(to);
   fly = { from: player.pos.clone(), to, yaw0: player.yaw, pitch0: player.pitch,
@@ -247,7 +272,7 @@ function frame() {
   // nächstes Modell
   let near = -1, best = 1e9;
   exhibits.forEach((e, i) => {
-    if (e.spin) e.holder.rotation.y = t * 0.3;
+    if (e.spin) e.holder.rotation.y = t * (e.cat === 'Basis-Modelle' ? 0.3 : 0.12);
     e.obj.userData.update?.(t);
     const d = e.look.distanceTo(player.pos) - e.dist * 0.5;
     if (d < best) { best = d; near = i; }
@@ -256,7 +281,7 @@ function frame() {
   if (near !== lastNear) {
     lastNear = near;
     labelEl.textContent = near >= 0 ? exhibits[near].name : '';
-    list.querySelectorAll('button').forEach((b, i) => b.classList.toggle('near', i === near));
+    list.querySelectorAll('button').forEach(b => b.classList.toggle('near', +b.dataset.i === near));
   }
   renderer.render(scene, camera);
   requestAnimationFrame(frame);

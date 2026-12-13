@@ -10,6 +10,7 @@ Statische Seite ohne Build-Schritt. Lokal starten: `python3 -m http.server` und 
 | `testraum/` | Begehbarer Testraum mit allen 3D-Modellen (WASD + Maus, Touch-Joystick) |
 | `multitwitch.html` | Multi-Twitch-Viewer |
 | `shared/models.js` | Gemeinsame Low-Poly-Modelle (Insel, Schiff, Gebäude …) |
+| `shared/models-detail.js` | Detaillierte, animierte Modelle (Galeone, Taverne, Fischerhütte, Palme, Totenkopf-Insel) – im Testraum im äußeren Ring |
 | `vendor/three/` | three.js 0.187 (MIT) |
 
 Neues Modell: Funktion in `shared/models.js` schreiben und in `CATALOG` eintragen – es erscheint automatisch im Testraum.
