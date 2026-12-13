@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Projekt-Lobby</title>
+<meta name="claude:search" content="Eine Lobby-Startseite, die mehrere Projekte bündelt: ein Piraten-Aufbauspiel, ein Multi-Twitch-Viewer und ein begehbarer 3D-Testraum für Modelle. Oben dreht sich eine 3D-Pirateninsel über dem Meer, darunter Karten zum Betreten der Projekte, ähnlich einem Spiele-Launcher oder Hub.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pirata+One&family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { color-scheme:dark; --bg:#0c2a33; --deep:#071b21; --ink:#f4f1ea; --dim:#a9c0c6; --accent:#ffb23e; --card:#12363f; --line:#ffffff1f; }
+  * { box-sizing:border-box; min-width:0; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 Outfit, system-ui, sans-serif; overflow-x:clip; }
+  .hero { position:relative; height:min(62vh, 560px); min-height:340px; overflow:hidden; background:linear-gradient(#5fb1e0, #cfeefa 70%); }
+  .hero canvas { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  .hero .txt { position:absolute; left:0; right:0; bottom:0; padding:28px max(16px, calc((100% - 1200px)/2)); background:linear-gradient(#0000, #0c2a33ee 70%); }
+  .hero h1 { margin:0; font-size:clamp(34px, 6vw, 52px); line-height:1.05; }
+  .hero p { margin:6px 0 0; color:var(--dim); max-width:60ch; }
+  main { max-width:1240px; margin:0 auto; padding:24px 16px 48px; }
+  h2 { font-size:22px; margin:0 0 14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap:16px; }
+  a.card { display:flex; flex-direction:column; background:var(--card); border:1px solid var(--line); border-radius:16px; overflow:hidden; color:inherit; text-decoration:none; transition:transform .15s, border-color .15s; }
+  a.card:hover, a.card:focus-visible { transform:translateY(-3px); border-color:var(--accent); outline:none; }
+  .pic { height:170px; display:grid; place-items:center; position:relative; }
+  .pic svg { width:100%; height:100%; display:block; }
+  .body { padding:14px 16px 18px; display:flex; flex-direction:column; gap:6px; flex:1; }
+  .body h3 { margin:0; font-size:21px; }
+  .body h3.pirate { font-family:'Pirata One', Outfit, serif; font-size:28px; font-weight:400; line-height:1.1; }
+  .body p { margin:0; color:var(--dim); font-size:15px; }
+  .tag { align-self:flex-start; font-size:13px; font-weight:600; padding:2px 10px; border-radius:99px; background:#ffffff14; }
+  .tag.game { background:#ffb23e2e; color:#ffd08a; } .tag.tool { background:#9d7cff2e; color:#cbb8ff; } .tag.lab { background:#3ee0c12b; color:#8ff0dc; }
+  .go { margin-top:auto; padding-top:8px; font-weight:700; color:var(--accent); }
+  footer { color:var(--dim); font-size:13px; text-align:center; padding:0 16px 32px; }
+  @media (prefers-reduced-motion:reduce){ a.card { transition:none; } }
+</style>
+</head>
+<body>
+<section class="hero">
+  <canvas id="hero"></canvas>
+  <div class="txt">
+    <h1>Projekt-Lobby</h1>
+    <p>Alle Spiele und Werkzeuge an einem Ort. Wähle ein Projekt oder schau dir im Testraum die 3D-Modelle aus der Nähe an.</p>
+  </div>
+</section>
+<main>
+  <h2>Projekte</h2>
+  <div class="grid" id="projects"></div>
+</main>
+<footer>Neue Projekte werden in der Liste <code>PROJECTS</code> in index.html eingetragen.</footer>
+
+<script>
+{
+  // Projektliste: neuen Eintrag hinzufügen, um ein Projekt in der Lobby zu zeigen.
+  const PROJECTS = [
+    { href: 'piraten/index.html', title: 'Piraten-Imperium', cls: 'pirate', tag: 'Spiel', tagCls: 'game',
+      text: 'Baue auf deiner eigenen Insel ein Piratenreich auf: Hütten, Rum-Brennereien, Tavernen und Forts. Erträge einsammeln, Stufen aufsteigen.',
+      go: 'Insel betreten', pic: 'island' },
+    { href: 'testraum/index.html', title: 'Testraum', tag: '3D-Labor', tagCls: 'lab',
+      text: 'Alle 3D-Modelle der Projekte auf einer Plattform im Meer. Frei herumlaufen und fliegen mit Maus und Tastatur oder Touch.',
+      go: 'Testraum öffnen', pic: 'lab' },
+    { href: 'multitwitch.html', title: 'Multi-Twitch', tag: 'Werkzeug', tagCls: 'tool',
+      text: 'Mehrere Twitch-Streams gleichzeitig in einem Raster schauen, mit aktivem Ton für einen Kanal.',
+      go: 'Streams öffnen', pic: 'twitch' },
+  ];
+  const PICS = {
+    island: `<svg viewBox="0 0 300 170" preserveAspectRatio="xMidYMid slice"><rect width="300" height="170" fill="#7cc8ea"/><rect y="105" width="300" height="65" fill="#1f9fb8"/>
+      <ellipse cx="150" cy="112" rx="110" ry="20" fill="#f0d9a0"/><path d="M60 110 Q150 60 240 110Z" fill="#5fae45"/><path d="M95 104 L130 50 L160 104Z" fill="#8b8478"/>
+      <rect x="196" y="70" width="5" height="38" fill="#9c7348" transform="rotate(8 198 90)"/><path d="M203 70 q-22 -6 -30 8 M203 70 q20 -8 30 6 M203 70 q-6 -18 -22 -18 M203 70 q10 -16 26 -12" stroke="#2d7a2c" stroke-width="7" fill="none" stroke-linecap="round"/>
+      <rect x="160" y="88" width="20" height="16" fill="#b07c4a"/><path d="M156 90 L170 76 L184 90Z" fill="#d9b45a"/></svg>`,
+    lab: `<svg viewBox="0 0 300 170" preserveAspectRatio="xMidYMid slice"><rect width="300" height="170" fill="#f2e3c9"/><rect y="118" width="300" height="52" fill="#2a9fb5"/>
+      <ellipse cx="150" cy="122" rx="140" ry="22" fill="#9b6a3c"/><g fill="#d8d2c4"><rect x="40" y="96" width="40" height="22" rx="4"/><rect x="130" y="90" width="44" height="28" rx="4"/><rect x="224" y="96" width="40" height="22" rx="4"/></g>
+      <path d="M45 96 L60 70 L75 96Z" fill="#b4472f"/><rect x="138" y="62" width="28" height="28" fill="#b07c4a"/><path d="M134 64 L152 46 L170 64Z" fill="#d9b45a"/><path d="M230 96 Q244 60 258 96Z" fill="#f1e6cc"/>
+      <circle cx="152" cy="30" r="6" fill="none" stroke="#101a20" stroke-width="3"/></svg>`,
+    twitch: `<svg viewBox="0 0 300 170" preserveAspectRatio="xMidYMid slice"><rect width="300" height="170" fill="#1e1b27"/><g fill="#322e40"><rect x="18" y="16" width="128" height="66" rx="6"/><rect x="154" y="16" width="128" height="66" rx="6"/><rect x="18" y="88" width="128" height="66" rx="6"/><rect x="154" y="88" width="128" height="66" rx="6"/></g>
+      <rect x="18" y="16" width="128" height="66" rx="6" fill="none" stroke="#9d7cff" stroke-width="3"/><g fill="#9d7cff"><path d="M74 38 L92 49 L74 60Z"/><path d="M210 38 L228 49 L210 60Z" opacity=".5"/><path d="M74 110 L92 121 L74 132Z" opacity=".5"/><path d="M210 110 L228 121 L210 132Z" opacity=".5"/></g></svg>`,
+  };
+  document.getElementById('projects').innerHTML = PROJECTS.map(p => `
+    <a class="card" href="${p.href}"><div class="pic">${PICS[p.pic] || ''}</div>
+      <div class="body"><span class="tag ${p.tagCls}">${p.tag}</span><h3 class="${p.cls || ''}">${p.title}</h3><p>${p.text}</p><span class="go">${p.go} →</span></div></a>`).join('');
+}
+</script>
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
+<script type="module">
+  import * as THREE from 'three';
+  import { createIsland, createShip, createSky, addLights } from './shared/models.js';
+  const canvas = document.getElementById('hero');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0xcfeefa, 120, 380);
+  scene.add(createSky());
+  addLights(scene, { shadowSize: 45 });
+  const island = createIsland();
+  scene.add(island);
+  const ship = createShip(); scene.add(ship);
+  const camera = new THREE.PerspectiveCamera(32, 1, 0.5, 1500);
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  }
+  new ResizeObserver(resize).observe(canvas);
+  const t0 = performance.now(); let last = t0;
+  let visible = true;
+  new IntersectionObserver(([e]) => visible = e.isIntersecting).observe(canvas);
+  function frame() {
+    requestAnimationFrame(frame);
+    if (!visible) return;
+    const t = (performance.now() - t0) / 1000, a = still ? 0.8 : t * 0.05 + 0.8;
+    const d = camera.aspect < 1 ? 125 : 95;
+    camera.position.set(Math.sin(a) * d, 38, Math.cos(a) * d);
+    camera.lookAt(0, -4, 0);
+    island.userData.update(t);
+    const s = t * 0.04;
+    ship.position.set(Math.cos(s) * 48, 0.1, Math.sin(s) * 48); ship.rotation.y = -s - Math.PI / 2; ship.userData.update(t);
+    renderer.render(scene, camera);
+  }
+  frame();
+</script>
+</body>
+</html>

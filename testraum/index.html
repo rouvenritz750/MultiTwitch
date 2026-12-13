@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testraum</title>
+<meta name="claude:search" content="Ein begehbarer 3D-Testraum, in dem alle Modelle der Projekte auf Sockeln ausgestellt sind: Pirateninsel, Piratenschiff, Hütten, Taverne, Fort und mehr. Man bewegt sich frei mit Maus und WASD oder per Touch-Joystick und fliegt durch die Halle wie in einem Modell-Viewer oder Showroom.">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --ink:#f4f1ea; --dim:#b9c3c9; --panel:#101a20e6; --accent:#ffb23e; }
+  * { box-sizing:border-box; min-width:0; }
+  html,body { margin:0; height:100%; overflow:hidden; background:#1b2a33; color:var(--ink); font:15px/1.45 Outfit, system-ui, sans-serif; }
+  canvas { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  .panel { position:fixed; background:var(--panel); border:1px solid #ffffff22; border-radius:12px; padding:12px 14px; backdrop-filter:blur(6px); }
+  #side { top:10px; left:10px; width:230px; max-height:calc(100% - 20px); overflow:auto; }
+  #side h1 { font-size:22px; margin:0 0 2px; }
+  #side p { margin:0 0 10px; color:var(--dim); font-size:13px; }
+  a.back { color:var(--accent); text-decoration:none; font-weight:700; display:inline-flex; min-height:36px; align-items:center; }
+  #list { display:flex; flex-direction:column; gap:4px; }
+  #list button { text-align:left; background:#ffffff10; border:1px solid transparent; color:var(--ink); padding:9px 10px; border-radius:8px; font:600 14px Outfit, sans-serif; cursor:pointer; min-height:40px; }
+  #list button:hover, #list button:focus-visible { border-color:var(--accent); outline:none; }
+  #list button.near { background:#ffb23e33; }
+  #start { inset:0; margin:auto; width:min(420px, calc(100% - 24px)); height:max-content; text-align:center; cursor:pointer; }
+  #start h2 { margin:4px 0 8px; font-size:24px; }
+  #start kbd { background:#ffffff1a; border-radius:4px; padding:1px 6px; font:13px ui-monospace, monospace; }
+  #start .go { margin-top:12px; display:inline-block; background:var(--accent); color:#1b1206; padding:10px 18px; border-radius:8px; font-weight:700; }
+  #hint { bottom:10px; right:10px; font-size:13px; color:var(--dim); padding:8px 12px; }
+  #cross { position:fixed; left:50%; top:50%; width:10px; height:10px; margin:-5px; border:2px solid #fff9; border-radius:50%; pointer-events:none; display:none; }
+  #label { position:fixed; left:50%; top:calc(50% + 18px); transform:translateX(-50%); font-weight:700; text-shadow:0 1px 4px #000; pointer-events:none; }
+  #joy { position:fixed; left:24px; bottom:24px; width:120px; height:120px; border-radius:50%; background:#ffffff14; border:2px solid #ffffff33; display:none; touch-action:none; }
+  #joy i { position:absolute; left:50%; top:50%; width:50px; height:50px; margin:-25px; border-radius:50%; background:#ffffff55; }
+  .ud { position:fixed; right:24px; width:56px; height:56px; border-radius:50%; background:#ffffff1f; border:2px solid #ffffff33; color:#fff; font:700 20px Outfit; display:none; touch-action:none; }
+  #up { bottom:96px; } #down { bottom:28px; }
+  @media (pointer:coarse){ #joy, .ud { display:block; } #hint{display:none} }
+  @media (max-width:640px){ #side { width:170px; } #side p { display:none; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="side" class="panel">
+  <a class="back" href="../index.html">← Lobby</a>
+  <h1>Testraum</h1>
+  <p>Alle 3D-Modelle der Projekte. Klick auf einen Namen, um hinzufliegen.</p>
+  <div id="list"></div>
+</div>
+<div id="start" class="panel">
+  <h2>Frei bewegen</h2>
+  <div><kbd>W A S D</kbd> laufen · <kbd>Maus</kbd> umsehen<br><kbd>Leertaste</kbd> hoch · <kbd>C</kbd> runter · <kbd>Shift</kbd> schneller<br><kbd>Esc</kbd> Maus freigeben</div>
+  <div class="go">Klicken zum Starten</div>
+</div>
+<div id="hint" class="panel">WASD + Maus · Leertaste/C hoch/runter · Shift schnell</div>
+<div id="cross"></div>
+<div id="label"></div>
+<div id="joy"><i></i></div>
+<button class="ud" id="up" aria-label="hoch">▲</button>
+<button class="ud" id="down" aria-label="runter">▼</button>
+<script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js" } }</script>
+<script type="module" src="room.js"></script>
+</body>
+</html>

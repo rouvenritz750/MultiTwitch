@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Piraten-Imperium</title>
+<meta name="claude:search" content="Ein Aufbauspiel im Stil alter Browser-Städtebauspiele mit Piraten-Thema: eine 3D-Low-Poly-Insel mit Strand, Palmen, Berg und Hafen, auf der man Hütten, Tavernen, Rum-Brennereien und Forts baut und Erträge per Klick einsammelt. Kamera mit Ziehen, Zoomen und Drehen.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pirata+One&family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --wood:#5b3a1f; --wood2:#7a5230; --paper:#f4e6c4; --ink:#2a1a0c; --gold:#f2c230; --sea:#0f5d6e; --red:#b8322a; }
+  * { box-sizing:border-box; min-width:0; }
+  html,body { margin:0; height:100%; overflow:hidden; background:#0f5d6e; font:15px/1.4 Outfit, system-ui, sans-serif; color:var(--ink); user-select:none; -webkit-user-select:none; }
+  canvas#view { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  .hud { position:fixed; left:0; right:0; display:flex; gap:8px; padding:10px; pointer-events:none; align-items:flex-start; flex-wrap:wrap; }
+  .hud > * { pointer-events:auto; }
+  #top { top:0; }
+  .plank { background:linear-gradient(var(--wood2),var(--wood)); color:var(--paper); border:2px solid #3a230f; border-radius:10px; box-shadow:0 3px 0 #2a180a, 0 6px 14px #0006; padding:6px 12px; }
+  a.plank { text-decoration:none; font-weight:700; display:flex; align-items:center; gap:6px; min-height:44px; }
+  .title { font-family:'Pirata One', Outfit, serif; font-size:28px; line-height:1; color:var(--paper); text-shadow:0 2px 0 #2a180a, 0 0 12px #0008; align-self:center; padding:0 6px; }
+  .res { display:flex; gap:14px; align-items:center; min-height:44px; font-weight:700; font-size:17px; }
+  .res span { display:flex; align-items:center; gap:6px; }
+  .res i { width:20px; height:20px; border-radius:50%; display:inline-block; box-shadow:inset 0 -2px 0 #0004; }
+  .i-gold { background:var(--gold); } .i-holz { background:#a06a3a; border-radius:4px !important; } .i-rum { background:#7a3b16; border-radius:6px 6px 3px 3px !important; }
+  .lvl { display:flex; flex-direction:column; justify-content:center; min-height:44px; min-width:130px; }
+  .lvl b { font-size:14px; } .bar { height:7px; background:#0005; border-radius:4px; overflow:hidden; margin-top:3px; }
+  .bar div { height:100%; background:var(--gold); width:0; transition:width .3s; }
+  .spacer { flex:1; }
+  #bottom { bottom:0; justify-content:center; align-items:flex-end; }
+  #build { display:flex; gap:8px; overflow-x:auto; padding:8px; max-width:100%; scroll-snap-type:x mandatory; }
+  .card { flex:none; width:104px; background:var(--paper); border:2px solid #3a230f; border-radius:10px; padding:4px 4px 6px; text-align:center; cursor:pointer; scroll-snap-align:start; box-shadow:0 3px 0 #2a180a; font:inherit; color:var(--ink); }
+  .card img { width:92px; height:70px; display:block; margin:0 auto; }
+  .card b { display:block; font-size:13px; line-height:1.15; }
+  .card small { display:block; font-size:12px; color:#6b4a2a; }
+  .card.sel { outline:3px solid var(--gold); transform:translateY(-4px); }
+  .card.off { opacity:.5; }
+  .card:focus-visible, .tool:focus-visible, a:focus-visible { outline:3px solid #fff; }
+  .tools { display:flex; flex-direction:column; gap:8px; padding:8px 0; }
+  .tool { min-width:44px; min-height:44px; font:700 14px Outfit, sans-serif; cursor:pointer; }
+  .tool.on { background:linear-gradient(#c84236,#8e2119); }
+  #tip { position:fixed; pointer-events:none; background:var(--paper); border:2px solid #3a230f; border-radius:8px; padding:6px 10px; font-size:14px; display:none; box-shadow:0 4px 10px #0005; max-width:240px; }
+  #msg { position:fixed; top:74px; left:50%; transform:translateX(-50%); padding:8px 16px; display:none; font-weight:600; text-align:center; }
+  .float { position:fixed; pointer-events:none; font:700 18px Outfit, sans-serif; color:#fff; text-shadow:0 2px 3px #000a; transition:transform 1.2s ease-out, opacity 1.2s; }
+  #help { position:fixed; right:10px; bottom:150px; font-size:13px; color:#fff; text-shadow:0 1px 3px #000; text-align:right; pointer-events:none; }
+  #load { position:fixed; inset:0; display:grid; place-items:center; background:#0f5d6e; color:var(--paper); font-family:'Pirata One', serif; font-size:34px; z-index:9; }
+  @media (max-width:640px){ .title{font-size:22px} .res{gap:8px;font-size:15px} #help{display:none} .lvl{min-width:100px} }
+</style>
+</head>
+<body>
+<div id="load">Die Insel taucht auf …</div>
+<canvas id="view"></canvas>
+<div class="hud" id="top">
+  <a class="plank" href="../index.html">← Lobby</a>
+  <div class="title">Piraten-Imperium</div>
+  <div class="spacer"></div>
+  <div class="plank res">
+    <span title="Gold"><i class="i-gold"></i><em id="r-gold">0</em></span>
+    <span title="Holz"><i class="i-holz"></i><em id="r-holz">0</em></span>
+    <span title="Rum"><i class="i-rum"></i><em id="r-rum">0</em></span>
+  </div>
+  <div class="plank lvl"><b id="lvl">Stufe 1</b><div class="bar"><div id="xp"></div></div></div>
+</div>
+<div id="msg" class="plank"></div>
+<div id="tip"></div>
+<div id="help">Ziehen: Karte bewegen · Rad/Pinch: Zoom<br>Q/E oder rechte Maustaste: drehen · R: Gebäude drehen · Esc: abbrechen</div>
+<div class="hud" id="bottom">
+  <div class="tools">
+    <button class="plank tool" id="t-demolish" title="Gebäude abreißen">Abreißen</button>
+    <button class="plank tool" id="t-reset" title="Neues Spiel">Neu</button>
+  </div>
+  <div id="build"></div>
+</div>
+
+<script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js" } }</script>
+<script type="module" src="game.js"></script>
+</body>
+</html>
