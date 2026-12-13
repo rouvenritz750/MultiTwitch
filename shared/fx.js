@@ -5,48 +5,41 @@ import * as THREE from 'three';
 import { createFrame, clearFrame, createFx, composite } from '../vendor/pixelfx/src/core/index.js';
 import * as poof from '../vendor/pixelfx/src/fx/spawn/poof.js';
 import * as coinDrop from '../vendor/pixelfx/src/fx/spawn/coin-drop.js';
-import * as coinCollect from '../vendor/pixelfx/src/fx/ui/coin-collect.js';
 import * as confetti from '../vendor/pixelfx/src/fx/ui/confetti.js';
-import * as collectBurst from '../vendor/pixelfx/src/fx/pickups/collect-burst.js';
-import * as chestOpen from '../vendor/pixelfx/src/fx/pickups/chest-open.js';
-import * as coinSpin from '../vendor/pixelfx/src/fx/pickups/coin-spin.js';
-import * as lootBeam from '../vendor/pixelfx/src/fx/pickups/loot-beam.js';
-import * as dirtExplosion from '../vendor/pixelfx/src/fx/explosions/dirt-explosion.js';
-import * as barrelExplosion from '../vendor/pixelfx/src/fx/explosions/barrel-explosion.js';
 import * as fireworkBurst from '../vendor/pixelfx/src/fx/explosions/firework-burst.js';
-import * as campfire from '../vendor/pixelfx/src/fx/fire/campfire.js';
-import * as brazier from '../vendor/pixelfx/src/fx/fire/brazier.js';
-import * as torch from '../vendor/pixelfx/src/fx/fire/torch.js';
-import * as cannonball from '../vendor/pixelfx/src/fx/projectiles/cannonball.js';
-import * as splash from '../vendor/pixelfx/src/fx/water/splash.js';
-import * as ripples from '../vendor/pixelfx/src/fx/water/ripples.js';
-import * as bird from '../vendor/pixelfx/src/fx/critters/bird.js';
-import * as fishSchool from '../vendor/pixelfx/src/fx/critters/fish-school.js';
-import * as fireflies from '../vendor/pixelfx/src/fx/weather/fireflies.js';
 
 // px: Weltgröße eines Pixels (1 Einheit ≈ 2 m)
+// Diese vier nutzt das Spiel; sie sind immer dabei.
 export const PIXEL_FX = {
-  poof:            { mod: poof,            name: 'Staubwolke',        px: 0.035 },
-  'coin-drop':     { mod: coinDrop,        name: 'Münzregen',         px: 0.035 },
-  'coin-collect':  { mod: coinCollect,     name: 'Münzen einsammeln', px: 0.03 },
-  confetti:        { mod: confetti,        name: 'Konfetti',          px: 0.035 },
-  'collect-burst': { mod: collectBurst,    name: 'Sammel-Funken',     px: 0.03 },
-  'chest-open':    { mod: chestOpen,       name: 'Truhe öffnen',      px: 0.03 },
-  'coin-spin':     { mod: coinSpin,        name: 'Drehende Münze',    px: 0.03 },
-  'loot-beam':     { mod: lootBeam,        name: 'Beute-Lichtstrahl', px: 0.03 },
-  'dirt-explosion':{ mod: dirtExplosion,   name: 'Erd-Explosion',     px: 0.035 },
-  'barrel-explosion': { mod: barrelExplosion, name: 'Fass-Explosion', px: 0.035 },
-  firework:        { mod: fireworkBurst,   name: 'Feuerwerk',         px: 0.05 },
-  campfire:        { mod: campfire,        name: 'Lagerfeuer',        px: 0.03 },
-  brazier:         { mod: brazier,         name: 'Feuerschale',       px: 0.03 },
-  torch:           { mod: torch,           name: 'Fackel (Pixel)',    px: 0.03 },
-  cannonball:      { mod: cannonball,      name: 'Kanonenschuss',     px: 0.035 },
-  splash:          { mod: splash,          name: 'Wasserplatscher',   px: 0.035 },
-  ripples:         { mod: ripples,         name: 'Wellenringe',       px: 0.035 },
-  bird:            { mod: bird,            name: 'Möwe (Pixel)',      px: 0.03 },
-  'fish-school':   { mod: fishSchool,      name: 'Fischschwarm',      px: 0.035 },
-  fireflies:       { mod: fireflies,       name: 'Glühwürmchen',      px: 0.03 },
+  poof:        { mod: poof,          name: 'Staubwolke', px: 0.035 },
+  'coin-drop': { mod: coinDrop,      name: 'Münzregen',  px: 0.035 },
+  confetti:    { mod: confetti,      name: 'Konfetti',   px: 0.035 },
+  firework:    { mod: fireworkBurst, name: 'Feuerwerk',  px: 0.05 },
 };
+
+// Weitere Effekte für den Testraum: werden geladen, wenn die Dateien da sind, sonst still weggelassen.
+const EXTRA = {
+  'coin-collect':     ['ui/coin-collect', 'Münzen einsammeln', 0.03],
+  'collect-burst':    ['pickups/collect-burst', 'Sammel-Funken', 0.03],
+  'chest-open':       ['pickups/chest-open', 'Truhe öffnen', 0.03],
+  'coin-spin':        ['pickups/coin-spin', 'Drehende Münze', 0.03],
+  'loot-beam':        ['pickups/loot-beam', 'Beute-Lichtstrahl', 0.03],
+  'dirt-explosion':   ['explosions/dirt-explosion', 'Erd-Explosion', 0.035],
+  'barrel-explosion': ['explosions/barrel-explosion', 'Fass-Explosion', 0.035],
+  campfire:           ['fire/campfire', 'Lagerfeuer', 0.03],
+  brazier:            ['fire/brazier', 'Feuerschale', 0.03],
+  torch:              ['fire/torch', 'Fackel (Pixel)', 0.03],
+  cannonball:         ['projectiles/cannonball', 'Kanonenschuss', 0.035],
+  splash:             ['water/splash', 'Wasserplatscher', 0.035],
+  ripples:            ['water/ripples', 'Wellenringe', 0.035],
+  bird:               ['critters/bird', 'Möwe (Pixel)', 0.03],
+  'fish-school':      ['critters/fish-school', 'Fischschwarm', 0.035],
+  fireflies:          ['weather/fireflies', 'Glühwürmchen', 0.03],
+};
+await Promise.allSettled(Object.entries(EXTRA).map(async ([id, [path, name, px]]) => {
+  const mod = await import(`../vendor/pixelfx/src/fx/${path}.js`);
+  PIXEL_FX[id] = { mod, name, px };
+}));
 
 /**
  * Ein Effekt als three.js-Objekt.

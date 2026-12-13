@@ -457,7 +457,7 @@ function onClick(e) {
     const [k, v] = Object.entries(d.prod)[0];
     state.res[k] += v; o.b.start = Date.now(); o.wasReady = false;
     floatText(`+${v} ${RES_NAME[k]}`, o.badge.position);
-    fx.play(k === 'gold' ? 'coin-drop' : 'collect-burst', new THREE.Vector3(o.group.position.x, o.top + 0.3, o.group.position.z), { scale: 1.5, fx: { seed: o.b.id + state.xp } });
+    fx.play(k === 'gold' ? 'coin-drop' : 'poof', new THREE.Vector3(o.group.position.x, o.top + 0.3, o.group.position.z), { scale: 1.5, fx: { seed: o.b.id + state.xp } });
     gainXp(Math.ceil(d.xp / 5));
     o.born = performance.now() - 200;
     save(); updateHud();

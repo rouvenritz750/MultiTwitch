@@ -27,7 +27,10 @@ function centered(obj) {
  * deck: { w, d, cz }, waterY, playground: { x, z } Mitte der Spielfläche, onSplash/onImpact(pos)
  */
 export async function createPhysics({ scene, scale, statics, deck, waterY, playground, onSplash, onImpact }) {
-  const mod = await import('../vendor/rapier/rapier.mjs');
+  // eigene Kopie, sonst (z. B. im Artefakt) dieselbe Version vom npm-CDN
+  let mod;
+  try { mod = await import('../vendor/rapier/rapier.mjs'); }
+  catch { mod = await import('https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs'); }
   const RAPIER = mod.default ?? mod;
   await RAPIER.init();
   const world = new RAPIER.World({ x: 0, y: GRAVITY, z: 0 });

@@ -9,3 +9,5 @@ https://github.com/rehan-remade/hollow-crown, Copyright (c) 2026 rehan-remade, M
 
 **Patch Pixel.** The font in `gallery/fonts` is Patch's own and is not covered by this repository's MIT license. See
 `gallery/fonts/NOTICE.md`.
+
+**Dieses Projekt.** Nur eine Auswahl der Effekte aus pixelfx 0.3.1; `src/core/index.js` ist gekürzt (ohne act, rig, poses, chain, scene).

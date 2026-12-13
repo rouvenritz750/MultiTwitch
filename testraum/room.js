@@ -279,7 +279,7 @@ setKind('crate');
       scene, scale: SCALE, statics, waterY: WATER_Y,
       deck: { w: deckW, d: deckD, cz: midZ },
       playground: { x: 0, z: PLAY_Z },
-      onSplash: p => fxLayer.play('splash', p, { scale: 1.4 }),
+      onSplash: p => fxLayer.play(PIXEL_FX.splash ? 'splash' : 'poof', p, { scale: 1.4 }),
       onImpact: (p, k) => fxLayer.play('poof', p.setY(Math.max(0, p.y - 0.3)), { scale: k === 'ball' ? 0.6 : 0.9 }),
     });
     $('p-status').textContent = 'F werfen · 1/2/3 wählen · R aufräumen';

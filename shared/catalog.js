@@ -58,16 +58,17 @@ export const THEMES = [
     { id: 'lantern', name: 'Laterne', make: () => { const l = K.lantern(0, 0.2, 0, 1); l.userData.name = 'Laterne'; return l; } },
   ] },
   { key: 'E', name: 'Effekte: Feuer, Wasser, Tiere (pixelfx)', items: [
-    ...['campfire', 'brazier', 'torch', 'cannonball', 'barrel-explosion', 'dirt-explosion', 'splash', 'ripples', 'firework', 'bird', 'fish-school', 'fireflies'].map(fx),
+    ...['campfire', 'brazier', 'torch', 'cannonball', 'barrel-explosion', 'dirt-explosion', 'splash', 'ripples', 'firework', 'bird', 'fish-school', 'fireflies'].filter(id => PIXEL_FX[id]).map(fx),
   ] },
   { key: 'B', name: 'Effekte: Belohnungen (pixelfx)', items: [
-    ...['poof', 'coin-drop', 'coin-collect', 'collect-burst', 'coin-spin', 'chest-open', 'loot-beam', 'confetti'].map(fx),
+    ...['poof', 'coin-drop', 'coin-collect', 'collect-burst', 'coin-spin', 'chest-open', 'loot-beam', 'confetti'].filter(id => PIXEL_FX[id]).map(fx),
   ] },
   { key: 'I', name: 'Inseln', items: [
     { id: 'island', name: 'Pirateninsel', make: null, fit: 20 },
     { id: 'skull', name: 'Totenkopf-Insel', make: createSkullIsland, fit: 16 },
   ] },
 ];
+for (let i = THEMES.length - 1; i >= 0; i--) if (!THEMES[i].items.length) THEMES.splice(i, 1);
 THEMES.forEach(t => t.items.forEach((it, i) => { it.code = t.key + (i + 1); it.theme = t.name; }));
 
 // Gebäude für das Spiel
