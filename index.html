@@ -82,7 +82,7 @@
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
 <script type="module">
   import * as THREE from 'three';
-  import { createIsland, createSky, addLights } from './shared/models.js';
+  import { createIsland, createSky, addLights, ISLAND } from './shared/models.js';
   import { createSloop } from './shared/models-detail.js';
   const canvas = document.getElementById('hero');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -90,9 +90,9 @@
   renderer.shadowMap.enabled = true;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(0xcfeefa, 120, 380);
+  scene.fog = new THREE.Fog(0xcfeefa, 200, 560);
   scene.add(createSky());
-  addLights(scene, { shadowSize: 45 });
+  addLights(scene, { shadowSize: 70 });
   const island = createIsland();
   scene.add(island);
   const ship = createSloop(); ship.scale.setScalar(1.4); scene.add(ship);
@@ -110,12 +110,12 @@
     requestAnimationFrame(frame);
     if (!visible) return;
     const t = (performance.now() - t0) / 1000, a = still ? 0.8 : t * 0.05 + 0.8;
-    const d = camera.aspect < 1 ? 125 : 95;
-    camera.position.set(Math.sin(a) * d, 38, Math.cos(a) * d);
+    const d = camera.aspect < 1 ? 200 : 150;
+    camera.position.set(Math.sin(a) * d, 60, Math.cos(a) * d);
     camera.lookAt(0, -4, 0);
     island.userData.update(t);
     const s = t * 0.04;
-    ship.position.set(Math.cos(s) * 48, 0.1, Math.sin(s) * 48); ship.rotation.y = -s - Math.PI / 2; ship.userData.update(t);
+    ship.position.set(Math.cos(s) * (ISLAND.reach + 8), 0.1, Math.sin(s) * (ISLAND.reach + 8)); ship.rotation.y = -s - Math.PI / 2; ship.userData.update(t);
     renderer.render(scene, camera);
   }
   frame();

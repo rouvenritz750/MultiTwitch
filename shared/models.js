@@ -11,45 +11,88 @@ export { mat, rng, fbm };
 /* ---------- Insel ---------- */
 
 export const ISLAND = {
-  radius: 34,          // ungefährer Küstenradius
+  radius: 54,          // mittlerer Küstenradius
+  reach: 68,           // weitester Küstenpunkt plus Rand (Hindernis für Seewege)
+  size: 168,           // Kantenlänge des Geländes
   plateau: 1.2,        // Höhe der bebaubaren Fläche
   cell: 3,             // Rastergröße eines Bauplatzes
+  grid: 23,            // Bauplätze liegen bei i, j in -grid..grid
   hill: { x: -17, z: -15, r: 9.5, h: 10 },   // Totenkopf-Berg
-  harbor: { x: 2, z: 30 },                  // Hafen im Süden
+  // kleine Hügel und Felsnasen am Rand
+  hills: [
+    { x: 45, z: -31, r: 8, h: 6 },
+    { x: -52, z: 10, r: 7, h: 4.5 },
+    { x: -24, z: 47, r: 6, h: 3.5 },
+  ],
+  harbor: { x: 2, z: 45 },                  // Hafen im Süden (in einer runden Bucht)
+  // Buchten (−) und Landzungen (+) an der Küste: Richtung in Grad (0 = Osten, 90 = Süden), Breite in Grad, Stärke
+  coast: [
+    { a: 90, w: 6, d: -0.1 },     // Hafenbucht zwischen zwei Landarmen
+    { a: 73, w: 7, d: 0.13 },
+    { a: 108, w: 5, d: 0.16 },
+    { a: 34, w: 12, d: -0.2 },
+    { a: -138, w: 15, d: -0.17 },
+    { a: -80, w: 5, d: -0.14 },
+    { a: 162, w: 8, d: -0.12 },
+    { a: -6, w: 4, d: -0.13 },
+    { a: -38, w: 14, d: 0.1 },
+    { a: 130, w: 13, d: 0.12 },
+    { a: -110, w: 10, d: 0.08 },
+    { a: 192, w: 12, d: 0.05 },
+  ],
 };
 
 function smooth(a, b, t) { t = Math.min(1, Math.max(0, (t - a) / (b - a))); return t * t * (3 - 2 * t); }
 
+// Küstenradius je Himmelsrichtung: weiche Wellen statt eines Kreises
+function coastRadius(a) {
+  let k = 1 + 0.09 * Math.cos(2 * (a - 0.35)) + 0.05 * Math.sin(3 * a + 1.9) + 0.035 * Math.sin(5 * a + 0.4)
+    + 0.12 * fbm(Math.cos(a) * 2.2 + 3, Math.sin(a) * 2.2 + 3, 5, 4);
+  const deg = a * 180 / Math.PI;
+  for (const c of ISLAND.coast) {
+    const da = ((deg - c.a) % 360 + 540) % 360 - 180;
+    k += c.d * Math.exp(-((da / c.w) ** 2));
+  }
+  return ISLAND.radius * k;
+}
+
 // "Inselfaktor": 0 an der Küste, ~1 in der Mitte, negativ im Meer
 export function islandShape(x, z) {
   const len = Math.hypot(x, z);
-  const n = fbm(x * 0.045, z * 0.045, 7, 4);
-  // Bucht beim Hafen
-  const bay = Math.exp(-((x - ISLAND.harbor.x) ** 2 + (z - ISLAND.harbor.z - 3) ** 2) / 40) * 0.18;
-  return 1 - len / ISLAND.radius + n * 0.28 - bay;
+  let t = 1 - len / coastRadius(Math.atan2(z, x));
+  t += fbm(x * 0.04, z * 0.04, 7, 3) * 0.13 + fbm(x * 0.11, z * 0.11, 8, 3) * 0.05;
+  // runde Hafenbucht
+  const h = ISLAND.harbor;
+  t -= Math.exp(-((x - h.x) ** 2 + (z - h.z - 6) ** 2) / 70) * 0.22;
+  return t;
 }
+function bump(x, z, p) { return Math.max(0, 1 - Math.hypot(x - p.x, z - p.z) / p.r); }
 function hillAmount(x, z) {
-  const { x: hx, z: hz, r } = ISLAND.hill;
-  const d = Math.hypot(x - hx, z - hz) / r;
-  return Math.max(0, 1 - d);
+  let m = bump(x, z, ISLAND.hill);
+  for (const h of ISLAND.hills) m = Math.max(m, bump(x, z, h));
+  return m;
 }
 export function islandHeight(x, z) {
   const t = islandShape(x, z);
   let h;
   if (t < 0) h = Math.max(-14, t * 22);
   else h = smooth(0, 0.08, t) * ISLAND.plateau;
-  const hill = hillAmount(x, z);
-  if (hill > 0 && t > 0) {
-    const k = hill * hill * (3 - 2 * hill);
-    h += k * ISLAND.hill.h * (0.8 + 0.35 * fbm(x * 0.2, z * 0.2, 3, 3)) * smooth(0, 0.2, t);
+  if (t > 0) for (const p of [ISLAND.hill, ...ISLAND.hills]) {
+    const k0 = bump(x, z, p); if (k0 <= 0) continue;
+    const k = k0 * k0 * (3 - 2 * k0);
+    h += k * p.h * (0.8 + 0.35 * fbm(x * 0.2, z * 0.2, 3, 3)) * smooth(0, 0.2, t);
   }
+  // zum Rand des Geländes hin sanft in die Tiefe
+  const edge = Math.max(Math.abs(x), Math.abs(z)) / (ISLAND.size / 2);
+  if (edge > 0.8) h = h + (-14 - h) * smooth(0.8, 1, edge);
   return h;
 }
 
 // Liste der bebaubaren Rasterfelder
 export function buildCells() {
   const cs = ISLAND.cell, cells = [];
-  for (let i = -14; i <= 14; i++) for (let j = -14; j <= 14; j++) {
+  const n = ISLAND.grid;
+  for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
     const x = i * cs, z = j * cs;
     let ok = true;
     for (const [dx, dz] of [[0, 0], [-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]]) {
@@ -65,7 +108,7 @@ export function buildCells() {
 const SAND = new THREE.Color(0xf0d9a0), SAND_WET = new THREE.Color(0xc9ae74), GRASS = new THREE.Color(0x6fbf4a),
   GRASS2 = new THREE.Color(0x5fac42), ROCK = new THREE.Color(0x8b8478), ROCK2 = new THREE.Color(0x6b655c), SEABED = new THREE.Color(0xd8c08a), DEEP = new THREE.Color(0x157a90);
 
-export function createIslandTerrain({ size = 96, seg = 150 } = {}) {
+export function createIslandTerrain({ size = ISLAND.size, seg = 210 } = {}) {
   const g = new THREE.PlaneGeometry(size, size, seg, seg);
   g.rotateX(-Math.PI / 2);
   const p = g.attributes.position;
@@ -119,14 +162,14 @@ export function createWater({ size = 400, seg = 80, color = 0x2bb3c9 } = {}) {
 // Schaumring an der Küste
 function createFoam() {
   const pts = [];
-  for (let a = 0; a < Math.PI * 2; a += 0.02) {
+  for (let a = 0; a < Math.PI * 2; a += 0.012) {
     // Küstenlinie per Bisektion suchen
-    let lo = 0, hi = 60;
+    let lo = 0, hi = ISLAND.reach + 6;
     for (let k = 0; k < 18; k++) { const mid = (lo + hi) / 2; islandHeight(Math.cos(a) * mid, Math.sin(a) * mid) > 0.12 ? lo = mid : hi = mid; }
     pts.push(new THREE.Vector3(Math.cos(a) * hi, 0.18, Math.sin(a) * hi));
   }
   const curve = new THREE.CatmullRomCurve3(pts, true);
-  const g = new THREE.TubeGeometry(curve, 400, 0.22, 4, true);
+  const g = new THREE.TubeGeometry(curve, 700, 0.22, 4, true);
   g.scale(1, 0.2, 1);
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
   m.userData.update = (t) => { m.material.opacity = 0.35 + Math.sin(t * 1.6) * 0.2; };
@@ -146,10 +189,16 @@ export function createIsland({ withWater = true, waterSize = 1600, decor = true 
   if (decor) {
     const r = rng(42);
     const cells = buildCells();
-    const nearCell = (x, z, m = 2.1) => cells.some(c => Math.abs(c.x - x) < m && Math.abs(c.z - z) < m);
+    const cellSet = new Set(cells.map(c => c.i + ',' + c.j)), cs = ISLAND.cell;
+    const nearCell = (x, z, m = 2.1) => {
+      const i0 = Math.round(x / cs), j0 = Math.round(z / cs);
+      for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++)
+        if (cellSet.has(i + ',' + j) && Math.abs(i * cs - x) < m && Math.abs(j * cs - z) < m) return true;
+      return false;
+    };
     const spot = (minT, maxT, maxH = 99, minH = -99) => {
       for (let k = 0; k < 60; k++) {
-        const a = r() * Math.PI * 2, d = r() * 40, x = Math.cos(a) * d, z = Math.sin(a) * d;
+        const a = r() * Math.PI * 2, d = r() * ISLAND.reach, x = Math.cos(a) * d, z = Math.sin(a) * d;
         const t = islandShape(x, z), h = islandHeight(x, z);
         if (t < minT || t > maxT || h > maxH || h < minH || nearCell(x, z) || Math.hypot(x - ISLAND.harbor.x, z - ISLAND.harbor.z) < 7) continue;
         return { x, z, h };
@@ -157,15 +206,16 @@ export function createIsland({ withWater = true, waterSize = 1600, decor = true 
       return null;
     };
     const put = (o, p, sink = 0.05) => { if (!p) return; o.position.set(p.x, p.h - sink, p.z); o.rotation.y = r() * 6.28; g.add(o); };
-    for (let i = 0; i < 46; i++) put(createPalm(100 + i, 4.6 + r() * 2), spot(0.03, 0.3, 3.5));
-    for (let i = 0; i < 12; i++) put(createPalm(200 + i, 4 + r() * 1.6), spot(0.2, 1, 6, 2));
-    for (let i = 0; i < 9; i++) put(createBroadleafTree(300 + i, 3.8 + r() * 1.4), spot(0.16, 1, 5));
-    for (let i = 0; i < 14; i++) put(createBanana(400 + i, 1.3 + r() * 0.6), spot(0.12, 1, 4));
-    for (let i = 0; i < 50; i++) put(createBush(500 + i, 0.6 + r() * 0.5, r() > 0.6), spot(0.08, 1, 6));
-    for (let i = 0; i < 30; i++) put(createFern(600 + i, 0.5 + r() * 0.3), spot(0.12, 1, 7));
-    for (let i = 0; i < 90; i++) put(createGrass(700 + i, 0.25 + r() * 0.2), spot(0.06, 1, 7), 0.02);
-    for (let i = 0; i < 18; i++) put(createRock(800 + i, 0.4 + r() * 0.8), spot(0.0, 0.12, 2, -1.5), 0.15);
+    for (let i = 0; i < 80; i++) put(createPalm(100 + i, 4.6 + r() * 2), spot(0.03, 0.3, 3.5));
+    for (let i = 0; i < 18; i++) put(createPalm(200 + i, 4 + r() * 1.6), spot(0.2, 1, 6, 2));
+    for (let i = 0; i < 16; i++) put(createBroadleafTree(300 + i, 3.8 + r() * 1.4), spot(0.16, 1, 5));
+    for (let i = 0; i < 22; i++) put(createBanana(400 + i, 1.3 + r() * 0.6), spot(0.12, 1, 4));
+    for (let i = 0; i < 80; i++) put(createBush(500 + i, 0.6 + r() * 0.5, r() > 0.6), spot(0.08, 1, 6));
+    for (let i = 0; i < 46; i++) put(createFern(600 + i, 0.5 + r() * 0.3), spot(0.12, 1, 7));
+    for (let i = 0; i < 140; i++) put(createGrass(700 + i, 0.25 + r() * 0.2), spot(0.06, 1, 7), 0.02);
+    for (let i = 0; i < 30; i++) put(createRock(800 + i, 0.4 + r() * 0.8), spot(0.0, 0.12, 2, -1.5), 0.15);
     for (let i = 0; i < 16; i++) put(createRock(900 + i, 0.6 + r() * 1.2), spot(0.15, 1, 99, 3.5), 0.2);
+    for (let i = 0; i < 18; i++) put(createRock(950 + i, 0.5 + r() * 1.0), spot(0.1, 1, 99, 1.9), 0.2);
     // Hafen im Süden
     const dock = createDock();
     const hx = ISLAND.harbor.x, hz = ISLAND.harbor.z - 4;
@@ -177,7 +227,7 @@ export function createIsland({ withWater = true, waterSize = 1600, decor = true 
     // Leuchtturm auf einer Landspitze
     let best = null;
     for (let a = 0; a < Math.PI * 2; a += 0.05) {
-      for (let d = 40; d > 10; d -= 0.5) {
+      for (let d = ISLAND.reach; d > 10; d -= 0.5) {
         const x = Math.cos(a) * d, z = Math.sin(a) * d;
         if (islandShape(x, z) > 0.06) { if (!best || d > best.d) best = { x, z, d }; break; }
       }

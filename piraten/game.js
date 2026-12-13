@@ -8,7 +8,7 @@ import { createSoldier, createRider, createCatapult, createMortar, createRocketC
 import { TREES, SKILLS, TIERS, NEED_NAME, HOUSE, ISLE_TIER, UNITS, UNIT_ORDER, BARRACKS_CAP } from './progress.js';
 import { createPirate } from '../shared/kit.js';
 import { createFxLayer } from '../shared/fx.js';
-import { ISLES, createOuterIsland } from '../shared/islands.js';
+import { ISLES, createOuterIsland, MAP_VERSION, moveOldIsleCells } from '../shared/islands.js';
 import { createNavyFrigate, createShipOfLine, createNavyCutter, createNavyFort, createNavyOutpost, createMarine } from '../shared/navy.js';
 import { smoke, fire } from '../shared/kit.js';
 
@@ -50,10 +50,11 @@ const KRON = ISLES.find(d => d.navy);
 const freshNavy = () => ({ v: 2, clock: 0, raids: 0, nextSkirmish: null, nextRaid: null, nextClaim: null, warOn: false, won: false });
 const fresh = diff => ({ res: { gold: 300, holz: 80, rum: 0 }, xp: 0, buildings: [], paths: [], ships: [], store: {}, seq: 1,
   skills: [], tier: 1, army: {}, conquests: 0,
-  isles: { 0: 'player', [KRON.id]: 'navy', ...(DIFFS[diff]?.head ? { [HEAD_ISLE]: 'navy' } : {}) }, diff, navy: freshNavy() });
+  isles: { 0: 'player', [KRON.id]: 'navy', ...(DIFFS[diff]?.head ? { [HEAD_ISLE]: 'navy' } : {}) }, diff, navy: freshNavy(), map: MAP_VERSION });
 const firstVisit = !load();
 let state = load() || fresh(null);
 state.paths ||= [];
+if (state.map !== MAP_VERSION) { moveOldIsleCells(state.buildings); moveOldIsleCells(state.paths); state.map = MAP_VERSION; }
 state.isles ||= { 0: 'player', [KRON.id]: 'navy' };
 state.navy ||= freshNavy();
 if (state.navy.v !== 2) state.navy = { ...freshNavy(), clock: state.navy.clock || 0, won: !!state.navy.won };
@@ -85,9 +86,9 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xcfeefa, 140, 420);
+scene.fog = new THREE.Fog(0xcfeefa, 200, 560);
 scene.add(createSky());
-const sun = addLights(scene, { shadowSize: 45 });
+const sun = addLights(scene, { shadowSize: 60 });
 scene.add(sun.target);
 
 const island = createIsland();
@@ -96,7 +97,7 @@ island.traverse(o => { if (o.name === 'terrain') o.userData.isl = 0; });
 // weitere Inseln
 const outer = ISLES.filter(d => !d.home).map(d => { const g = createOuterIsland(d); scene.add(g); return g; });
 const isleInfo = ISLES.map((d, k) => d.home
-  ? { def: d, center: new THREE.Vector3(0, 0, 0), R: 40, harbor: new THREE.Vector3(ISLAND.harbor.x, 0, ISLAND.harbor.z), group: island }
+  ? { def: d, center: new THREE.Vector3(0, 0, 0), R: ISLAND.reach, harbor: new THREE.Vector3(ISLAND.harbor.x, 0, ISLAND.harbor.z), group: island }
   : { def: d, center: outer[k - 1].userData.center, R: d.r * 1.1 + 4, harbor: outer[k - 1].userData.harbor, group: outer[k - 1] });
 const terrains = [];
 isleInfo.forEach(info => info.group.traverse(o => { if (o.name === 'terrain') terrains.push(o); }));
@@ -105,7 +106,7 @@ const ship = createGalleon();
 scene.add(ship);
 
 const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 1500);
-const cam = { target: new THREE.Vector3(0, 1, 14), dist: 42, yaw: Math.PI / 4, pitch: 0.9 };
+const cam = { target: new THREE.Vector3(ISLAND.harbor.x, 1, ISLAND.harbor.z - 16), dist: 46, yaw: Math.PI / 4, pitch: 0.9 };
 function placeCamera() {
   const { target: t, dist: d, yaw, pitch } = cam;
   camera.position.set(t.x + Math.sin(yaw) * Math.cos(pitch) * d, t.y + Math.sin(pitch) * d, t.z + Math.cos(yaw) * Math.cos(pitch) * d);
@@ -334,7 +335,7 @@ function newGame(diff = state.diff) {
   save(); updateHud();
 }
 function setupStart() {
-  const near = [...cells].sort((a, b) => Math.hypot(a.x - ISLAND.harbor.x, a.z - 22) - Math.hypot(b.x - ISLAND.harbor.x, b.z - 22));
+  const near = [...cells].sort((a, b) => Math.hypot(a.x - ISLAND.harbor.x, a.z - ISLAND.harbor.z + 8) - Math.hypot(b.x - ISLAND.harbor.x, b.z - ISLAND.harbor.z + 8));
   // Ankerfeld nahe am Hafen, auf dem das ganze 2 × 2-Kontor und der Startweg Platz haben
   const k = near.find(c => canPlace('kontor', c.i, c.j) && cellMap.has(cellKey(c.i, c.j - 1)) && cellMap.has(cellKey(c.i, c.j - 2))) || near[0];
   state.buildings.push({ id: state.seq++, type: 'kontor', i: k.i, j: k.j, rot: 0, start: Date.now() });
@@ -349,7 +350,7 @@ function setupStart() {
 }
 // alter Spielstand ohne Kontor
 if (state.buildings.length && !state.buildings.some(b => b.type === 'kontor')) {
-  const near = [...cells].sort((a, b) => Math.hypot(a.x - ISLAND.harbor.x, a.z - 22) - Math.hypot(b.x - ISLAND.harbor.x, b.z - 22));
+  const near = [...cells].sort((a, b) => Math.hypot(a.x - ISLAND.harbor.x, a.z - ISLAND.harbor.z + 8) - Math.hypot(b.x - ISLAND.harbor.x, b.z - ISLAND.harbor.z + 8));
   const k = near.find(c => !state.buildings.some(b => b.i === c.i && b.j === c.j));
   state.buildings.push({ id: state.seq++, type: 'kontor', i: k.i, j: k.j, rot: 0, start: Date.now() });
 }
@@ -644,7 +645,7 @@ canvas.addEventListener('pointermove', e => {
   if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pinch && pointers.size === 2) {
     const [a, b] = [...pointers.values()];
-    cam.dist = THREE.MathUtils.clamp(pinch.dist * pinch.d / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), 14, 140);
+    cam.dist = THREE.MathUtils.clamp(pinch.dist * pinch.d / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), 14, 230);
     return;
   }
   if (!drag) return onHover(e);
@@ -670,7 +671,7 @@ const endPointer = e => {
 };
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
-canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist = THREE.MathUtils.clamp(cam.dist * (1 + Math.sign(e.deltaY) * 0.1), 14, 140); }, { passive: false });
+canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist = THREE.MathUtils.clamp(cam.dist * (1 + Math.sign(e.deltaY) * 0.1), 14, 230); }, { passive: false });
 const keys = new Set();
 addEventListener('keydown', e => {
   keys.add(e.key.toLowerCase());
@@ -685,7 +686,7 @@ let camFly = null;
 function flyToIsle(isl) {
   // fremde Inseln: Blick auf Hafen und Außenposten, eigene: auf die Inselmitte
   const info = isleInfo[isl], c = owned(isl) ? info.center : info.center.clone().lerp(info.harbor, isl === KRON.id ? 0.35 : 0.6);
-  camFly = { from: cam.target.clone(), to: new THREE.Vector3(c.x, 1, c.z + (isl === 0 ? 14 : 0)), d0: cam.dist, d1: isl === 0 ? 42 : isleInfo[isl].R * 2.4, t: 0 };
+  camFly = { from: cam.target.clone(), to: isl === 0 ? new THREE.Vector3(ISLAND.harbor.x, 1, ISLAND.harbor.z - 16) : new THREE.Vector3(c.x, 1, c.z), d0: cam.dist, d1: isl === 0 ? 46 : isleInfo[isl].R * 2.4, t: 0 };
 }
 const diff = () => DIFFS[state.diff] || DIFFS.mittel;
 // Marine-Stufe: Vorsprung zu Beginn, danach langsames Wachstum
@@ -878,6 +879,14 @@ function refreshNavyDeco() {
 
 // Seeweg um Inseln herum (Umwege an Inseln, die im Weg liegen)
 function route(a, b, skip, depth = 0) {
+  // Der Heimathafen liegt tief in einer Bucht der großen Insel: erst aus der Bucht hinaus, dann um die Insel herum
+  if (skip.includes(0)) {
+    const h = isleInfo[0], dir = h.harbor.clone().sub(h.center).setY(0).normalize(), rest = skip.filter(s => s !== 0);
+    const inside = p => Math.hypot(p.x - h.center.x, p.z - h.center.z) < h.R;
+    const out = p => p.clone().addScaledVector(dir, h.R + 8 - p.clone().sub(h.center).setY(0).dot(dir)).setY(0.1);
+    if (inside(a)) return [a, ...route(out(a), b, rest, depth)];
+    if (inside(b)) return [...route(a, out(b), rest, depth), b];
+  }
   if (depth < 3) for (const info of isleInfo) {
     if (skip.includes(info.def.id)) continue;
     const ab = b.clone().sub(a), t = THREE.MathUtils.clamp(info.center.clone().sub(a).dot(ab) / ab.lengthSq(), 0, 1);
@@ -1083,7 +1092,7 @@ const fleet = new Map(); // id -> Laufzeitobjekt
 const homeWater = () => harborWater(0);
 function berth(id) {
   const hw = homeWater(), k = id % 8;
-  return hw.clone().add(new THREE.Vector3((k - 3.5) * 7, 0, 6 + Math.floor(k / 4) * 2));
+  return hw.clone().add(new THREE.Vector3((k - 3.5) * 7, 0, 12 + Math.floor(k / 4) * 2));
 }
 const routeCache = new Map();
 function tradePath(isl) {
@@ -1094,7 +1103,7 @@ function spawnShip(data) {
   const def = SHIPS[data.type]; if (!def) return;
   const s = def.make(), w = new THREE.Group(); w.add(s); scene.add(w);
   const o = { data, ship: { w, s }, speed: def.speed, phase: 'idle', t: Math.random() * 3, pts: null, seg: 0, u: 0, cargo: null, ang: 0, mode: 'patrol', k: fleet.size };
-  if (def.kind === 'war') { o.ang = (data.id * 2.4) % (Math.PI * 2); o.R = 56 + (data.id % 3) * 7; }
+  if (def.kind === 'war') { o.ang = (data.id * 2.4) % (Math.PI * 2); o.R = ISLAND.reach + 10 + (data.id % 3) * 7; }
   else { w.position.copy(berth(data.id)); w.rotation.y = Math.PI / 2; }
   fleet.set(data.id, o);
   return o;
@@ -1675,7 +1684,7 @@ function frame() {
   island.userData.update(t);
   outer.forEach(g => g.userData.update(t));
   navyUpdate(dt, t);
-  const a = t * 0.035, R = 54;
+  const a = t * 0.035, R = ISLAND.reach + 14;
   ship.position.set(Math.cos(a) * R, 0.1, Math.sin(a) * R);
   ship.rotation.y = -a - Math.PI / 2;
   ship.visible = !warships().length;
