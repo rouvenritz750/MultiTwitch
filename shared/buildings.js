@@ -126,10 +126,33 @@ function rod(a, b, rad, color, seg = 6) {
   return o;
 }
 
+// Gemeinsame Merkmale aller Wohnhäuser (Zelt → Hütte → Bürgerhaus → Kapitänshaus):
+// roter Wimpel an kurzer Stange mit Goldknauf, Laterne neben der Tür, Steinschornstein mit Rauch
+function familyPennant(h = 0.36) {
+  const g = new THREE.Group();
+  g.add(cyl(0.022, 0.028, h, COMMON.beam, 5, 0, h / 2, 0));
+  g.add(mesh(new THREE.SphereGeometry(0.035, 6, 4), COMMON.gold)); g.children.at(-1).position.y = h + 0.02;
+  const f = wavingFlag(0.26, 0.13, COMMON.pirateRed); f.position.set(0.02, h - 0.08, 0); g.add(f);
+  return g;
+}
+function familyLantern(x, y, z, ry = 0) {
+  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry;
+  g.add(box(0.03, 0.03, 0.16, COMMON.iron, 0, 0.12, 0.06));
+  g.add(lantern(0, 0, 0.13, 0.42));
+  return g;
+}
+function familyChimney(x, z, y0, y1, color, r, s = 0.24) {
+  const g = new THREE.Group();
+  for (let y = y0, i = 0; y < y1; y += 0.15, i++) g.add(box(s + (i % 2) * 0.02, 0.15, s + ((i + 1) % 2) * 0.02, tint(color, r, 0.18), x, y + 0.075, z));
+  g.add(box(s + 0.08, 0.05, s + 0.08, tint(color, r, 0.1), x, y1 + 0.025, z));
+  const sm = smoke(6, 1.6, 0.11); sm.position.set(x, y1 + 0.1, z); g.add(sm);
+  return g;
+}
+
 export function createTent() {
   const g = new THREE.Group(), r = rng(17);
   const L = 1.6, hw = 0.84, H = 1.3, z0 = -0.36, zf = z0 + L / 2, zb = z0 - L / 2, y0 = 0.03;
-  const CANVAS = 0xe2d3b0, LINING = 0x2e241a;
+  const S = STYLE[0], CANVAS = S.canvas, SEAM = S.canvasShade, LINING = 0x2e241a;
   const nl = Math.hypot(H, hw), nx = H / nl, ny = hw / nl;
   // Dachbahn: u längs (hinten → vorne), v vom First zum Boden; zwischen den Stangen hängt das Tuch durch
   const roofFn = s => (u, v, off) => {
@@ -143,8 +166,8 @@ export function createTent() {
     g.add(sheet(f, 0, 1, 0, 1, 8, 5, CANVAS));
     g.add(sheet(f, 0, 1, 0, 1, 6, 3, LINING, -0.025));
     // Nähte quer über die Bahn
-    for (const u of [0.34, 0.68]) g.add(sheet(f, u - 0.008, u + 0.008, 0, 1, 1, 5, 0xb9a47c, 0.008));
-    g.add(sheet(f, 0, 1, 0.985, 1, 8, 1, 0xa88f63, 0.006));
+    for (const u of [0.34, 0.68]) g.add(sheet(f, u - 0.008, u + 0.008, 0, 1, 1, 5, SEAM, 0.008));
+    g.add(sheet(f, 0, 1, 0.985, 1, 8, 1, SEAM, 0.006));
   }
   // Flicken aus anderem Segeltuch, mit dunklerem Saum
   const patch = (s, u0, u1, v0, v1, c) => {
@@ -152,10 +175,11 @@ export function createTent() {
     g.add(sheet(f, u0 - 0.015, u1 + 0.015, v0 - 0.03, v1 + 0.03, 3, 2, new THREE.Color(c).multiplyScalar(0.78).getHex(), 0.009));
     g.add(sheet(f, u0, u1, v0, v1, 3, 2, c, 0.013));
   };
-  patch(1, 0.12, 0.3, 0.35, 0.6, 0xb8643f);
-  patch(1, 0.72, 0.86, 0.62, 0.82, 0x6f8c9c);
-  patch(-1, 0.48, 0.64, 0.25, 0.48, 0xc7b27a);
-  patch(-1, 0.1, 0.22, 0.66, 0.86, 0x8c9a6a);
+  // Immer dieselben vier Flicken der Lager-Palette (Rost, Ocker, Graublau, Oliv)
+  patch(1, 0.12, 0.3, 0.35, 0.6, S.patches[0]);
+  patch(1, 0.72, 0.86, 0.62, 0.82, S.patches[2]);
+  patch(-1, 0.48, 0.64, 0.25, 0.48, S.patches[1]);
+  patch(-1, 0.1, 0.22, 0.66, 0.86, S.patches[3]);
   // Giebel: hinten geschlossen, vorne links Tuchklappe, rechts offen
   const gable = (z, x1, dz, c) => (a, b, off) => V(x1 * b * a * (hw + 0.005), H + 0.02 - a * (H + 0.02 - y0), z + dz * (0.035 * Math.sin(Math.PI * a) * Math.sin(Math.PI * b) + off));
   g.add(sheet(gable(zb, 1, -1), 0, 1, 0, 1, 4, 4, CANVAS));
@@ -163,12 +187,12 @@ export function createTent() {
   g.add(sheet(gable(zb + 0.03, 1, 1), 0, 1, 0, 1, 2, 2, LINING));
   g.add(sheet(gable(zb + 0.03, -1, 1), 0, 1, 0, 1, 2, 2, LINING));
   const flapFn = (a, b, off) => V(0.05 - b * a * (hw + 0.05), H + 0.02 - a * (H + 0.02 - y0), zf + 0.02 + 0.03 * Math.sin(Math.PI * a) * Math.sin(Math.PI * b) + off);
-  g.add(sheet(flapFn, 0, 1, 0, 1, 4, 4, tint(CANVAS, r, 0.06)));
-  g.add(sheet(flapFn, 0.97, 1, 0, 1, 1, 4, 0xa88f63, 0.004));
-  for (let i = 0; i < 4; i++) g.add(box(0.035, 0.012, 0.012, 0x5a4a38, 0.045, H - 0.2 - i * 0.22, zf + 0.03));
+  g.add(sheet(flapFn, 0, 1, 0, 1, 4, 4, CANVAS));
+  g.add(sheet(flapFn, 0.97, 1, 0, 1, 1, 4, SEAM, 0.004));
+  for (let i = 0; i < 4; i++) g.add(box(0.035, 0.012, 0.012, COMMON.beam, 0.045, H - 0.2 - i * 0.22, zf + 0.03));
   // Aufgerollte rechte Klappe, festgebunden
   const ra = V(0.07, H - 0.04, zf + 0.04), rb = V(hw - 0.04, y0 + 0.12, zf + 0.04);
-  g.add(rod(ra, rb, 0.05, 0xd8c8a2, 7));
+  g.add(rod(ra, rb, 0.05, SEAM, 7));
   for (const t of [0.3, 0.72]) {
     const p = ra.clone().lerp(rb, t), tie = mesh(new THREE.TorusGeometry(0.056, 0.012, 4, 8), W.rope);
     tie.position.copy(p); tie.lookAt(rb.clone().add(V(0, 0, 0)).sub(ra).add(p)); g.add(tie);
@@ -176,18 +200,19 @@ export function createTent() {
   g.add(rope([ra.clone().lerp(rb, 0.72).add(V(0.02, -0.04, 0.05)), ra.clone().lerp(rb, 0.72).add(V(0.05, -0.15, 0.07)), ra.clone().lerp(rb, 0.72).add(V(0.03, -0.25, 0.06))], 0.008));
   // Innenraum: Bodenplane, Schlafrolle, Decke, Laterne am Firstbalken
   g.add(box(hw * 1.7, 0.02, L - 0.08, 0x4a3b2a, 0, 0.012, z0));
-  const bed = cyl(0.09, 0.09, 0.5, 0x7d3b30, 8, 0.32, 0.11, zb + 0.32); bed.rotation.z = Math.PI / 2; g.add(bed);
+  const bed = cyl(0.09, 0.09, 0.5, S.patches[0], 8, 0.32, 0.11, zb + 0.32); bed.rotation.z = Math.PI / 2; g.add(bed);
   for (const x of [0.16, 0.48]) { const b = mesh(new THREE.TorusGeometry(0.092, 0.012, 4, 8), W.rope); b.position.set(x, 0.11, zb + 0.32); b.rotation.y = Math.PI / 2; g.add(b); }
-  g.add(box(0.46, 0.04, 0.95, 0x8a4a3a, 0.3, 0.035, z0 + 0.2));
-  for (let i = 0; i < 3; i++) g.add(box(0.465, 0.042, 0.04, 0xd9c79c, 0.3, 0.036, z0 - 0.1 + i * 0.3));
+  g.add(box(0.46, 0.04, 0.95, S.accent, 0.3, 0.035, z0 + 0.2));
+  for (let i = 0; i < 3; i++) g.add(box(0.465, 0.042, 0.04, CANVAS, 0.3, 0.036, z0 - 0.1 + i * 0.3));
   g.add(box(0.2, 0.07, 0.14, 0xd9cfb6, 0.32, 0.07, zb + 0.55));
   g.add(lantern(0.02, H - 0.2, z0 + 0.25, 0.45));
   g.add(cyl(0.004, 0.004, 0.12, W.iron, 3, 0.02, H - 0.08, z0 + 0.25));
   // Stangen, Firstbalken, Wimpel
-  for (const z of [zb - 0.02, zf + 0.06]) g.add(cyl(0.032, 0.04, H + (z > 0 ? 0.32 : 0.1), tint(W.mid, r), 6, 0, (H + (z > 0 ? 0.32 : 0.1)) / 2, z));
-  const ridge = cyl(0.03, 0.03, L + 0.22, W.dark, 6, 0, H, z0 + 0.02); ridge.rotation.x = Math.PI / 2; g.add(ridge);
-  const pen = wavingFlag(0.26, 0.13, 0xa3302a); pen.position.set(0.035, H + 0.24, zf + 0.06); g.add(pen);
-  g.add(mesh(new THREE.SphereGeometry(0.035, 6, 4), W.light)); g.children.at(-1).position.set(0, H + 0.33, zf + 0.06);
+  for (const z of [zb - 0.02, zf + 0.06]) g.add(cyl(0.032, 0.04, H + (z > 0 ? 0.32 : 0.1), S.pole, 6, 0, (H + (z > 0 ? 0.32 : 0.1)) / 2, z));
+  const ridge = cyl(0.03, 0.03, L + 0.22, COMMON.beam, 6, 0, H, z0 + 0.02); ridge.rotation.x = Math.PI / 2; g.add(ridge);
+  // Roter Wimpel: Erkennungszeichen aller Wohnhäuser vom Zelt bis zum Kapitänshaus
+  const pen = wavingFlag(0.26, 0.13, S.accent); pen.position.set(0.035, H + 0.24, zf + 0.06); g.add(pen);
+  g.add(mesh(new THREE.SphereGeometry(0.035, 6, 4), COMMON.gold)); g.children.at(-1).position.set(0, H + 0.33, zf + 0.06);
   // Abspannleinen mit Heringen
   const peg = (x, z, ry = 0) => { const p = box(0.03, 0.12, 0.03, W.pale, x, 0.04, z); p.rotation.set(0.35 * Math.cos(ry), ry, 0.35 * Math.sin(ry)); g.add(p); return V(x, 0.08, z); };
   for (const [z, dz] of [[zf + 0.06, 0.46], [zb - 0.02, -0.22]]) {
@@ -197,7 +222,7 @@ export function createTent() {
   for (const s of [-1, 1]) for (const u of [0.18, 0.82]) {
     const a = roofFn(s)(u, 0.55, 0.01), p = peg(s * (hw + 0.45), a.z, s * 0.5);
     g.add(rope([a, a.clone().lerp(p, 0.5).add(V(0, -0.02, 0)), p], 0.008));
-    g.add(mesh(new THREE.SphereGeometry(0.02, 5, 3), 0xa88f63)); g.children.at(-1).position.copy(a);
+    g.add(mesh(new THREE.SphereGeometry(0.02, 5, 3), SEAM)); g.children.at(-1).position.copy(a);
   }
   for (const s of [-1, 1]) for (const u of [0, 0.5, 1]) { const p = roofFn(s)(u, 1, 0); g.add(box(0.025, 0.08, 0.025, W.pale, p.x + s * 0.04, 0.03, p.z)); }
   // Feuerstelle mit Steinring, Dreibein und Kessel
@@ -209,7 +234,7 @@ export function createTent() {
   const sm = smoke(6, 1.6, 0.055); sm.position.set(fx, 0.5, fz); g.add(sm);
   const apex = V(fx, 0.62, fz);
   for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2 + 0.4; g.add(rod(V(fx + Math.cos(a) * 0.26, 0, fz + Math.sin(a) * 0.26), apex.clone().add(V(Math.cos(a) * 0.03, 0.06, Math.sin(a) * 0.03)), 0.014, W.dark, 4)); }
-  const pot = new THREE.Group(); pot.position.copy(apex); g.add(pot);
+  const pot = new THREE.Group(); pot.position.copy(apex); pot.userData.noBake = true; g.add(pot);
   pot.add(cyl(0.004, 0.004, 0.16, W.iron, 3, 0, -0.08, 0));
   pot.add(cyl(0.075, 0.06, 0.1, W.iron, 8, 0, -0.21, 0));
   // Treibholz-Bank, Seekiste, Fass, Kiste
@@ -217,12 +242,12 @@ export function createTent() {
   const knot = cyl(0.03, 0.04, 0.14, 0x9a8a74, 5, 0.42, 0.13, 1.32); knot.rotation.set(0.4, 0, -0.6); g.add(knot);
   for (const x of [0.3, 1.06]) { const e = cyl(0.07, 0.07, 0.01, 0xc2ad8a, 7, x, 0.075, 1.3); e.rotation.z = Math.PI / 2; g.add(e); }
   const chest = new THREE.Group(); chest.position.set(-0.72, 0, 0.78); chest.rotation.y = 0.3; g.add(chest);
-  chest.add(box(0.48, 0.24, 0.3, 0x5e3a20, 0, 0.12, 0));
-  const lid = mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.48, 8, 1, false, 0, Math.PI), 0x6e4426); lid.rotation.z = Math.PI / 2; lid.scale.set(0.6, 1, 1); lid.position.y = 0.24; chest.add(lid);
+  chest.add(box(0.48, 0.24, 0.3, COMMON.wood, 0, 0.12, 0));
+  const lid = mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.48, 8, 1, false, 0, Math.PI), S.accent); lid.rotation.z = Math.PI / 2; lid.scale.set(0.6, 1, 1); lid.position.y = 0.24; chest.add(lid);
   for (const x of [-0.17, 0.17]) { chest.add(box(0.035, 0.25, 0.31, W.iron, x, 0.125, 0)); const bnd = mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.035, 8, 1, false, 0, Math.PI), W.iron); bnd.rotation.z = Math.PI / 2; bnd.scale.set(0.6, 1, 1); bnd.position.set(x, 0.24, 0); chest.add(bnd); }
-  chest.add(box(0.06, 0.08, 0.02, W.gold, 0, 0.2, 0.155));
+  chest.add(box(0.06, 0.08, 0.02, COMMON.gold, 0, 0.2, 0.155));
   for (const x of [-1, 1]) chest.add(box(0.02, 0.04, 0.08, W.iron, x * 0.25, 0.16, 0));
-  const bar = createBarrel(W.mid, 0.85); bar.position.set(-1.05, 0, 0.32); g.add(bar);
+  const bar = createBarrel(COMMON.wood, 0.85); bar.position.set(-1.05, 0, 0.32); g.add(bar);
   const cr = createCrate(0.34, r); cr.position.set(1.02, 0, -1.08); cr.rotation.y = 0.35; g.add(cr);
   const sk = createSack(r); sk.position.set(0.98, 0, -0.68); sk.rotation.y = 1; sk.scale.setScalar(0.85); g.add(sk);
   // Ein Pirat wärmt sich am Feuer
@@ -234,28 +259,33 @@ export function createTent() {
 /* ---------- Piratenhütte ---------- */
 
 export function createHut() {
-  const g = new THREE.Group(), r = rng(41);
-  const w = 1.7, d = 1.45, h = 1.1, base = 0.22;
-  for (const x of [-1, 0, 1]) for (const z of [-1, 1]) g.add(box(0.2, base, 0.2, tint(W.stone, r), x * (w / 2), base / 2, z * (d / 2)));
-  for (let i = 0; i < 12; i++) g.add(box(0.17, 0.05, d + 0.5, tint(W.pale, r, 0.2), -w / 2 - 0.15 + i * 0.175, base + 0.02, 0.2));
-  walls4(g, w, d, base + 0.05, (len, side) => plankWall(len, h, r, side === 'front' ? 0xb07a48 : W.light));
-  g.add(box(w - 0.08, h, d - 0.08, W.mid, 0, base + 0.05 + h / 2, 0));
-  for (const x of [-1, 1]) for (const z of [-1, 1]) g.add(box(0.11, h + 0.1, 0.11, W.dark, x * w / 2, base + h / 2 + 0.05, z * d / 2));
-  const roof = thatchRoof(w, d, 0.95, r); roof.position.y = base + 0.05 + h; g.add(roof);
-  g.add(door(-0.35, base + 0.05, d / 2 + 0.04, 0, { w: 0.45, h: 0.85 }));
-  g.add(window2(0.4, base + 0.65, d / 2 + 0.04, 0, { r }));
-  g.add(window2(w / 2 + 0.04, base + 0.65, 0, Math.PI / 2, { r }));
+  const g = new THREE.Group(), r = rng(41), S = STYLE[1];
+  const w = 1.7, d = 1.45, h = 1.1, base = 0.22, top = base + 0.05 + h;
+  for (const x of [-1, 0, 1]) for (const z of [-1, 1]) g.add(box(0.2, base, 0.2, tint(S.stone, r), x * (w / 2), base / 2, z * (d / 2)));
+  for (let i = 0; i < 12; i++) g.add(box(0.17, 0.05, d + 0.5, tint(COMMON.woodLight, r, 0.2), -w / 2 - 0.15 + i * 0.175, base + 0.02, 0.2));
+  walls4(g, w, d, base + 0.05, (len, side) => plankWall(len, h, r, side === 'front' ? S.wallAlt : S.wall));
+  g.add(box(w - 0.08, h, d - 0.08, COMMON.wood, 0, base + 0.05 + h / 2, 0));
+  for (const x of [-1, 1]) for (const z of [-1, 1]) g.add(box(0.11, h + 0.1, 0.11, S.beam, x * w / 2, base + h / 2 + 0.05, z * d / 2));
+  g.add(box(w + 0.1, 0.08, 0.1, S.beam, 0, top - 0.04, d / 2 + 0.03));
+  const roof = thatchRoof(w, d, 0.95, r); roof.position.y = top; g.add(roof);
+  g.add(door(-0.35, base + 0.05, d / 2 + 0.04, 0, { w: 0.45, h: 0.85, color: S.door }));
+  g.add(window2(0.4, base + 0.65, d / 2 + 0.04, 0, { r, shutterColor: S.shutter }));
+  g.add(window2(w / 2 + 0.04, base + 0.65, 0, Math.PI / 2, { r, shutterColor: S.shutter }));
+  g.add(familyLantern(0.02, base + 0.82, d / 2 + 0.04));
+  // Steinschornstein hinten rechts, Wimpel auf dem vorderen Giebel
+  g.add(familyChimney(0.5, -0.38, top + 0.2, top + 0.88, S.stone, r, 0.22));
+  const pen = familyPennant(0.36); pen.position.set(0, top + 0.97, d / 2 + 0.16); g.add(pen);
   // Feuerstelle
-  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; g.add(box(0.1, 0.07, 0.1, tint(W.stone, r, 0.25), -0.9 + Math.cos(a) * 0.2, 0.035, 1.12 + Math.sin(a) * 0.2)); }
-  for (let i = 0; i < 3; i++) { const l = cyl(0.03, 0.03, 0.3, W.dark, 5, -0.9, 0.05, 1.12); l.rotation.set(Math.PI / 2, i, 0.2); g.add(l); }
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; g.add(box(0.1, 0.07, 0.1, tint(S.stone, r, 0.25), -0.9 + Math.cos(a) * 0.2, 0.035, 1.12 + Math.sin(a) * 0.2)); }
+  for (let i = 0; i < 3; i++) { const l = cyl(0.03, 0.03, 0.3, S.beam, 5, -0.9, 0.05, 1.12); l.rotation.set(Math.PI / 2, i, 0.2); g.add(l); }
   g.add(fire(-0.9, 0.03, 1.12, 0.9));
-  // Hängematte zwischen Pfosten
-  for (const z of [-0.85, 0.85]) g.add(cyl(0.04, 0.05, 1.0, W.dark, 5, 1.22, 0.5, z));
-  const pts = []; for (let i = 0; i <= 8; i++) { const u = i / 8; pts.push(V(1.22, 0.82 - Math.sin(u * Math.PI) * 0.3, -0.85 + u * 1.7)); }
-  const ham = new THREE.Group(); g.add(ham);
-  const cloth = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.09, 5), 0xd8c39a); cloth.scale.set(1, 1, 1); ham.add(cloth);
-  for (let i = 0; i < 6; i++) ham.add(box(0.2, 0.012, 0.012, 0xa33a2c, 1.22, 0.82 - Math.sin((i + 1) / 7 * Math.PI) * 0.3 + 0.07, -0.85 + (i + 1) / 7 * 1.7));
-  const b = createBarrel(W.mid, 0.8); b.position.set(-1.05, base + 0.03, -0.5); g.add(b);
+  // Hängematte aus Segeltuch (wie das Zelt) zwischen Pfosten
+  for (const z of [-0.85, 0.85]) g.add(cyl(0.04, 0.05, 1.0, S.beam, 5, 1.22, 0.5, z));
+  const pts = []; for (let i = 0; i <= 8; i++) { const u = i / 8; pts.push(V(0, 0.82 - Math.sin(u * Math.PI) * 0.3, -0.85 + u * 1.7)); }
+  const ham = new THREE.Group(); ham.position.x = 1.22; ham.userData.noBake = true; g.add(ham);
+  ham.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.09, 5), COMMON.canvas));
+  for (let i = 0; i < 6; i++) ham.add(box(0.2, 0.012, 0.012, COMMON.pirateRed, 0, 0.82 - Math.sin((i + 1) / 7 * Math.PI) * 0.3 + 0.07, -0.85 + (i + 1) / 7 * 1.7));
+  const b = createBarrel(COMMON.wood, 0.8); b.position.set(-1.05, base + 0.03, -0.5); g.add(b);
   g.userData.update = t => { ham.rotation.z = Math.sin(t * 1.1) * 0.03; };
   return finish(g, 'Piratenhütte');
 }
@@ -706,16 +736,16 @@ export function createShipyard() {
 /* ---------- Siedlungsstufe 2: Bürgerhaus (Fachwerk, zwei Geschosse) ---------- */
 
 export function createTownHouse() {
-  const g = new THREE.Group(), r = rng(131);
+  const g = new THREE.Group(), r = rng(131), S = STYLE[2];
   const w = 2.0, d = 1.6, h1 = 0.95, h2 = 0.85;
-  g.add(box(w + 0.2, 0.14, d + 0.2, W.stone2, 0, 0.07, 0));
-  walls4(g, w, d, 0.14, len => stoneWall(len, h1, r));
+  g.add(box(w + 0.2, 0.14, d + 0.2, tint(S.stone, r, 0.1), 0, 0.07, 0));
+  walls4(g, w, d, 0.14, len => stoneWall(len, h1, r, { color: S.stone }));
   g.add(box(w - 0.1, h1, d - 0.1, W.stone2, 0, 0.14 + h1 / 2, 0));
   const up = new THREE.Group(); up.position.y = 0.14 + h1; g.add(up);
   const UW = w + 0.16, UD = d + 0.16;
-  up.add(box(UW + 0.05, 0.08, UD + 0.05, W.dark, 0, 0.04, 0));
-  up.add(box(UW, h2, UD, 0xf0e2c0, 0, 0.08 + h2 / 2, 0));
-  const bm = (a, b) => up.add(beamBetween(a, b, 0.055, W.dark));
+  up.add(box(UW + 0.05, 0.08, UD + 0.05, S.beam, 0, 0.04, 0));
+  up.add(box(UW, h2, UD, S.wall, 0, 0.08 + h2 / 2, 0));
+  const bm = (a, b) => up.add(beamBetween(a, b, 0.055, S.beam));
   for (const s of [1, -1]) {
     const z = s * (UD / 2 + 0.012);
     for (let i = 0; i <= 4; i++) { const x = -UW / 2 + i * UW / 4; bm(V(x, 0.08, z), V(x, 0.08 + h2, z)); }
@@ -724,24 +754,25 @@ export function createTownHouse() {
     const x = s * (UW / 2 + 0.012);
     for (let i = 0; i <= 3; i++) { const zz = -UD / 2 + i * UD / 3; bm(V(x, 0.08, zz), V(x, 0.08 + h2, zz)); }
   }
-  const roof = tiledRoof(UD, UW, 1.05, r, { color: 0xb5562e, tiles: 9 }); roof.rotation.y = Math.PI / 2; roof.position.y = 0.08 + h2; up.add(roof);
-  for (const x of [-0.55, 0.55]) up.add(window2(x, 0.5, UD / 2 + 0.03, 0, { w: 0.3, h: 0.34, r, shutterColor: 0x2f5f7a }));
-  up.add(window2(UW / 2 + 0.03, 0.5, 0, Math.PI / 2, { w: 0.3, h: 0.34, r, shutterColor: 0x2f5f7a }));
-  // Erker mit Blumenkasten
-  up.add(box(0.5, 0.08, 0.14, W.dark, 0.55, 0.3, UD / 2 + 0.12));
-  for (let i = 0; i < 4; i++) { const f = mesh(new THREE.SphereGeometry(0.05, 6, 4), [0xd9542a, 0xe8b83a, 0xd94a8a, 0xd9542a][i]); f.position.set(0.38 + i * 0.12, 0.38, UD / 2 + 0.13); up.add(f); }
-  g.add(door(-0.4, 0.14, d / 2 + 0.06, 0, { w: 0.48, h: 0.8, arch: true, color: 0x5a3416 }));
-  g.add(window2(0.45, 0.62, d / 2 + 0.06, 0, { w: 0.36, h: 0.36, r }));
-  g.add(window2(-w / 2 - 0.06, 0.62, 0, -Math.PI / 2, { w: 0.36, h: 0.36, r }));
-  // Schornstein, Rauch
-  for (let i = 0; i < 12; i++) g.add(box(0.26, 0.17, 0.26, tint(W.stone, r, 0.2), 0.7, 0.2 + i * 0.17, -0.5));
-  const sm = smoke(7, 1.8); sm.position.set(0.7, 2.3, -0.5); g.add(sm);
+  const roof = tiledRoof(UD, UW, 1.05, r, { color: S.roof, tiles: 9, gable: S.gable }); roof.rotation.y = Math.PI / 2; roof.position.y = 0.08 + h2; up.add(roof);
+  for (const x of [-0.55, 0.55]) up.add(window2(x, 0.5, UD / 2 + 0.03, 0, { w: 0.3, h: 0.34, r, shutterColor: S.shutter }));
+  up.add(window2(UW / 2 + 0.03, 0.5, 0, Math.PI / 2, { w: 0.3, h: 0.34, r, shutterColor: S.shutter }));
+  // Blumenkasten in den Piratenfarben
+  up.add(box(0.5, 0.08, 0.14, S.beam, 0.55, 0.3, UD / 2 + 0.12));
+  for (let i = 0; i < 4; i++) { const f = mesh(new THREE.SphereGeometry(0.05, 6, 4), i % 2 ? COMMON.gold : COMMON.pirateRed); f.position.set(0.38 + i * 0.12, 0.38, UD / 2 + 0.13); up.add(f); }
+  g.add(door(-0.4, 0.14, d / 2 + 0.1, 0, { w: 0.48, h: 0.8, arch: true, color: S.door }));
+  g.add(window2(0.45, 0.62, d / 2 + 0.1, 0, { w: 0.36, h: 0.36, r, shutterColor: S.shutter }));
+  g.add(window2(-w / 2 - 0.1, 0.62, 0, -Math.PI / 2, { w: 0.36, h: 0.36, r, shutterColor: S.shutter }));
+  g.add(familyLantern(0.02, 0.9, d / 2 + 0.1));
+  // Schornstein hinten rechts mit Rauch, roter Wimpel am linken Firstende
+  g.add(familyChimney(0.7, -0.5, 0.14, 2.3, S.stone, r, 0.26));
+  const pen = familyPennant(0.4); pen.position.set(-UW / 2 - 0.05, up.position.y + 0.08 + h2 + 0.9, 0); g.add(pen);
   // Hof: Zaun, Wäscheleine, Bewohner
-  for (let i = 0; i < 9; i++) g.add(box(0.05, 0.32, 0.05, W.pale, -1.1 + i * 0.27, 0.16, 1.22));
-  g.add(box(2.2, 0.04, 0.03, W.pale, 0, 0.27, 1.22));
-  for (const x of [-1.15, 1.15]) g.add(cyl(0.03, 0.035, 1.1, W.dark, 5, x, 0.55, -1.05));
+  for (let i = 0; i < 9; i++) g.add(box(0.05, 0.32, 0.05, COMMON.woodLight, -1.1 + i * 0.27, 0.16, 1.22));
+  g.add(box(2.2, 0.04, 0.03, COMMON.woodLight, 0, 0.27, 1.22));
+  for (const x of [-1.15, 1.15]) g.add(cyl(0.03, 0.035, 1.1, S.beam, 5, x, 0.55, -1.05));
   g.add(rope([V(-1.15, 1.0, -1.05), V(0, 0.92, -1.05), V(1.15, 1.0, -1.05)], 0.01));
-  for (const [x, c] of [[-0.6, 0xe9dcc0], [-0.2, 0xa33a2c], [0.25, 0x2f5f7a], [0.65, 0xe9dcc0]]) g.add(box(0.22, 0.28, 0.02, c, x, 0.8, -1.05));
+  for (const [x, c] of [[-0.6, COMMON.canvas], [-0.2, COMMON.pirateRed], [0.25, S.shutter], [0.65, COMMON.canvas]]) g.add(box(0.22, 0.28, 0.02, c, x, 0.8, -1.05));
   const v = createPirate(4); v.position.set(0.95, 0, 0.9); v.rotation.y = -2; g.add(v);
   return finish(g, 'Bürgerhaus');
 }
@@ -749,30 +780,38 @@ export function createTownHouse() {
 /* ---------- Siedlungsstufe 3: Kapitänshaus (Steinvilla mit Balkon) ---------- */
 
 export function createCaptainHouse() {
-  const g = new THREE.Group(), r = rng(141);
+  const g = new THREE.Group(), r = rng(141), S = STYLE[3];
   const w = 2.3, d = 1.8, h = 2.2;
-  g.add(box(w + 0.35, 0.18, d + 0.5, W.stone3, 0, 0.09, 0.1));
-  walls4(g, w, d, 0.18, len => stoneWall(len, h, r, { color: 0xe6dcc6 }));
-  g.add(box(w - 0.1, h, d - 0.1, 0xd8cdb4, 0, 0.18 + h / 2, 0));
-  g.add(quoins(w + 0.06, d + 0.06, h, r, 0xc7b896));
-  g.add(box(w + 0.14, 0.08, d + 0.14, 0xc7b896, 0, 0.18 + h * 0.5, 0));
-  const roof = tiledRoof(d + 0.05, w + 0.05, 0.9, r, { color: 0x3c6f6a, tiles: 10, gable: 0xe6dcc6 }); roof.rotation.y = Math.PI / 2; roof.position.y = 0.18 + h; g.add(roof);
+  g.add(box(w + 0.35, 0.18, d + 0.5, S.quoin, 0, 0.09, 0.1));
+  walls4(g, w, d, 0.18, len => stoneWall(len, h, r, { color: S.wall }));
+  g.add(box(w - 0.1, h, d - 0.1, S.stone, 0, 0.18 + h / 2, 0));
+  g.add(quoins(w + 0.06, d + 0.06, h, r, S.quoin));
+  g.add(box(w + 0.14, 0.08, d + 0.14, S.quoin, 0, 0.18 + h * 0.5, 0));
+  g.add(box(w + 0.16, 0.08, d + 0.16, S.beam, 0, 0.18 + h + 0.02, 0));
+  const roof = tiledRoof(d + 0.05, w + 0.05, 0.9, r, { color: S.roof, tiles: 10, gable: S.gable }); roof.rotation.y = Math.PI / 2; roof.position.y = 0.18 + h; g.add(roof);
   // Säulenportal
-  for (const x of [-0.45, 0.45]) g.add(cyl(0.08, 0.09, 1.05, 0xf0ead8, 10, x, 0.7, d / 2 + 0.4));
-  g.add(box(1.2, 0.12, 0.55, 0xc7b896, 0, 1.28, d / 2 + 0.3));
-  g.add(door(0, 0.18, d / 2 + 0.06, 0, { w: 0.55, h: 0.95, arch: true, color: 0x7d2a22 }));
-  // Balkon mit Geländer über dem Portal
-  g.add(box(1.2, 0.05, 0.55, W.dark, 0, 1.36, d / 2 + 0.3));
-  for (let i = 0; i < 9; i++) g.add(box(0.03, 0.3, 0.03, W.iron, -0.56 + i * 0.14, 1.52, d / 2 + 0.56));
-  g.add(box(1.2, 0.03, 0.03, W.iron, 0, 1.67, d / 2 + 0.56));
-  for (const x of [-0.75, 0.75]) g.add(window2(x, 0.75, d / 2 + 0.06, 0, { w: 0.34, h: 0.5, r, shutterColor: 0x3c6f6a }));
-  for (const x of [-0.75, 0, 0.75]) g.add(window2(x, 1.75, d / 2 + 0.06, 0, { w: 0.3, h: 0.46, r, shutterColor: 0x3c6f6a }));
-  for (const s of [-1, 1]) for (const y of [0.75, 1.75]) g.add(window2(s * (w / 2 + 0.06), y, 0, s * Math.PI / 2, { w: 0.3, h: 0.46, r, shutterColor: 0x3c6f6a }));
-  // Fahnenmast, Fernrohr, Kanone als Zierde, Palmenkübel
+  for (const x of [-0.45, 0.45]) {
+    g.add(cyl(0.08, 0.09, 1.05, S.wall, 10, x, 0.7, d / 2 + 0.4));
+    g.add(box(0.22, 0.06, 0.22, S.quoin, x, 0.21, d / 2 + 0.4)); g.add(box(0.2, 0.06, 0.2, S.quoin, x, 1.2, d / 2 + 0.4));
+  }
+  g.add(box(1.2, 0.12, 0.55, S.quoin, 0, 1.28, d / 2 + 0.3));
+  g.add(door(0, 0.18, d / 2 + 0.1, 0, { w: 0.55, h: 0.95, arch: true, color: S.door }));
+  for (const x of [-0.42, 0.42]) g.add(familyLantern(x, 0.95, d / 2 + 0.1));
+  // Balkon mit Geländer über dem Portal, goldener Handlauf
+  g.add(box(1.2, 0.05, 0.55, S.beam, 0, 1.36, d / 2 + 0.3));
+  for (let i = 0; i < 9; i++) g.add(box(0.03, 0.3, 0.03, COMMON.iron, -0.56 + i * 0.14, 1.52, d / 2 + 0.56));
+  g.add(box(1.2, 0.035, 0.035, S.trim, 0, 1.67, d / 2 + 0.56));
+  for (const x of [-0.75, 0.75]) g.add(window2(x, 0.75, d / 2 + 0.1, 0, { w: 0.34, h: 0.5, r, shutterColor: S.shutter }));
+  for (const x of [-0.75, 0, 0.75]) g.add(window2(x, 1.75, d / 2 + 0.1, 0, { w: 0.3, h: 0.46, r, shutterColor: S.shutter }));
+  for (const s of [-1, 1]) for (const y of [0.75, 1.75]) g.add(window2(s * (w / 2 + 0.1), y, 0, s * Math.PI / 2, { w: 0.3, h: 0.46, r, shutterColor: S.shutter }));
+  // Schornstein hinten rechts, roter Wimpel am linken Firstende, Piratenflagge in der Mitte
+  g.add(familyChimney(0.75, -0.45, 0.18 + h + 0.2, 0.18 + h + 1.0, S.quoin, r, 0.28));
+  const pen = familyPennant(0.42); pen.position.set(-(w + 0.05) / 2 - 0.08, 0.18 + h + 0.77, 0); g.add(pen);
   const fp = flagPole(1.4, 0.7); fp.position.set(0, 0.18 + h + 0.6, -0.4); g.add(fp);
-  const scope = cyl(0.03, 0.045, 0.4, W.copper, 8, 0.3, 1.58, d / 2 + 0.45); scope.rotation.z = Math.PI / 2 - 0.3; g.add(scope);
+  // Fernrohr, Kanone als Zierde, Palmenkübel
+  const scope = cyl(0.03, 0.045, 0.4, COMMON.gold, 8, 0.3, 1.58, d / 2 + 0.45); scope.rotation.z = Math.PI / 2 - 0.3; g.add(scope);
   const c = createCannon(); c.position.set(-1.05, 0.18, d / 2 + 0.55); c.rotation.y = -Math.PI / 2; g.add(c);
-  for (const x of [-0.8, 0.8]) { g.add(cyl(0.14, 0.11, 0.25, 0xa8402e, 8, x, 0.3, d / 2 + 0.7)); g.add(mesh(new THREE.SphereGeometry(0.18, 7, 5), 0x4f9a3a)); g.children.at(-1).position.set(x, 0.55, d / 2 + 0.7); }
+  for (const x of [-0.8, 0.8]) { g.add(cyl(0.14, 0.11, 0.25, STYLE[2].roof, 8, x, 0.3, d / 2 + 0.7)); g.add(box(0.3, 0.03, 0.3, S.trim, x, 0.43, d / 2 + 0.7)); g.children.at(-1).scale.set(0.95, 1, 0.95); g.add(mesh(new THREE.SphereGeometry(0.18, 7, 5), 0x4f9a3a)); g.children.at(-1).position.set(x, 0.55, d / 2 + 0.7); }
   const cap = createPirate(2); cap.position.set(0.2, 1.38, d / 2 + 0.35); cap.rotation.y = -Math.PI / 2; g.add(cap);
   return finish(g, 'Kapitänshaus');
 }
