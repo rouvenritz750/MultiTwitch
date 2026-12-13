@@ -773,7 +773,7 @@ function nearestIsle() {
   for (const info of isleInfo) { const d = Math.hypot(info.center.x - cam.target.x, info.center.z - cam.target.z); if (d < bd) { bd = d; best = info.def.id; } }
   return best;
 }
-function openIsle(isl) { panelIsl = isl; panel.hidden = false; fillPanel(isl); }
+function openIsle(isl) { panelIsl = isl; panel.hidden = false; $('house-panel').hidden = true; fillPanel(isl); }
 function fillPanel(isl) {
   const d = ISLES[isl], st = state.isles[isl];
   let body = '', btn = '';
