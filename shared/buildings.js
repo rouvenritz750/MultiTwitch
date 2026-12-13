@@ -8,6 +8,7 @@ import {
   createBarrel, createCrate, createSack, createCannon, createPirate, bake,
 } from './kit.js';
 import { rowboat } from './models-detail.js';
+import { effectsFor, seagulls } from './anim.js';
 import { createSoldier as createSoldierLite, createHorse, createCatapult, createMortar, createRocketCart } from './people.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -254,17 +255,19 @@ export function createLumberCamp() {
   // Hackklotz & Holzfäller mit Axt
   g.add(cyl(0.2, 0.24, 0.3, 0x6b4a2e, 9, 0.5, 0.15, 0.6)); g.add(cyl(0.19, 0.19, 0.01, 0xd9b07a, 9, 0.5, 0.305, 0.6));
   const split = cyl(0.08, 0.08, 0.25, 0xd9b07a, 5, 0.5, 0.43, 0.6); g.add(split);
-  const man = createPirate(3); man.position.set(0.95, 0, 0.6); man.rotation.y = Math.PI; g.add(man);
-  const axe = new THREE.Group(); axe.position.set(0.95, 0.7, 0.6); g.add(axe);
-  axe.add(box(0.03, 0.03, 0.55, W.pale, -0.0, 0, -0.27));
-  axe.add(box(0.03, 0.16, 0.12, W.iron, 0, 0.05, -0.55));
+  const man = createPirate(3, { work: 'chop' }); man.position.set(1.12, 0, 0.6); man.rotation.y = Math.PI; g.add(man);
   // Sägebock & Stümpfe & Holzscheite
   for (const x of [-0.9, -0.4]) { const a = box(0.04, 0.5, 0.04, W.dark, x, 0.25, 0.75); a.rotation.x = 0.4; g.add(a); const b2 = a.clone(); b2.rotation.x = -0.4; g.add(b2); }
   const sl = cyl(0.11, 0.11, 0.9, 0x6b4a2e, 7, -0.65, 0.45, 0.75); sl.rotation.z = Math.PI / 2; g.add(sl);
   const saw = box(0.5, 0.12, 0.01, 0xbfc4c8, -0.55, 0.6, 0.75); saw.rotation.z = -0.3; g.add(saw);
   for (const [x, z] of [[-1.15, 1.2], [1.2, 1.2]]) { g.add(cyl(0.16, 0.2, 0.18, 0x6b4a2e, 8, x, 0.09, z)); g.add(cyl(0.15, 0.15, 0.01, 0xd9b07a, 8, x, 0.185, z)); }
   for (let i = 0; i < 6; i++) { const s = box(0.06, 0.06, 0.28, 0xd9b07a, 0.1 + (r() - 0.5) * 0.4, 0.03 + (i % 2) * 0.06, 1.0 + (r() - 0.5) * 0.3); s.rotation.y = r() * 3; g.add(s); }
-  g.userData.update = t => { const k = (t * 1.1) % 1; axe.rotation.x = k < 0.7 ? -0.2 - k / 0.7 * 2.0 : -2.2 + (k - 0.7) / 0.3 * 2.0; };
+  // Späne fliegen, wenn die Axt den Klotz trifft
+  let lastHit = 0;
+  g.userData.update = t => {
+    const k = (t + man.userData.phase) * 0.75 % 1;
+    if (k > 0.72 && k < 0.8 && t - lastHit > 0.5) { lastHit = t; const fx = effectsFor(g); if (fx) { g.updateMatrixWorld(true); const p = new THREE.Vector3(0.5, 0.45, 0.6).applyMatrix4(g.matrixWorld); for (let i = 0; i < 3; i++) fx.spawn('chunk', p, { v: [(Math.random() - 0.5) * 2, 1.5 + Math.random() * 1.5, (Math.random() - 0.5) * 2], g: 9, life: 0.6, s0: 0.04, s1: 0.03, spin: 8, color: 0xd9b07a, op: 1, pow: 0.3 }); } }
+  };
   return finish(g, 'Holzfällerlager');
 }
 
@@ -359,7 +362,7 @@ export function createTavern() {
   for (const x of [0.38, 0.92]) g.add(box(0.05, 0.4, 0.3, W.dark, x, 0.2, 1.12));
   g.add(box(0.7, 0.04, 0.16, W.mid, 0.65, 0.24, 1.42));
   for (const x of [0.55, 0.78]) { g.add(cyl(0.04, 0.035, 0.09, W.pale, 7, x, 0.49, 1.1)); g.add(cyl(0.032, 0.032, 0.01, 0xfff6e0, 7, x, 0.54, 1.1)); }
-  const guest = createPirate(5); guest.position.set(1.15, 0, 1.25); guest.rotation.y = -2.4; g.add(guest);
+  const guest = createPirate(5, { work: 'drink' }); guest.position.set(1.15, 0, 1.25); guest.rotation.y = -2.4; g.add(guest);
   return finish(g, 'Taverne');
 }
 
@@ -484,7 +487,7 @@ export function createFort() {
   for (const x of [-1.2, 1.2]) { const c = createCannon(); c.position.set(x, yW, -S / 2 + 0.5); c.rotation.y = Math.PI / 2; g.add(c); }
   for (let i = 0; i < 10; i++) { const lay = i < 6 ? 0 : 1, k = lay ? i - 6 : i; const b = mesh(new THREE.SphereGeometry(0.1, 6, 4), W.iron); b.position.set(1.6 + (k % 3) * 0.2 + lay * 0.1, 0.25 + lay * 0.16, 1.4 + Math.floor(k / 3) * 0.2 + lay * 0.1); g.add(b); }
   for (const [x, z, y] of [[2.6, 2.3, 0.13], [2.95, 2.2, 0.13], [2.78, 2.55, 0.13], [2.78, 2.35, 0.6]]) { const b = createBarrel(0x4a3424); b.position.set(x, y, z); g.add(b); }
-  [[0.7, 2.2, 0.3], [-0.6, 1.6, -2.8], [1.8, -0.6, 1.2]].forEach(([x, z, ry], i) => { const p = createPirate(6 + i); p.position.set(x, 0.13, z); p.rotation.y = ry; g.add(p); });
+  [[0.7, 2.2, 0.3], [-0.6, 1.6, -2.8], [1.8, -0.6, 1.2]].forEach(([x, z, ry], i) => { const p = createPirate(6 + i, { lite: i > 0 }); p.position.set(x, 0.13, z); p.rotation.y = ry; g.add(p); });
   const lookout = createPirate(9); lookout.position.set(S / 2 - 0.55, yW, -0.3); lookout.rotation.y = 0; g.add(lookout);
   g.add(lantern(-GW / 2 - 0.47, 1.6, S / 2 + 0.52, 0.7)); g.add(lantern(GW / 2 + 0.47, 1.6, S / 2 + 0.52, 0.7));
   return finish(g, 'Kanonen-Fort');
@@ -571,7 +574,8 @@ export function createLighthouse() {
   hut.add(door(0.2, 0, 0.58, 0, { w: 0.42, h: 0.82, color: 0x3c6f6a }));
   hut.add(window2(-0.35, 0.55, 0.58, 0, { w: 0.26, h: 0.28 }));
   const hr = tiledRoof(1.3, 1.1, 0.55, r, { color: W.red, rowH: 0.13, tiles: 6, over: 0.12, gable: 0xe9e2d0 }); hr.position.y = 0.95; hut.add(hr);
-  g.userData.update = t => { beam.rotation.y = t * 0.8; lamp.material.emissiveIntensity = 2.2 + Math.sin(t * 3) * 0.3; };
+  const gulls = seagulls(3, 3.2, top + 1.6, 91); g.add(gulls);
+  g.userData.update = t => { beam.rotation.y = t * 0.8; lamp.material.emissiveIntensity = 2.2 + Math.sin(t * 3) * 0.3; gulls.userData.update(t); };
   return finish(g, 'Leuchtturm');
 }
 
@@ -656,7 +660,7 @@ export function createShipyard() {
   g.add(cyl(0.18, 0.2, 0.3, W.iron, 10, -0.4, 0.4, 2.3));
   // Arbeiter
   [[0.4, 1.0, -0.3, 2], [1.4, 0.08, 1.2, 5], [-1.6, 0.08, 1.0, 7], [-1.2, 0.08, -0.9, 3]].forEach(([x, y, z, seed], i) => {
-    const p = createPirate(seed); p.position.set(x, y, z); p.rotation.y = i * 1.3; g.add(p);
+    const p = createPirate(seed, { work: ['hammer', 'saw', 'hammer', null][i] }); p.position.set(x, y, z); p.rotation.y = i * 1.3; g.add(p);
   });
   const fp = flagPole(2.4, 0.9); fp.position.set(2.4, 0.08, 2.4); g.add(fp);
   g.add(lantern(-1.7, 1.2, 1.95, 0.6));
@@ -770,7 +774,7 @@ export function createBarracks() {
   for (let i = 0; i < 5; i++) { const m = box(0.03, 0.85, 0.03, 0x4a2f1a, -0.36 + i * 0.18, 0.45, 0.06); m.rotation.z = 0.08; rack.add(m); }
   // Truppe beim Drill
   const kinds = ['entermann', 'musketier', 'musketier', 'entermann'];
-  kinds.forEach((k, i) => { const s = createSoldierLite(k, i); s.position.set(-0.4 + (i % 2) * 0.55 + 0.6, 0.08, 1.3 + Math.floor(i / 2) * 0.5); s.rotation.y = Math.PI / 2; g.add(s); });
+  kinds.forEach((k, i) => { const s = createSoldierLite(k, i + 2); if (k === 'musketier') s.userData.auto = false; s.position.set(-0.4 + (i % 2) * 0.55 + 0.6, 0.08, 1.3 + Math.floor(i / 2) * 0.5); s.rotation.y = Math.PI / 2; g.add(s); });
   const off = createSoldierLite('offizier', 9); off.position.set(1.6, 0.08, 1.55); off.rotation.y = Math.PI; g.add(off);
   const fp = flagPole(2.2, 0.9); fp.position.set(-2.2, 0.08, 2.1); g.add(fp);
   return finish(g, 'Kaserne');
@@ -800,7 +804,7 @@ export function createStable() {
   for (const [x, z] of [[2.0, -1.8], [2.4, -1.5], [2.2, -1.65]]) { const h = cyl(0.25, 0.25, 0.45, W.straw, 10, x, 0.32, z); h.rotation.x = Math.PI / 2; g.add(h); }
   g.add(box(0.9, 0.25, 0.3, W.mid, 1.6, 0.2, 2.0)); g.add(box(0.82, 0.02, 0.22, 0x3a8fb0, 1.6, 0.31, 2.0));
   [[0.2, 0.9, 0.4, 0x6b4426], [1.3, 1.4, -1.2, 0x2a1d14], [-0.3, 1.9, 2.3, 0x8a6a48]].forEach(([x, z, ry, c]) => { const h = createHorse(c); h.scale.setScalar(0.85); h.position.set(x, 0.08, z); h.rotation.y = ry; g.add(h); });
-  const groom = createPirate(6); groom.position.set(-0.6, 0.08, 1.2); groom.rotation.y = 0.5; g.add(groom);
+  const groom = createPirate(6, { work: 'brush' }); groom.position.set(-0.6, 0.08, 1.2); groom.rotation.y = 0.5; g.add(groom);
   return finish(g, 'Stall');
 }
 
@@ -820,14 +824,14 @@ export function createSiegeWorkshop() {
   for (let i = 0; i < 4; i++) hall.add(box(0.03, 0.25, 0.08, W.iron, -1.3 + i * 0.25, 0.86, -0.85));
   const kat = createCatapult(); kat.userData.update = null; kat.position.set(0.3, 0, 0.2); kat.rotation.y = 0.3; hall.add(kat);
   // fertiger Mörser und Raketengestell im Hof
-  const m = createMortar(); m.position.set(1.6, 0.08, 1.6); g.add(m);
-  const rk = createRocketCart(); rk.position.set(-1.0, 0.08, 1.9); rk.rotation.y = -0.4; g.add(rk);
+  const m = createMortar(); m.userData.auto = false; m.position.set(1.6, 0.08, 1.6); g.add(m);
+  const rk = createRocketCart(); rk.userData.auto = false; rk.position.set(-1.0, 0.08, 1.9); rk.rotation.y = -0.4; g.add(rk);
   // Baumstämme, Felsbrocken, Pulverfässer
   const pile = logPile(7, 1.8, 0.12, r); pile.position.set(2.0, 0.08, -1.6); pile.rotation.y = Math.PI / 2; g.add(pile);
   for (let i = 0; i < 5; i++) { const s = mesh(new THREE.DodecahedronGeometry(0.15 + r() * 0.1), W.stone); s.position.set(0.3 + (i % 3) * 0.3, 0.2, 2.2 + Math.floor(i / 3) * 0.3); g.add(s); }
   for (const [x, z] of [[-2.2, 0.8], [-2.0, 1.2]]) { const b = createBarrel(0x4a3424); b.position.set(x, 0.08, z); g.add(b); }
-  const w1 = createPirate(3); w1.position.set(0.2, 0.08, 0.2); w1.rotation.y = 2.4; g.add(w1);
-  const w2 = createPirate(8); w2.position.set(-1.5, 0.08, -1.1); w2.rotation.y = 0.2; g.add(w2);
+  const w1 = createPirate(3, { work: 'hammer' }); w1.position.set(0.2, 0.08, 0.2); w1.rotation.y = 2.4; g.add(w1);
+  const w2 = createPirate(8, { work: 'saw' }); w2.position.set(-1.5, 0.08, -1.1); w2.rotation.y = 0.2; g.add(w2);
   return finish(g, 'Belagerungswerkstatt');
 }
 function boardWallBack(w, h, r) { const b = boardWall(w, h, r, 0x8a6a48); b.position.set(0.05, 0, -1.15); return b; }

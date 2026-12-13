@@ -141,22 +141,48 @@ export function createIslandTerrain({ size = ISLAND.size, seg = 210 } = {}) {
 export function createWater({ size = 400, seg = 80, color = 0x2bb3c9 } = {}) {
   const g = new THREE.PlaneGeometry(size, size, seg, seg);
   g.rotateX(-Math.PI / 2);
-  const base = g.attributes.position.array.slice();
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({
-    color, transparent: true, opacity: 0.78, roughness: 0.25, metalness: 0.1, flatShading: true,
-  }));
+  const m = new THREE.Mesh(g, waterMaterial(color));
   m.receiveShadow = true;
   m.position.y = 0.05;
-  m.userData.update = (t) => {
-    const a = g.attributes.position.array;
-    for (let i = 0; i < a.length; i += 3) {
-      const x = base[i], z = base[i + 2];
-      a[i + 1] = Math.sin(x * 0.18 + t * 1.1) * 0.12 + Math.cos(z * 0.21 + t * 0.9) * 0.12;
-    }
-    g.attributes.position.needsUpdate = true;
-    g.computeVertexNormals();
-  };
+  m.userData.update = (t) => { m.material.userData.uTime.value = t; };
   return m;
+}
+
+// Wellen im Vertex-Shader (mehrere Richtungswellen, Weltkoordinaten), hellere Kämme und Glitzern im Fragment-Shader.
+// Flat-Shading leitet die Normalen aus den verschobenen Ecken ab – keine Normalenberechnung auf der CPU.
+const WAVE_GLSL = `
+uniform float uTime;
+varying float vWave;
+varying vec2 vWorld;
+float waveH(vec2 p, float t) {
+  float h = sin(dot(p, vec2(0.18, 0.04)) + t * 1.1) * 0.10;
+  h += cos(dot(p, vec2(-0.05, 0.21)) + t * 0.9) * 0.10;
+  h += sin(dot(p, vec2(0.37, 0.29)) - t * 1.7) * 0.045;
+  h += sin(dot(p, vec2(-0.52, 0.61)) + t * 2.3) * 0.022;
+  return h;
+}`;
+function waterMaterial(color) {
+  const mat = new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.78, roughness: 0.25, metalness: 0.1, flatShading: true });
+  const uTime = { value: 0 };
+  mat.userData.uTime = uTime;
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uTime = uTime;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + WAVE_GLSL)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec2 wp = (modelMatrix * vec4(transformed, 1.0)).xz;
+        float wh = waveH(wp, uTime);
+        transformed.y += wh; vWave = wh; vWorld = wp;`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vWave;\nvarying vec2 vWorld;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float crest = smoothstep(0.1, 0.24, vWave);
+        diffuseColor.rgb = mix(diffuseColor.rgb * (0.9 + vWave * 0.9), vec3(0.86, 0.97, 1.0), crest * 0.45);
+        diffuseColor.a = min(1.0, diffuseColor.a + crest * 0.15);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float sp = sin(dot(vWorld, vec2(1.73, 0.61)) + uTime * 1.9) * sin(dot(vWorld, vec2(-0.47, 1.29)) - uTime * 1.4) * sin(dot(vWorld, vec2(0.83, -1.07)) + uTime * 0.7);
+        float mask = smoothstep(0.35, 1.0, sin(dot(vWorld, vec2(0.11, 0.07)) + uTime * 0.23) * sin(dot(vWorld, vec2(-0.06, 0.13)) - uTime * 0.17) + 0.6);
+        totalEmissiveRadiance += vec3(1.0, 0.98, 0.9) * pow(max(sp, 0.0), 18.0) * 1.8 * mask * (0.35 + crest);`);
+  };
+  return mat;
 }
 
 // Schaumring an der Küste
@@ -172,8 +198,20 @@ function createFoam() {
   const g = new THREE.TubeGeometry(curve, 700, 0.22, 4, true);
   g.scale(1, 0.2, 1);
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
-  m.userData.update = (t) => { m.material.opacity = 0.35 + Math.sin(t * 1.6) * 0.2; };
+  m.userData.update = shoreFoam(m, g, 0);
   return m;
+}
+// Brandung: der Schaumring pulsiert, ein zweiter Ring läuft immer wieder von außen auf den Strand zu und verebbt
+export function shoreFoam(m, geo, seed = 0) {
+  const wash = [0, 1].map(() => { const w = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false })); w.raycast = () => {}; m.add(w); return w; });
+  return t => {
+    m.material.opacity = 0.4 + Math.sin(t * 1.6 + seed) * 0.15;
+    m.scale.set(1 + Math.sin(t * 1.6 + seed) * 0.004, 1, 1 + Math.sin(t * 1.6 + seed) * 0.004);
+    wash.forEach((w, i) => {
+      const k = (t * 0.16 + seed * 0.1 + i * 0.5) % 1, s = 1 + 0.045 * (1 - k) * (1 - k);
+      w.scale.set(s, 1 + k, s); w.material.opacity = Math.sin(k * Math.PI) * 0.4 * (1 - k * 0.5);
+    });
+  };
 }
 
 /* ---------- Komplette Insel-Szene ---------- */

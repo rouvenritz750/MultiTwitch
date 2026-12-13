@@ -11,6 +11,7 @@ import { createFxLayer } from '../shared/fx.js';
 import { ISLES, createOuterIsland, MAP_VERSION, moveOldIsleCells } from '../shared/islands.js';
 import { createNavyFrigate, createShipOfLine, createNavyCutter, createNavyFort, createNavyOutpost, createMarine } from '../shared/navy.js';
 import { smoke, fire } from '../shared/kit.js';
+import { effectsFor, fireFrom } from '../shared/anim.js';
 
 /* ---------- Spieldaten ---------- */
 
@@ -1079,11 +1080,34 @@ function claimIsle() {
   message(`Die Kronmarine hat ${d.name} besetzt! Erobere die Insel zurück.`);
   updateHud();
 }
-function shoot(from, to, onHit) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), new THREE.MeshStandardMaterial({ color: 0x1a1a1e }));
+// Geschosse: Kugel (Kanone), Stein (Katapult), Bombe (Mörser, hoher Bogen), Rakete (mit Feuerschweif), Kugel der Muskete.
+// o.src: Schiff oder Gebäude, dessen passende Kanone feuert (Mündungsfeuer, Rauch, Rückstoß); o.silent: Mündungsfeuer
+// macht schon die Figur/Maschine selbst; o.at = 'ship': Treffer am Schiff statt Wasserfontäne.
+const SHOT = {
+  ball:   { geo: new THREE.SphereGeometry(0.22, 8, 6), mat: new THREE.MeshStandardMaterial({ color: 0x1a1a1e }), arc: 0.18, speed: 40, base: 0.6 },
+  stone:  { geo: new THREE.DodecahedronGeometry(0.26, 0), mat: new THREE.MeshStandardMaterial({ color: 0x8f8a80, flatShading: true }), arc: 0.3, speed: 30, base: 0.7 },
+  mortar: { geo: new THREE.SphereGeometry(0.26, 8, 6), mat: new THREE.MeshStandardMaterial({ color: 0x1a1a1e }), arc: 0.6, speed: 26, base: 0.9 },
+  rocket: { geo: new THREE.ConeGeometry(0.16, 0.7, 6).rotateZ(-Math.PI / 2), mat: new THREE.MeshStandardMaterial({ color: 0xa33a2c, flatShading: true }), arc: 0.12, speed: 34, base: 0.4 },
+  shot:   { geo: new THREE.SphereGeometry(0.06, 5, 4), mat: new THREE.MeshBasicMaterial({ color: 0x2a2a2a }), arc: 0.03, speed: 90, base: 0.15 },
+};
+const efx = () => effectsFor(scene);
+function shoot(from, to, onHit, o = {}) {
+  const kind = o.kind || 'ball', K = SHOT[kind];
+  if (o.src) { const mz = fireFrom(o.src, to); if (mz) from = mz; else if (!o.silent) efx()?.muzzle(from, to.clone().sub(from), 1.3); }
+  else if (!o.silent) efx()?.muzzle(from, to.clone().sub(from), kind === 'shot' ? 0.6 : 1.3);
+  const m = new THREE.Mesh(K.geo, K.mat); m.castShadow = true;
   m.position.copy(from); scene.add(m);
-  fx.play('poof', from.clone(), { scale: 1.2 });
-  balls.push({ m, from: from.clone(), to: to.clone(), t: 0, dur: 0.6 + from.distanceTo(to) / 40, onHit });
+  balls.push({ m, kind, at: o.at, from: from.clone(), to: to.clone(), t: 0, dur: K.base + from.distanceTo(to) / K.speed, onHit, arc: K.arc });
+}
+// Einschlag: Fontäne im Wasser, Erdbrocken an Land, Splitter am Schiff, Feuer bei Raketen
+function impact(b) {
+  const e = efx(); if (!e) return;
+  const p = b.to, gy = groundY(p.x, p.z); const s = b.kind === 'shot' ? 0.35 : b.kind === 'mortar' ? 1.6 : 1.2;
+  if (b.kind === 'rocket') { e.explode(p, 1.1); return; }
+  if (b.at === 'ship' && Math.random() < 0.4) { e.debris(p, 0.4, 0.15); e.puff(p, 1, { n: 3, color: 0x6a625a }); e.spark(p, 2, 0xffc060); return; }
+  if (gy < 0.05 && p.y < 3.5) { const q = p.clone().setY(0.15); e.splash(q, b.at === 'ship' ? 1.1 : s); return; }
+  if (b.kind === 'shot') { e.puff(p, 0.4, { n: 1, color: 0xb89e78, life: 0.8 }); return; }
+  e.dirt(p.y - gy < 1.5 ? p.clone().setY(gy + 0.1) : p, s);
 }
 function battleAt(pos, n) {
   const from = pos.clone().add(new THREE.Vector3(0, 2, 0));
@@ -1143,6 +1167,7 @@ function navyUpdate(dt, t) {
     }
   }
   anchored.forEach(s => s.s.userData.update(t));
+  if (kronFort.position.distanceTo(cam.target) < 120) kronFort.userData.update?.(t);
   // Inselschilder nur aus der Ferne
   labels.forEach((sp, k) => { const c = isleInfo[k].center; sp.visible = k !== 0 && Math.hypot(cam.target.x - c.x, cam.target.z - c.z) > isleInfo[k].R * 1.3; });
   for (const p of patrols) {
@@ -1164,17 +1189,21 @@ function navyUpdate(dt, t) {
         const tb = targets[Math.floor(Math.random() * targets.length)];
         const tp = tb ? centerOf(tb.type, tb.i, tb.j).setY(Y + 1) : isleInfo[isl].harbor.clone().setY(1);
         const fs = fightingShips();
-        if (fs.length && Math.random() < 0.35) { const f = fs[Math.floor(Math.random() * fs.length)]; shoot(f.ship.w.position.clone().setY(2), sp.clone(), p => fx.play('poof', p, { scale: 2 })); }
-        else if (Math.random() < 0.55 || !defenseOf(isl)) shoot(sp, tp.add(new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3)), p => fx.play('poof', p, { scale: 2 }));
+        if (fs.length && Math.random() < 0.35) { const f = fs[Math.floor(Math.random() * fs.length)]; shoot(f.ship.w.position.clone().setY(2), sp.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3)), p => fx.play('poof', p, { scale: 2 }), { src: f.ship.s, at: 'ship' }); }
+        else if (Math.random() < 0.55 || !defenseOf(isl)) shoot(sp, tp.add(new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3)), p => fx.play('poof', p, { scale: 2 }), { src: raid.ship.s });
         else {
           const guns = targets.filter(b => DEF_VAL[b.type]);
           const g = guns[Math.floor(Math.random() * guns.length)];
-          shoot(centerOf(g.type, g.i, g.j).setY(Y + 2.5), sp.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, 0, (Math.random() - 0.5) * 4)), p => fx.play('poof', p, { scale: 2 }));
+          shoot(centerOf(g.type, g.i, g.j).setY(Y + 2.5), sp.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, 0, (Math.random() - 0.5) * 4)), p => fx.play('poof', p, { scale: 2 }), { src: objects.get(g.id)?.group, at: 'ship' });
         }
       }
       if (raid.t > 5) resolveRaid();
     } else if (raid.phase === 'leave') { if (sail(raid, dt)) endRaid(); }
     else if (raid.phase === 'sink') {
+      // Untergang: Explosion und Trümmer zu Beginn, dann Schaum, Blasen und Rauch
+      if (raid.t === 0) { const e = efx(), p = raid.ship.w.position.clone().setY(1.5); e?.explode(p, 2); e?.debris(p, 1.4, 0.15); }
+      if (Math.random() < dt * 8) efx()?.foam(raid.ship.w.position.clone().setY(0.16).add(new THREE.Vector3((Math.random() - 0.5) * 6, 0, (Math.random() - 0.5) * 6)), 1.4);
+      if (Math.random() < dt * 3) efx()?.puff(raid.ship.w.position.clone().setY(2 - raid.t * 0.8), 1.6, { n: 2, color: 0x5a544e, life: 3, rise: 1.2 });
       raid.t += dt;
       raid.ship.w.position.y = -raid.t * 1.6; raid.ship.w.rotation.z = Math.min(0.7, raid.t * 0.25); raid.ship.w.rotation.x = raid.t * 0.05;
       if (Math.random() < dt * 4) fx.play('poof', raid.ship.w.position.clone().setY(0.5).add(new THREE.Vector3((Math.random() - 0.5) * 6, 0, (Math.random() - 0.5) * 3)), { scale: 2 });
@@ -1183,8 +1212,11 @@ function navyUpdate(dt, t) {
   }
   for (let i = balls.length - 1; i >= 0; i--) {
     const b = balls[i]; b.t += dt / b.dur;
-    if (b.t >= 1) { scene.remove(b.m); balls.splice(i, 1); b.onHit?.(b.to); continue; }
-    b.m.position.lerpVectors(b.from, b.to, b.t); b.m.position.y += Math.sin(b.t * Math.PI) * b.from.distanceTo(b.to) * 0.18;
+    if (b.t >= 1) { scene.remove(b.m); balls.splice(i, 1); impact(b); b.onHit?.(b.to); continue; }
+    const prev = b.m.position.clone();
+    b.m.position.lerpVectors(b.from, b.to, b.t); b.m.position.y += Math.sin(b.t * Math.PI) * b.from.distanceTo(b.to) * b.arc;
+    if (b.kind === 'rocket') { const d = b.m.position.clone().sub(prev); if (d.lengthSq() > 1e-6) b.m.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), d.normalize()); efx()?.trail(b.m.position, dt, 1.4); }
+    else if (b.kind === 'stone') b.m.rotation.x += dt * 8;
   }
   const now = performance.now();
   for (let i = burning.length - 1; i >= 0; i--) {
@@ -1616,7 +1648,7 @@ function landTroops() {
   for (const k of ['reiter', 'musketier', 'entermann', 'katapult', 'moerser', 'raketen']) {
     const count = Math.min(i.pick[k] || 0, k === 'entermann' || k === 'musketier' ? 6 : 3);
     for (let c = 0; c < count; c++, n++) {
-      const fig = UNIT_FIG[k](n + 3); fig.scale.setScalar(1.6); scene.add(fig);
+      const fig = UNIT_FIG[k](n + 3); fig.scale.setScalar(1.6); fig.userData.auto = false; scene.add(fig);
       const row = Math.floor(n / 5), col = n % 5 - 2;
       const off = side.clone().multiplyScalar(col * 1.8).addScaledVector(dir, -row * 1.8 - (UNITS[k].siege ? 3 : 0));
       const a = beach.clone().add(off).addScaledVector(dir, -2), b = stage.clone().add(off);
@@ -1626,7 +1658,7 @@ function landTroops() {
   }
   // Verteidiger vor der Festung
   for (let c = 0; c < 6; c++) {
-    const m = createMarine(c + 1); m.scale.setScalar(1.6);
+    const m = createMarine(c + 1); m.scale.setScalar(1.6); m.userData.auto = false;
     const p = target.clone().addScaledVector(dir, -(i.isl === KRON.id ? 9 : 5)).addScaledVector(side, (c - 2.5) * 1.8);
     m.position.set(p.x, groundY(p.x, p.z), p.z); m.rotation.y = Math.atan2(dir.z, -dir.x); scene.add(m); i.foes.push(m);
   }
@@ -1663,24 +1695,64 @@ function invasionUpdate(dt, t) {
   else if (i.phase === 'naval') {
     if (i.fireT <= 0 && guardShip) {
       i.fireT = 0.4;
-      const ws = i.ships.filter(s => s.war), a = (ws[Math.floor(Math.random() * ws.length)] || i.ships[0]).ship.w.position.clone().setY(2), g = guardShip.w.position.clone().setY(2);
-      if (Math.random() < 0.6) shoot(a, g.add(new THREE.Vector3((Math.random() - 0.5) * 4, 0, (Math.random() - 0.5) * 4)), p => fx.play('poof', p, { scale: 2 }));
-      else shoot(g, a.add(new THREE.Vector3((Math.random() - 0.5) * 5, -1, (Math.random() - 0.5) * 5)), p => fx.play('splash', p.setY(0.2), { scale: 2 }));
+      const ws = i.ships.filter(s => s.war), src = ws[Math.floor(Math.random() * ws.length)] || i.ships[0], a = src.ship.w.position.clone().setY(2), g = guardShip.w.position.clone().setY(2);
+      if (Math.random() < 0.6) shoot(a, g.add(new THREE.Vector3((Math.random() - 0.5) * 4, 0, (Math.random() - 0.5) * 4)), p => fx.play('poof', p, { scale: 2 }), { src: src.ship.s, at: 'ship' });
+      else shoot(g, a.add(new THREE.Vector3((Math.random() - 0.5) * 5, -1, (Math.random() - 0.5) * 5)), p => fx.play('splash', p.setY(0.2), { scale: 2 }), { src: guardShip.s, at: 'ship' });
     }
     if (i.t > 4) { i.phase = 'land'; i.t = 0; landTroops(); message('Die Truppen gehen an Land!'); }
   } else if (i.phase === 'land' || i.phase === 'siege' || i.phase === 'storm') {
     let arrived = 0;
-    for (const f of i.figs) {
-      if (f.fallen) { f.fig.rotation.z = Math.min(Math.PI / 2, f.fig.rotation.z + dt * 3); continue; }
-      const goal = i.phase === 'storm' && !UNITS[f.k].siege ? target : f.b, start = i.phase === 'storm' && !UNITS[f.k].siege ? f.b : f.a;
-      const len = start.distanceTo(goal) || 1;
-      if (i.phase === 'storm' && f.storm == null && !UNITS[f.k].siege) { f.storm = 0; }
-      const key = i.phase === 'storm' && !UNITS[f.k].siege ? 'storm' : 'u';
-      if (f[key] < 1) { f[key] = Math.min(1, f[key] + dt * f.speed / len); f.fig.userData.walk?.(t * f.speed / 1.4); }
-      else arrived++;
-      const u = Math.max(0, f[key]), p = start.clone().lerp(goal, u);
-      f.fig.position.set(p.x, groundY(p.x, p.z), p.z);
-    }
+    const storm = i.phase === 'storm', dir = target.clone().sub(isleInfo[i.isl].harbor).setY(0).normalize();
+    const aliveFoes = i.foes.filter(m => !m.userData.dead);
+    i.figs.forEach((f, k) => {
+      const ud = f.fig.userData;
+      if (f.fallen) { if (ud.die) { if (!f.dying) { f.dying = true; ud.die(); } ud.idle?.(t); } else f.fig.rotation.z = Math.min(Math.PI / 2, f.fig.rotation.z + dt * 3); return; }
+      if (UNITS[f.k].siege) {
+        // Kriegsmaschinen rollen zur Stellung und feuern dort mit eigener Animation
+        if (f.u < 1) { const len = f.a.distanceTo(f.b) || 1; f.u = Math.min(1, f.u + dt * f.speed / len); } else arrived++;
+        const p = f.a.clone().lerp(f.b, Math.max(0, f.u)); f.fig.position.set(p.x, groundY(p.x, p.z), p.z);
+        ud.update?.(t); return;
+      }
+      if (!storm) {
+        if (f.u < 1) { const len = f.a.distanceTo(f.b) || 1; f.u = Math.min(1, f.u + dt * f.speed / len); ud.walk?.(t * f.speed / 1.4); }
+        else { arrived++; ud.idle?.(t); }
+        const p = f.a.clone().lerp(f.b, Math.max(0, f.u)); f.fig.position.set(p.x, groundY(p.x, p.z), p.z);
+        return;
+      }
+      // Sturm: Entermänner und Reiter rennen auf einen Verteidiger zu und fechten, Musketiere rücken vor und schießen.
+      // Sind alle Verteidiger gefallen, stürmen die Sieger bis an die Festung.
+      const foe = aliveFoes.length ? aliveFoes[k % aliveFoes.length] : null;
+      let goal;
+      if (f.k === 'musketier') goal = f.b.clone().addScaledVector(dir, 3);
+      else if (foe) { const side = new THREE.Vector3(-dir.z, 0, dir.x); goal = foe.position.clone().addScaledVector(dir, -1.5).addScaledVector(side, ((Math.floor(k / Math.max(1, aliveFoes.length)) % 3) - 1) * 0.9); }
+      else goal = i.win ? target.clone().addScaledVector(dir, -4).add(new THREE.Vector3(Math.sin(k * 2.4) * 2, 0, Math.cos(k * 2.4) * 2)) : f.fig.position.clone();
+      const pos = f.fig.position, to = goal.clone().sub(pos).setY(0), dist = to.length(), sp = f.speed * 1.5;
+      if (dist > 0.15) {
+        pos.addScaledVector(to.normalize(), Math.min(dist, sp * dt)); pos.y = groundY(pos.x, pos.z);
+        f.fig.rotation.y = Math.atan2(-to.z, to.x);
+        (ud.run || ud.walk)?.(t * f.speed / 1.4);
+      } else {
+        if (foe) { const d = foe.position.clone().sub(pos); f.fig.rotation.y = Math.atan2(-d.z, d.x); }
+        ud.idle?.(t);
+        f.next ??= t + Math.random();
+        if (foe && f.k !== 'musketier' && t > f.next && foe.position.distanceTo(pos) < 3) {
+          f.next = t + 0.9 + Math.random() * 0.8;
+          ud.attack?.(() => { foe.userData.hit?.(); efx()?.spark(foe.position.clone().setY(foe.position.y + 1.1), 1.2, 0xfff0c0); });
+        }
+      }
+    });
+    // Verteidiger: drehen sich zum nächsten Angreifer, fechten im Nahkampf zurück
+    i.foes.forEach(m => {
+      const ud = m.userData;
+      if (!ud.dead && storm) {
+        let near = null, nd = 1e9;
+        for (const f of i.figs) { if (f.fallen || UNITS[f.k].siege) continue; const d = f.fig.position.distanceTo(m.position); if (d < nd) { nd = d; near = f; } }
+        if (near) { const d = near.fig.position.clone().sub(m.position); m.rotation.y = Math.atan2(-d.z, d.x); }
+        m.userData.next ??= t + 0.5 + Math.random();
+        if (near && nd < 3 && t > m.userData.next) { m.userData.next = t + 1 + Math.random() * 0.9; ud.attack?.(() => near.fig.userData.hit?.()); }
+      }
+      ud.idle?.(t);
+    });
     if (i.phase === 'land' && (arrived >= i.figs.length || i.t > 14)) { i.phase = 'siege'; i.t = 0; message('Belagerung: die Kriegsmaschinen feuern!'); }
     if (i.phase === 'siege' || i.phase === 'storm') {
       if (i.fireT <= 0) {
@@ -1688,10 +1760,25 @@ function invasionUpdate(dt, t) {
         const shooters = i.figs.filter(f => !f.fallen && (UNITS[f.k].siege || f.k === 'musketier' || i.phase === 'storm'));
         const sh = shooters[Math.floor(Math.random() * shooters.length)];
         const tp = target.clone().add(new THREE.Vector3((Math.random() - 0.5) * 6, 2 + Math.random() * 3, (Math.random() - 0.5) * 6));
-        if (sh && Math.random() < 0.65) shoot(sh.fig.position.clone().setY(sh.fig.position.y + 1.5), tp, p => fx.play(UNITS[sh.k].siege ? 'barrel-explosion' : 'poof', p, { scale: UNITS[sh.k].siege ? 1.6 : 1.2 }));
-        else {
+        const hitFx = p => fx.play(UNITS[sh.k].siege ? 'barrel-explosion' : 'poof', p, { scale: UNITS[sh.k].siege ? 1.6 : 1.2 });
+        if (sh && Math.random() < 0.65) {
+          // Maschinen und Schützen feuern mit ihrer Animation; das Geschoss startet im Moment des Abschusses an Löffel, Rohr oder Lauf
+          const ud = sh.fig.userData, kind = { katapult: 'stone', moerser: 'mortar', raketen: 'rocket' }[sh.k];
+          const foe = i.foes.filter(m => !m.userData.dead)[Math.floor(Math.random() * i.foes.length)];
+          const aim = storm && foe ? foe.position.clone().setY(foe.position.y + 1) : tp;
+          let ok = false;
+          if (kind) ok = ud.fire?.(p => shoot(p, tp, hitFx, { kind, silent: true }));
+          else ok = ud.shoot?.(p => shoot(p, aim, hitFx, { kind: 'shot', silent: true }));
+          if (!ok && !kind && !ud.shoot) shoot(sh.fig.position.clone().setY(sh.fig.position.y + 1.5), tp, hitFx);
+        } else {
           const alive = i.figs.filter(f => !f.fallen), v = alive[Math.floor(Math.random() * alive.length)];
-          if (v) shoot(target.clone().setY(target.y + 5), v.fig.position.clone().setY(v.fig.position.y + 0.5), p => fx.play('dirt-explosion', p, { scale: 1.2 }));
+          if (v) {
+            // Gegenfeuer: Kanonen der Festung bzw. ein Musketen-Schütze der Verteidiger
+            const vp = v.fig.position.clone().setY(v.fig.position.y + 0.5), gunner = i.foes.find(m => !m.userData.dead && !m.userData.busy?.() && Math.random() < 0.4);
+            const post = i.isl === KRON.id ? kronFort : navyDeco.get(i.isl)?.post;
+            if (gunner && gunner.userData.shoot?.(p => shoot(p, vp, q => fx.play('poof', q, { scale: 0.8 }), { kind: 'shot', silent: true }))) { const d = vp.clone().sub(gunner.position); gunner.rotation.y = Math.atan2(-d.z, d.x); }
+            else shoot(target.clone().setY(target.y + 5), vp, p => fx.play('dirt-explosion', p, { scale: 1.2 }), { src: post });
+          }
         }
       }
       if (i.phase === 'siege' && i.t > 6) {
@@ -1702,10 +1789,13 @@ function invasionUpdate(dt, t) {
       if (i.phase === 'storm') {
         const lossShare = i.win ? Math.min(0.5, i.odds.def / Math.max(1, i.odds.att) * 0.45) : 0.85;
         i.figs.forEach((f, k) => { if (!f.fallen && !UNITS[f.k].siege && i.t > 1 + k * 0.4 && (k * 0.618) % 1 < lossShare && i.t < 7) f.fallen = true; });
-        if (i.win) i.foes.forEach((m, k) => { if (i.t > 1.5 + k * 0.6) m.rotation.x = Math.min(Math.PI / 2, m.rotation.x + dt * 3); });
-        if (i.t > 7) { finishInvasion(i.win); i.phase = 'after'; i.t = 0; }
+        if (i.win) i.foes.forEach((m, k) => { if (i.t > 1.5 + k * 0.6) { if (m.userData.die) m.userData.die(); else m.rotation.x = Math.min(Math.PI / 2, m.rotation.x + dt * 3); } });
+        if (i.t > 7) { finishInvasion(i.win); i.phase = 'after'; i.t = 0; if (i.win) i.figs.forEach(f => { if (!f.fallen) f.fig.userData.cheer?.(); }); }
       }
     }
+  } else if (i.phase === 'after' && i.t <= 4) {
+    i.figs.forEach(f => { const ud = f.fig.userData; if (UNITS[f.k].siege) ud.update?.(t); else ud.idle?.(t); });
+    i.foes.forEach(m => m.userData.idle?.(t));
   } else if (i.phase === 'after' && i.t > 4) {
     i.figs.forEach(f => { fx.play('poof', f.fig.position.clone(), { scale: 1 }); scene.remove(f.fig); }); i.figs = [];
     i.foes.forEach(m => scene.remove(m)); i.foes = [];
@@ -1732,7 +1822,7 @@ function walkersUpdate(dt, t) {
   const near = Math.hypot(cam.target.x, cam.target.z) < 90;
   for (const w of walkers) {
     w.fig.visible = near; if (!near) continue;
-    if (w.wait > 0) { w.wait -= dt; continue; }
+    if (w.wait > 0) { w.wait -= dt; w.fig.userData.idle?.(t); continue; }
     if (w.u >= 1) {
       const nb = NB.map(([di, dj]) => cellKey(w.cell.i + di, w.cell.j + dj)).filter(k => pathMap.has(k));
       const opts = nb.filter(k => k !== w.prev); const k = (opts.length ? opts : nb)[Math.floor(Math.random() * (opts.length || nb.length))];
