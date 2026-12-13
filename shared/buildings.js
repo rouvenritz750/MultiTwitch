@@ -11,6 +11,7 @@ import { rowboat } from './models-detail.js';
 import { STYLE, COMMON } from './style.js';
 import { effectsFor, seagulls } from './anim.js';
 import { createSoldier as createSoldierLite, createHorse, createCatapult, createMortar, createRocketCart } from './people.js';
+import * as Style from './style.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 function finish(g, name) { g.userData.name = name; bake(g); return collectUpdates(g); }
@@ -425,43 +426,54 @@ export function createTavern() {
 /* ---------- Wachturm ---------- */
 
 export function createWatchtower() {
-  const g = new THREE.Group(), r = rng(71);
+  // Stufe 1 (Piratenlager): Reetdach und rohe Bretter wie die Piratenhütte, rote Akzente
+  const g = new THREE.Group(), r = rng(71), S = Style.STYLE[1], C = Style.COMMON;
   const H = 3.1, B = 0.75, T = 0.5;
   const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
   for (const [x, z] of corners) {
-    g.add(box(0.3, 0.2, 0.3, tint(W.stone, r), x * B, 0.1, z * B));
-    g.add(beamBetween(V(x * B, 0.15, z * B), V(x * T, H, z * T), 0.12, W.dark));
+    g.add(box(0.3, 0.2, 0.3, tint(S.stone, r), x * B, 0.1, z * B));
+    g.add(beamBetween(V(x * B, 0.15, z * B), V(x * T, H, z * T), 0.12, S.beam));
   }
   for (let i = 0; i < 4; i++) {
     const [x0, z0] = corners[i], [x1, z1] = corners[(i + 1) % 4];
     for (const [ya, yb] of [[0.3, 1.5], [1.5, 2.7]]) {
       const ka = (ya / H), kb = (yb / H), sa = B + (T - B) * ka, sb = B + (T - B) * kb;
-      g.add(beamBetween(V(x0 * sa, ya, z0 * sa), V(x1 * sb, yb, z1 * sb), 0.05, W.mid));
-      g.add(beamBetween(V(x1 * sa, ya, z1 * sa), V(x0 * sb, yb, z0 * sb), 0.05, W.mid));
-      g.add(beamBetween(V(x0 * sb, yb, z0 * sb), V(x1 * sb, yb, z1 * sb), 0.06, W.dark));
+      g.add(beamBetween(V(x0 * sa, ya, z0 * sa), V(x1 * sb, yb, z1 * sb), 0.05, C.wood));
+      g.add(beamBetween(V(x1 * sa, ya, z1 * sa), V(x0 * sb, yb, z0 * sb), 0.05, C.wood));
+      g.add(beamBetween(V(x0 * sb, yb, z0 * sb), V(x1 * sb, yb, z1 * sb), 0.06, S.beam));
     }
   }
-  // Plattform mit Brüstung
+  // Plattform mit Bretterbrüstung (gleiche Bretter wie die Hüttenwände)
   const P = 0.85;
-  for (let i = 0; i < 10; i++) g.add(box(0.17, 0.05, P * 2, tint(W.pale, r, 0.2), -P + 0.085 + i * 0.17, H, 0));
-  for (const s of [-1, 1]) {
-    g.add(box(P * 2, 0.06, 0.06, W.dark, 0, H + 0.45, s * P)); g.add(box(0.06, 0.06, P * 2, W.dark, s * P, H + 0.45, 0));
-    for (let i = 0; i <= 6; i++) { g.add(box(0.04, 0.42, 0.04, W.mid, -P + i * P / 3, H + 0.22, s * P)); g.add(box(0.04, 0.42, 0.04, W.mid, s * P, H + 0.22, -P + i * P / 3)); }
+  for (let i = 0; i < 10; i++) g.add(box(0.17, 0.05, P * 2, tint(S.wall, r, 0.2), -P + 0.085 + i * 0.17, H, 0));
+  g.add(box(P * 2 + 0.1, 0.07, P * 2 + 0.1, S.beam, 0, H - 0.05, 0));
+  for (let k = 0; k < 4; k++) {
+    const side = plankWall(P * 2, 0.42, r, k === 0 ? S.wallAlt : S.wall, 0.14);
+    const a = k * Math.PI / 2; side.position.set(Math.sin(a) * P, H + 0.02, Math.cos(a) * P); side.rotation.y = a; g.add(side);
   }
-  for (const [x, z] of corners) g.add(box(0.08, 1.05, 0.08, W.dark, x * P, H + 0.52, z * P));
-  const roof = mesh(new THREE.ConeGeometry(1.35, 0.85, 4), W.straw); roof.rotation.y = Math.PI / 4; roof.position.y = H + 1.45; g.add(roof);
-  const roof2 = mesh(new THREE.ConeGeometry(1.2, 0.7, 4), W.straw2); roof2.rotation.y = Math.PI / 4; roof2.position.y = H + 1.55; g.add(roof2);
-  for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2; const c = mesh(new THREE.ConeGeometry(0.05, 0.2, 4), tint(W.straw, r, 0.2)); c.rotation.z = Math.PI; const rr = 1.28 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))) * 0.72; c.position.set(Math.cos(a) * rr, H + 0.98, Math.sin(a) * rr); g.add(c); }
+  for (const s of [-1, 1]) { g.add(box(P * 2 + 0.08, 0.06, 0.08, S.beam, 0, H + 0.47, s * P)); g.add(box(0.08, 0.06, P * 2 + 0.08, S.beam, s * P, H + 0.47, 0)); }
+  for (const [x, z] of corners) g.add(box(0.09, 1.05, 0.09, S.beam, x * P, H + 0.52, z * P));
+  // Reetdach (Farben der Stufe 1)
+  const roof = mesh(new THREE.ConeGeometry(1.35, 0.85, 4), S.roof); roof.rotation.y = Math.PI / 4; roof.position.y = H + 1.45; g.add(roof);
+  const roof2 = mesh(new THREE.ConeGeometry(1.2, 0.7, 4), S.roof2); roof2.rotation.y = Math.PI / 4; roof2.position.y = H + 1.55; g.add(roof2);
+  const roof3 = mesh(new THREE.ConeGeometry(0.62, 0.42, 4), S.roof); roof3.rotation.y = Math.PI / 4; roof3.position.y = H + 1.78; g.add(roof3);
+  for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2; const c = mesh(new THREE.ConeGeometry(0.05, 0.2, 4), tint(S.roof, r, 0.2)); c.rotation.z = Math.PI; const rr = 1.28 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))) * 0.72; c.position.set(Math.cos(a) * rr, H + 0.98, Math.sin(a) * rr); g.add(c); }
+  // rote Wimpelschnur unter der Traufe, wie die roten Läden der Hütte
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2, o = P + 0.06;
+    const line = box(P * 2, 0.015, 0.015, C.rope, Math.sin(a) * o, H + 0.96, Math.cos(a) * o); line.rotation.y = a; g.add(line);
+    for (let k = 0; k < 5; k++) { const u = -P + 0.2 + k * 0.35; const f = mesh(new THREE.ConeGeometry(0.07, 0.18, 3), k % 2 ? C.canvas : S.shutter); f.rotation.x = Math.PI; f.position.set(Math.sin(a) * o + Math.cos(a) * u, H + 0.87, Math.cos(a) * o - Math.sin(a) * u); g.add(f); }
+  }
   const fp = flagPole(0.9, 0.55); fp.position.y = H + 1.85; g.add(fp);
   // Leiter
-  for (const x of [-0.18, 0.18]) g.add(beamBetween(V(x, 0, B + 0.25), V(x, H + 0.05, P - 0.05), 0.05, W.dark));
-  for (let k = 0.05; k < 1; k += 0.08) { const y = k * H, z = B + 0.25 + (P - 0.05 - B - 0.25) * k; g.add(box(0.38, 0.03, 0.03, W.pale, 0, y, z)); }
+  for (const x of [-0.18, 0.18]) g.add(beamBetween(V(x, 0, B + 0.25), V(x, H + 0.05, P - 0.05), 0.05, S.beam));
+  for (let k = 0.05; k < 1; k += 0.08) { const y = k * H, z = B + 0.25 + (P - 0.05 - B - 0.25) * k; g.add(box(0.38, 0.03, 0.03, C.woodLight, 0, y, z)); }
   // Glocke & Ausguck
   const bell = new THREE.Group(); bell.position.set(-0.45, H + 0.95, -0.45); g.add(bell);
-  bell.add(box(0.02, 0.1, 0.02, W.iron, 0, -0.05, 0));
-  const bb = mesh(new THREE.CylinderGeometry(0.05, 0.11, 0.16, 8, 1, true), mat(W.gold, { metalness: 0.6, roughness: 0.35, side: THREE.DoubleSide })); bb.position.y = -0.17; bell.add(bb);
+  bell.add(box(0.02, 0.1, 0.02, C.iron, 0, -0.05, 0));
+  const bb = mesh(new THREE.CylinderGeometry(0.05, 0.11, 0.16, 8, 1, true), mat(C.gold, { metalness: 0.6, roughness: 0.35, side: THREE.DoubleSide })); bb.position.y = -0.17; bell.add(bb);
   const look = createPirate(2); look.position.set(0.25, H + 0.03, 0.3); look.rotation.y = -0.6; g.add(look);
-  const glass = cyl(0.025, 0.035, 0.3, W.gold, 6, 0.25, H + 0.75, 0.52); glass.rotation.x = 1.3; g.add(glass);
+  const glass = cyl(0.025, 0.035, 0.3, C.gold, 6, 0.25, H + 0.75, 0.52); glass.rotation.x = 1.3; g.add(glass);
   g.add(lantern(0.6, H + 0.9, 0.6, 0.6));
   g.userData.update = t => { bell.rotation.z = Math.sin(t * 2.2) * 0.15; };
   return finish(g, 'Wachturm');
@@ -471,22 +483,24 @@ export function createWatchtower() {
 
 export function createFort() {
   // Festung, belegt im Spiel 3 × 3 Bauplätze (≈ 8,4 × 8,4): Mauern mit Wehrgang, vier Rundtürme, Torhaus, Bergfried
-  const g = new THREE.Group(), r = rng(81);
+  // Stufe 3 (Hafenstadt): heller Kalkstein, kupfergrüne Dächer, Goldbeschläge wie das Kapitänshaus
+  const g = new THREE.Group(), r = rng(81), St = Style.STYLE[3], C = Style.COMMON;
   const S = 6.8, h = 1.7, T = 0.4, GW = 1.3;
-  g.add(box(S + 0.8, 0.12, S + 0.8, W.stone2, 0, 0.06, 0));
+  g.add(box(S + 0.8, 0.12, S + 0.8, C.stoneBase, 0, 0.06, 0));
   g.add(box(S - 0.4, 0.05, S - 0.4, 0xa58d63, 0, 0.13, 0));
   // Pflasterweg vom Tor zum Bergfried
-  for (let i = 0; i < 16; i++) g.add(box(0.5 + r() * 0.2, 0.05, 0.24, tint(W.stone3, r, 0.2), (r() - 0.5) * 0.3, 0.15, S / 2 - 0.2 - i * 0.2));
+  for (let i = 0; i < 16; i++) g.add(box(0.5 + r() * 0.2, 0.05, 0.24, tint(St.quoin, r, 0.2), (r() - 0.5) * 0.3, 0.15, S / 2 - 0.2 - i * 0.2));
   const wall = (len, x, z, ry) => {
-    const w = stoneWall(len, h, r, { d: T }); w.position.set(x, 0.12, z); w.rotation.y = ry; g.add(w);
+    const w = stoneWall(len, h, r, { d: T, color: St.stone }); w.position.set(x, 0.12, z); w.rotation.y = ry; g.add(w);
+    const wg = new THREE.Group(); wg.position.copy(w.position); wg.rotation.y = ry; g.add(wg);
+    // Innenseite verputzt statt nacktem Kern, Mauerkrone und Gesims aus Werkstein
+    wg.add(box(len, h, 0.02, St.quoin, 0, h / 2, -T / 2 - 0.01));
+    wg.add(box(len + 0.04, 0.06, T + 0.1, St.quoin, 0, h + 0.03, 0.02));
+    wg.add(box(len, 0.08, 0.06, St.quoin, 0, 0.16, T / 2 + 0.04));
     // Zinnen außen, Wehrgang innen
     const n = Math.floor(len / 0.42);
-    for (let i = 0; i < n; i++) {
-      const m = box(0.26, 0.28, 0.16, tint(W.stone3, r, 0.15), -len / 2 + 0.21 + i * len / n, h + 0.26, T / 2 - 0.08);
-      const grp = new THREE.Group(); grp.position.copy(w.position); grp.rotation.y = ry; grp.add(m); g.add(grp);
-    }
-    const walk = box(len, 0.1, 0.55, W.stone2, 0, h + 0.07, -T / 2 - 0.27);
-    const wg = new THREE.Group(); wg.position.copy(w.position); wg.rotation.y = ry; wg.add(walk); g.add(wg);
+    for (let i = 0; i < n; i++) wg.add(box(0.26, 0.28, 0.16, tint(St.stone, r, 0.12), -len / 2 + 0.21 + i * len / n, h + 0.2, T / 2 - 0.06));
+    wg.add(box(len, 0.1, 0.55, C.wood, 0, h + 0.07, -T / 2 - 0.27));
   };
   wall(S, 0, -S / 2, Math.PI);
   wall(S, -S / 2, 0, -Math.PI / 2);
@@ -496,52 +510,61 @@ export function createFort() {
   wall(seg, GW / 2 + 0.5 + seg / 2, S / 2, 0);
   // Torhaus: zwei Pfeiler, Bogen, Fallgitter, Brücke darüber
   for (const s of [-1, 1]) {
-    for (let i = 0; i < 12; i++) g.add(box(0.95, 0.2, 0.95, tint(W.stone, r, 0.15), s * (GW / 2 + 0.47), 0.22 + i * 0.2, S / 2));
-    g.add(box(1.05, 0.12, 1.05, W.stone3, s * (GW / 2 + 0.47), 2.62, S / 2));
-    for (const [dx, dz] of [[-0.35, -0.35], [0.35, -0.35], [-0.35, 0.35], [0.35, 0.35]]) g.add(box(0.22, 0.26, 0.22, W.stone3, s * (GW / 2 + 0.47) + dx, 2.81, S / 2 + dz));
+    for (let i = 0; i < 12; i++) g.add(box(0.95, 0.2, 0.95, tint(i % 2 ? St.stone : St.quoin, r, 0.08), s * (GW / 2 + 0.47), 0.22 + i * 0.2, S / 2));
+    g.add(box(1.05, 0.12, 1.05, St.quoin, s * (GW / 2 + 0.47), 2.62, S / 2));
+    g.add(box(1.07, 0.03, 1.07, St.trim, s * (GW / 2 + 0.47), 2.55, S / 2));
+    for (const [dx, dz] of [[-0.35, -0.35], [0.35, -0.35], [-0.35, 0.35], [0.35, 0.35]]) g.add(box(0.22, 0.26, 0.22, St.quoin, s * (GW / 2 + 0.47) + dx, 2.81, S / 2 + dz));
   }
-  g.add(box(GW, 0.45, 0.95, W.stone, 0, 1.95, S / 2));
+  g.add(box(GW, 0.45, 0.95, St.stone, 0, 1.95, S / 2));
+  g.add(box(GW + 0.02, 0.05, 0.97, St.quoin, 0, 2.2, S / 2));
+  // Goldenes Wappenschild über dem Tor
+  g.add(box(0.34, 0.3, 0.04, St.trim, 0, 1.97, S / 2 + 0.49)); g.add(box(0.22, 0.18, 0.02, St.roof, 0, 1.98, S / 2 + 0.52));
   const arch = mesh(new THREE.CylinderGeometry(GW / 2, GW / 2, 0.97, 12, 1, false, -Math.PI / 2, Math.PI), 0x1a120c); arch.rotation.x = Math.PI / 2; arch.position.set(0, 1.22, S / 2 + 0.01); g.add(arch);
   g.add(box(GW, 1.1, 0.97, 0x1a120c, 0, 0.67, S / 2 + 0.01));
-  for (let i = -3; i <= 3; i++) g.add(box(0.035, 0.75, 0.035, W.iron, i * 0.17, 1.45, S / 2 + 0.5));
-  g.add(box(GW, 0.035, 0.035, W.iron, 0, 1.2, S / 2 + 0.5));
-  for (const s of [-1, 1]) { const dd = box(GW / 2 - 0.04, 1.05, 0.07, W.mid, 0, 0.66, 0); const pv = new THREE.Group(); pv.position.set(s * GW / 2, 0, S / 2 - 0.5); dd.position.x = -s * (GW / 4); pv.add(dd); pv.rotation.y = -s * 1.3; g.add(pv); }
+  for (let i = -3; i <= 3; i++) g.add(box(0.035, 0.75, 0.035, C.iron, i * 0.17, 1.45, S / 2 + 0.5));
+  g.add(box(GW, 0.035, 0.035, C.iron, 0, 1.2, S / 2 + 0.5));
+  for (const s of [-1, 1]) { const dd = box(GW / 2 - 0.04, 1.05, 0.07, St.door, 0, 0.66, 0); const pv = new THREE.Group(); pv.position.set(s * GW / 2, 0, S / 2 - 0.5); dd.position.x = -s * (GW / 4); pv.add(dd); pv.rotation.y = -s * 1.3; g.add(pv); }
   const fpG = flagPole(1.1, 0.6); fpG.position.set(0, 2.17, S / 2); g.add(fpG);
-  // Ecktürme
+  // Ecktürme mit kupfergrünen Hauben und Goldknauf
   for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
     const tw = new THREE.Group(); tw.position.set(x * S / 2, 0, z * S / 2); g.add(tw);
-    tw.add(cyl(0.85, 0.98, 2.6, W.stone, 14, 0, 1.3, 0));
-    for (let y = 0.35; y < 2.5; y += 0.3) { const ring = mesh(new THREE.TorusGeometry(0.95 - y * 0.05, 0.02, 3, 20), W.stone2); ring.rotation.x = Math.PI / 2; ring.position.y = y; tw.add(ring); }
-    tw.add(cyl(1.0, 0.92, 0.16, W.stone3, 14, 0, 2.66, 0));
-    for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; tw.add(box(0.24, 0.26, 0.2, W.stone3, Math.cos(a) * 0.9, 2.87, Math.sin(a) * 0.9)); tw.children.at(-1).rotation.y = -a; }
-    const cap = mesh(new THREE.ConeGeometry(0.95, 1.3, 14), W.roof); cap.position.y = 3.62; tw.add(cap);
+    tw.add(cyl(0.85, 0.98, 2.6, St.stone, 14, 0, 1.3, 0));
+    for (let y = 0.35; y < 2.5; y += 0.3) { const ring = mesh(new THREE.TorusGeometry(0.95 - y * 0.05, 0.02, 3, 20), St.quoin); ring.rotation.x = Math.PI / 2; ring.position.y = y; tw.add(ring); }
+    tw.add(cyl(1.0, 0.92, 0.16, St.quoin, 14, 0, 2.66, 0));
+    for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; tw.add(box(0.24, 0.26, 0.2, St.quoin, Math.cos(a) * 0.9, 2.87, Math.sin(a) * 0.9)); tw.children.at(-1).rotation.y = -a; }
+    const cap = mesh(new THREE.ConeGeometry(0.95, 1.3, 14), St.roof); cap.position.y = 3.62; tw.add(cap);
+    tw.add(cyl(0.96, 0.96, 0.04, St.trim, 14, 0, 2.98, 0));
+    tw.add(mesh(new THREE.SphereGeometry(0.07, 8, 6), St.trim)); tw.children.at(-1).position.y = 4.3;
     tw.add(box(0.12, 0.34, 0.05, 0x1a120c, x * 0.62, 1.7, z * 0.66)); tw.children.at(-1).rotation.y = Math.atan2(x, z);
   }
-  // Bergfried
+  // Bergfried: Kalkstein mit Eckquadern, Gesims, kupfergrünes Dach, goldene Traufleiste
   const keep = new THREE.Group(); keep.position.set(0, 0.13, -1.5); g.add(keep);
   const KW = 2.6, KD = 2.0, KH = 2.5;
-  walls4(keep, KW, KD, 0, len => stoneWall(len, KH, r));
-  keep.add(box(KW - 0.1, KH, KD - 0.1, W.stone2, 0, KH / 2, 0));
-  keep.add(quoins(KW + 0.06, KD + 0.06, KH, r));
-  const kr = tiledRoof(KD + 0.05, KW + 0.05, 1.1, r, { color: W.roof, tiles: 10, gable: W.stone }); kr.rotation.y = Math.PI / 2; kr.position.y = KH; keep.add(kr);
-  keep.add(door(0, 0, KD / 2 + 0.07, 0, { w: 0.55, h: 0.9, arch: true }));
-  for (const x of [-0.8, 0.8]) keep.add(window2(x, 0.7, KD / 2 + 0.07, 0, { w: 0.26, h: 0.38, r, shutters: false }));
-  for (const x of [-0.8, 0, 0.8]) keep.add(window2(x, 1.8, KD / 2 + 0.07, 0, { w: 0.26, h: 0.36, r, shutters: false }));
-  for (const s of [-1, 1]) keep.add(window2(s * (KW / 2 + 0.07), 1.8, 0, s * Math.PI / 2, { w: 0.26, h: 0.36, r, shutters: false }));
+  walls4(keep, KW, KD, 0, len => stoneWall(len, KH, r, { color: St.wall }));
+  keep.add(box(KW - 0.1, KH, KD - 0.1, St.stone, 0, KH / 2, 0));
+  keep.add(quoins(KW + 0.06, KD + 0.06, KH, r, St.quoin));
+  keep.add(box(KW + 0.14, 0.08, KD + 0.14, St.quoin, 0, KH * 0.5, 0));
+  keep.add(box(KW + 0.12, 0.04, KD + 0.12, St.trim, 0, KH - 0.03, 0));
+  const kr = tiledRoof(KD + 0.05, KW + 0.05, 1.1, r, { color: St.roof, tiles: 10, gable: St.gable }); kr.rotation.y = Math.PI / 2; kr.position.y = KH; keep.add(kr);
+  keep.add(door(0, 0, KD / 2 + 0.07, 0, { w: 0.55, h: 0.9, arch: true, color: St.door }));
+  for (const x of [-0.8, 0.8]) keep.add(window2(x, 0.7, KD / 2 + 0.07, 0, { w: 0.26, h: 0.38, r, shutterColor: St.shutter }));
+  for (const x of [-0.8, 0, 0.8]) keep.add(window2(x, 1.8, KD / 2 + 0.07, 0, { w: 0.26, h: 0.36, r, shutterColor: St.shutter }));
+  for (const s of [-1, 1]) keep.add(window2(s * (KW / 2 + 0.07), 1.8, 0, s * Math.PI / 2, { w: 0.26, h: 0.36, r, shutterColor: St.shutter }));
   const fp = flagPole(1.6, 0.9); fp.position.set(0, KH + 1.05, 0); keep.add(fp);
-  // Kaserne an der linken Mauer
+  // Kaserne an der linken Mauer, im selben Kalkstein mit Kupferdach
   const bar = new THREE.Group(); bar.position.set(-S / 2 + 1.05, 0.13, 0.9); g.add(bar);
-  walls4(bar, 1.3, 2.2, 0, len => plankWall(len, 0.95, r, 0x8a6a48));
-  bar.add(box(1.25, 0.95, 2.15, W.mid, 0, 0.47, 0));
-  bar.add(door(0.66, 0, 0, Math.PI / 2, { w: 0.45, h: 0.8 }));
-  bar.add(window2(0.66, 0.55, 0.65, Math.PI / 2, { w: 0.28, h: 0.28, r })); bar.add(window2(0.66, 0.55, -0.65, Math.PI / 2, { w: 0.28, h: 0.28, r }));
-  const brf = tiledRoof(1.3, 2.2, 0.55, r, { color: 0x8a4a2e, tiles: 8, gable: 0x8a6a48 }); brf.position.y = 0.95; bar.add(brf);
+  walls4(bar, 1.3, 2.2, 0, len => stoneWall(len, 0.95, r, { color: St.wall }));
+  bar.add(box(1.25, 0.95, 2.15, St.stone, 0, 0.47, 0));
+  bar.add(quoins(1.36, 2.26, 0.95, r, St.quoin));
+  bar.add(door(0.73, 0, 0, Math.PI / 2, { w: 0.45, h: 0.8, color: St.door }));
+  bar.add(window2(0.73, 0.55, 0.65, Math.PI / 2, { w: 0.28, h: 0.28, r, shutterColor: St.shutter })); bar.add(window2(0.73, 0.55, -0.65, Math.PI / 2, { w: 0.28, h: 0.28, r, shutterColor: St.shutter }));
+  const brf = tiledRoof(1.3, 2.2, 0.55, r, { color: St.roof, tiles: 8, gable: St.gable }); brf.position.y = 0.95; bar.add(brf);
   // Kanonen auf dem Wehrgang, Kugeln, Pulverfässer, Wachen
   const yW = h + 0.12;
   for (const x of [-2.3, 2.3]) { const c = createCannon(); c.position.set(x, yW, S / 2 - 0.5); c.rotation.y = -Math.PI / 2; g.add(c); }
   for (const z of [-1.6, 1.6]) { const c = createCannon(); c.position.set(S / 2 - 0.5, yW, z); g.add(c); const c2 = createCannon(); c2.position.set(-S / 2 + 0.5, yW, z - 1.4); c2.rotation.y = Math.PI; g.add(c2); }
   for (const x of [-1.2, 1.2]) { const c = createCannon(); c.position.set(x, yW, -S / 2 + 0.5); c.rotation.y = Math.PI / 2; g.add(c); }
-  for (let i = 0; i < 10; i++) { const lay = i < 6 ? 0 : 1, k = lay ? i - 6 : i; const b = mesh(new THREE.SphereGeometry(0.1, 6, 4), W.iron); b.position.set(1.6 + (k % 3) * 0.2 + lay * 0.1, 0.25 + lay * 0.16, 1.4 + Math.floor(k / 3) * 0.2 + lay * 0.1); g.add(b); }
+  for (let i = 0; i < 10; i++) { const lay = i < 6 ? 0 : 1, k = lay ? i - 6 : i; const b = mesh(new THREE.SphereGeometry(0.1, 6, 4), C.iron); b.position.set(1.6 + (k % 3) * 0.2 + lay * 0.1, 0.25 + lay * 0.16, 1.4 + Math.floor(k / 3) * 0.2 + lay * 0.1); g.add(b); }
   for (const [x, z, y] of [[2.6, 2.3, 0.13], [2.95, 2.2, 0.13], [2.78, 2.55, 0.13], [2.78, 2.35, 0.6]]) { const b = createBarrel(0x4a3424); b.position.set(x, y, z); g.add(b); }
   [[0.7, 2.2, 0.3], [-0.6, 1.6, -2.8], [1.8, -0.6, 1.2]].forEach(([x, z, ry], i) => { const p = createPirate(6 + i, { lite: i > 0 }); p.position.set(x, 0.13, z); p.rotation.y = ry; g.add(p); });
   const lookout = createPirate(9); lookout.position.set(S / 2 - 0.55, yW, -0.3); lookout.rotation.y = 0; g.add(lookout);
@@ -818,34 +841,63 @@ export function createCaptainHouse() {
 
 /* ---------- Kaserne (2 × 2): Exerzierplatz mit Übungspuppen ---------- */
 
+// Fachwerkfläche der Stufe 2 (wie das Bürgerhaus): Schwelle, Rähm, Ständer und Streben auf einer Wand (Breite len entlang x, außen +z)
+function milTimber(len, h, beam, posts, braces = []) {
+  const g = new THREE.Group(), b = (a, c) => g.add(beamBetween(a, c, 0.055, beam));
+  b(V(-len / 2, 0.03, 0), V(len / 2, 0.03, 0)); b(V(-len / 2, h - 0.03, 0), V(len / 2, h - 0.03, 0));
+  for (const x of posts) b(V(x, 0, 0), V(x, h, 0));
+  for (const [x0, x1] of braces) b(V(x0, 0.03, 0), V(x1, h - 0.03, 0));
+  return g;
+}
+// Stufe-2-Bau: Bruchsteinsockel, verputztes Fachwerk, Terrakotta-Dach (Firstrichtung z, Giebel vorn/hinten)
+function milHouse(w, d, h, base, roofH, tiles, r, St, front, side = [[-0.05, -d / 2 + 0.08], [0.05, d / 2 - 0.08]]) {
+  const g = new THREE.Group();
+  walls4(g, w, d, 0, len => stoneWall(len, base, r, { color: St.stone }));
+  g.add(box(w - 0.05, h, d - 0.05, St.wall, 0, h / 2, 0));
+  g.add(box(w + 0.06, h - base, d + 0.06, St.wall, 0, base + (h - base) / 2, 0));
+  g.add(box(w + 0.12, 0.06, d + 0.12, St.beam, 0, base, 0));
+  const bw = w + 0.08, bd = d + 0.08, th = h - base;
+  const back = [], bb = []; for (let x = -bw / 2; x <= bw / 2 + 1e-6; x += bw / Math.round(bw / 0.6)) back.push(x);
+  for (let i = 0; i < back.length - 1; i += 2) bb.push(i % 4 ? [back[i + 1], back[i]] : [back[i], back[i + 1]]);
+  walls4(g, bw, bd, base, (len, s) => s === 'front' ? milTimber(len, th, St.beam, front.posts, front.braces)
+    : s === 'back' ? milTimber(len, th, St.beam, back, bb)
+    : milTimber(len, th, St.beam, [-len / 2, 0, len / 2], side));
+  // Giebel mit Firstsäule und Kehlbalken
+  const roof = tiledRoof(w, d, roofH, r, { color: St.roof, tiles, gable: St.gable }); roof.position.y = h; g.add(roof);
+  for (const s of [-1, 1]) {
+    g.add(beamBetween(V(0, h, s * (d / 2 + 0.015)), V(0, h + roofH - 0.18, s * (d / 2 + 0.015)), 0.05, St.beam));
+    g.add(beamBetween(V(-w * 0.25, h + roofH * 0.45, s * (d / 2 + 0.015)), V(w * 0.25, h + roofH * 0.45, s * (d / 2 + 0.015)), 0.045, St.beam));
+  }
+  return g;
+}
+
 export function createBarracks() {
-  const g = new THREE.Group(), r = rng(151);
+  // Stufe 2 (Fischerdorf): Mannschaftsquartier wie das Bürgerhaus – Steinsockel, Fachwerk, Terrakotta-Ziegel, blaue Läden
+  const g = new THREE.Group(), r = rng(151), St = Style.STYLE[2], C = Style.COMMON;
   g.add(box(5.4, 0.08, 5.4, 0xc4a878, 0, 0.04, 0));
   // Palisade mit Tor
-  const post = (x, z) => { const p = cyl(0.09, 0.1, 1.1 + r() * 0.2, 0x6b4a2e, 6, x, 0.6, z); g.add(p); g.add(mesh(new THREE.ConeGeometry(0.1, 0.18, 6), 0x6b4a2e)); g.children.at(-1).position.set(x, 1.25 + r() * 0.1, z); };
+  const post = (x, z) => { const p = cyl(0.09, 0.1, 1.1 + r() * 0.2, tint(C.wood, r, 0.12), 6, x, 0.6, z); g.add(p); g.add(mesh(new THREE.ConeGeometry(0.1, 0.18, 6), C.beam)); g.children.at(-1).position.set(x, 1.25 + r() * 0.1, z); };
   for (let i = 0; i <= 26; i++) { const t = -2.6 + i * 0.2; post(t, -2.6); post(-2.6, t); post(2.6, t); if (Math.abs(t) > 0.7) post(t, 2.6); }
-  for (const x of [-0.75, 0.75]) { g.add(box(0.25, 1.8, 0.25, W.dark, x, 0.9, 2.6)); }
-  g.add(box(1.75, 0.2, 0.3, W.dark, 0, 1.75, 2.6));
+  for (const x of [-0.75, 0.75]) { g.add(box(0.36, 0.5, 0.36, tint(St.stone, r), x, 0.25, 2.6)); g.add(box(0.25, 1.8, 0.25, St.beam, x, 0.9, 2.6)); }
+  g.add(box(1.75, 0.2, 0.3, St.beam, 0, 1.75, 2.6));
+  const gr = tiledRoof(0.5, 1.9, 0.28, r, { color: St.roof, tiles: 6, gable: null, over: 0.08 }); gr.rotation.y = Math.PI / 2; gr.position.set(0, 1.85, 2.6); g.add(gr);
   // Mannschaftsquartier
-  const hq = new THREE.Group(); hq.position.set(0, 0.08, -1.6); g.add(hq);
-  walls4(hq, 3.6, 1.4, 0, len => plankWall(len, 1.1, r, 0x8a6a48));
-  hq.add(box(3.55, 1.1, 1.35, W.mid, 0, 0.55, 0));
-  const roof = tiledRoof(3.6, 1.4, 0.7, r, { color: 0x6b3a26, tiles: 12, gable: 0x8a6a48 }); roof.position.y = 1.1; hq.add(roof);
-  for (const x of [-1.2, 0, 1.2]) hq.add(window2(x, 0.6, 0.74, 0, { w: 0.3, h: 0.3, r }));
-  hq.add(door(-0.6, 0, 0.74, 0, { w: 0.45, h: 0.85 }));
+  const hq = milHouse(3.6, 1.4, 1.1, 0.4, 0.7, 12, r, St, { posts: [-1.82, -0.9, -0.28, 0.6, 1.82], braces: [] }); hq.position.set(0, 0.08, -1.6); g.add(hq);
+  for (const x of [-1.2, 0, 1.2]) hq.add(window2(x, 0.68, 0.77, 0, { w: 0.3, h: 0.3, r, shutterColor: St.shutter }));
+  hq.add(door(-0.6, 0, 0.8, 0, { w: 0.45, h: 0.78, arch: true, color: St.door }));
   // Übungspuppen, Waffenständer, Zielscheibe
   for (const [x, z] of [[-1.5, 0.6], [-0.7, 0.6]]) {
-    g.add(cyl(0.04, 0.04, 1.0, W.dark, 5, x, 0.5, z));
-    g.add(box(0.08, 0.06, 0.6, W.dark, x, 0.8, z));
+    g.add(cyl(0.04, 0.04, 1.0, C.beam, 5, x, 0.5, z));
+    g.add(box(0.08, 0.06, 0.6, C.beam, x, 0.8, z));
     g.add(mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.45, 8), 0xd6b25c)); g.children.at(-1).position.set(x, 0.75, z);
     g.add(mesh(new THREE.SphereGeometry(0.12, 8, 6), 0xd6b25c)); g.children.at(-1).position.set(x, 1.08, z);
   }
-  const target = cyl(0.35, 0.35, 0.06, 0xf0e2c0, 14, 1.9, 0.6, 0.4); target.rotation.z = Math.PI / 2; g.add(target);
-  for (const [rr, c] of [[0.25, 0xa33a2c], [0.15, 0xf0e2c0], [0.07, 0xa33a2c]]) { const ring = cyl(rr, rr, 0.07, c, 14, 1.88, 0.6, 0.4); ring.rotation.z = Math.PI / 2; g.add(ring); }
-  g.add(box(0.06, 0.6, 0.06, W.dark, 1.92, 0.3, 0.4));
+  const target = cyl(0.35, 0.35, 0.06, C.canvas, 14, 1.9, 0.6, 0.4); target.rotation.z = Math.PI / 2; g.add(target);
+  for (const [rr, c] of [[0.25, C.pirateRed], [0.15, C.canvas], [0.07, C.pirateRed]]) { const ring = cyl(rr, rr, 0.07, c, 14, 1.88, 0.6, 0.4); ring.rotation.z = Math.PI / 2; g.add(ring); }
+  g.add(box(0.06, 0.6, 0.06, C.beam, 1.92, 0.3, 0.4));
   const rack = new THREE.Group(); rack.position.set(1.8, 0.08, -0.5); g.add(rack);
-  rack.add(box(0.9, 0.06, 0.1, W.dark, 0, 0.7, 0)); rack.add(box(0.9, 0.06, 0.1, W.dark, 0, 0.2, 0));
-  for (let i = 0; i < 5; i++) { const m = box(0.03, 0.85, 0.03, 0x4a2f1a, -0.36 + i * 0.18, 0.45, 0.06); m.rotation.z = 0.08; rack.add(m); }
+  rack.add(box(0.9, 0.06, 0.1, St.beam, 0, 0.7, 0)); rack.add(box(0.9, 0.06, 0.1, St.beam, 0, 0.2, 0));
+  for (let i = 0; i < 5; i++) { const m = box(0.03, 0.85, 0.03, C.beam, -0.36 + i * 0.18, 0.45, 0.06); m.rotation.z = 0.08; rack.add(m); }
   // Truppe beim Drill
   const kinds = ['entermann', 'musketier', 'musketier', 'entermann'];
   kinds.forEach((k, i) => { const s = createSoldierLite(k, i + 2); if (k === 'musketier') s.userData.auto = false; s.position.set(-0.4 + (i % 2) * 0.55 + 0.6, 0.08, 1.3 + Math.floor(i / 2) * 0.5); s.rotation.y = Math.PI / 2; g.add(s); });
@@ -857,26 +909,30 @@ export function createBarracks() {
 /* ---------- Stall (2 × 2): Pferdekoppel mit Stallgebäude ---------- */
 
 export function createStable() {
-  const g = new THREE.Group(), r = rng(161);
+  // Stufe 2 (Fischerdorf): Stall im Stil des Bürgerhauses – Steinsockel, Fachwerk, Terrakotta-Ziegel
+  const g = new THREE.Group(), r = rng(161), St = Style.STYLE[2], C = Style.COMMON;
   g.add(box(5.4, 0.08, 5.4, 0x8fbf5a, 0, 0.04, 0));
   g.add(box(3.4, 0.02, 2.6, 0xb89a68, 0.6, 0.09, 1.0));
   // Koppelzaun
   for (const [x0, z0, x1, z1] of [[-1.1, -0.3, 2.3, -0.3], [-1.1, 2.4, 2.3, 2.4], [-1.1, -0.3, -1.1, 2.4], [2.3, -0.3, 2.3, 2.4]]) {
     const n = Math.round(Math.hypot(x1 - x0, z1 - z0) / 0.55);
-    for (let i = 0; i <= n; i++) g.add(box(0.07, 0.6, 0.07, W.dark, x0 + (x1 - x0) * i / n, 0.3, z0 + (z1 - z0) * i / n));
-    for (const y of [0.3, 0.52]) { const bar = beamBetween(V(x0, y, z0), V(x1, y, z1), 0.04, W.pale); g.add(bar); }
+    for (let i = 0; i <= n; i++) g.add(box(0.07, 0.6, 0.07, St.beam, x0 + (x1 - x0) * i / n, 0.3, z0 + (z1 - z0) * i / n));
+    for (const y of [0.3, 0.52]) { const bar = beamBetween(V(x0, y, z0), V(x1, y, z1), 0.04, C.woodLight); g.add(bar); }
   }
   // Stallgebäude mit Heuboden
-  const st = new THREE.Group(); st.position.set(-1.0, 0.08, -1.7); g.add(st);
-  walls4(st, 3.2, 1.6, 0, len => boardWall(len, 1.3, r, 0x8a4a2e));
-  st.add(box(3.15, 1.3, 1.55, 0x7a4026, 0, 0.65, 0));
-  const roof = tiledRoof(3.2, 1.6, 0.9, r, { color: 0x6b3a26, tiles: 10, gable: 0x8a4a2e }); roof.position.y = 1.3; st.add(roof);
-  for (const x of [-0.9, 0.2]) { st.add(box(0.7, 0.95, 0.05, 0x5a2e1c, x, 0.48, 0.83)); st.add(beamBetween(V(x - 0.33, 0.05, 0.86), V(x + 0.33, 0.9, 0.86), 0.04, W.pale)); }
-  st.add(box(0.6, 0.45, 0.05, 0x1a120c, 1.0, 1.55, 0.83));
+  const st = milHouse(3.2, 1.6, 1.3, 0.4, 0.9, 10, r, St, { posts: [-1.62, -0.35, 0.62, 1.62], braces: [[0.65, 1.59], [1.59, 0.65]] }); st.position.set(-1.0, 0.08, -1.7); g.add(st);
+  for (const x of [-0.9, 0.2]) {
+    st.add(box(0.78, 1.02, 0.05, St.beam, x, 0.5, 0.86));
+    st.add(box(0.7, 0.95, 0.05, St.door, x, 0.48, 0.88));
+    st.add(beamBetween(V(x - 0.33, 0.05, 0.91), V(x + 0.33, 0.9, 0.91), 0.04, C.woodLight));
+    for (const y of [0.12, 0.84]) st.add(box(0.66, 0.05, 0.02, C.woodLight, x, y, 0.91));
+  }
+  st.add(box(0.7, 0.55, 0.04, St.beam, 1.0, 1.55, 0.82)); st.add(box(0.6, 0.45, 0.05, 0x1a120c, 1.0, 1.55, 0.83));
   for (let i = 0; i < 3; i++) st.add(box(0.5, 0.22, 0.3, W.straw, 1.0 + (i - 1) * 0.15, 1.45, 0.75));
+  st.add(window2(-1.63, 0.8, 0, -Math.PI / 2, { w: 0.3, h: 0.3, r, shutterColor: St.shutter }));
   // Heuballen, Tränke, Pferde, Stallknecht
   for (const [x, z] of [[2.0, -1.8], [2.4, -1.5], [2.2, -1.65]]) { const h = cyl(0.25, 0.25, 0.45, W.straw, 10, x, 0.32, z); h.rotation.x = Math.PI / 2; g.add(h); }
-  g.add(box(0.9, 0.25, 0.3, W.mid, 1.6, 0.2, 2.0)); g.add(box(0.82, 0.02, 0.22, 0x3a8fb0, 1.6, 0.31, 2.0));
+  g.add(box(0.9, 0.25, 0.3, tint(St.stone, r), 1.6, 0.2, 2.0)); g.add(box(0.82, 0.02, 0.22, 0x3a8fb0, 1.6, 0.31, 2.0));
   [[0.2, 0.9, 0.4, 0x6b4426], [1.3, 1.4, -1.2, 0x2a1d14], [-0.3, 1.9, 2.3, 0x8a6a48]].forEach(([x, z, ry, c]) => { const h = createHorse(c); h.scale.setScalar(0.85); h.position.set(x, 0.08, z); h.rotation.y = ry; g.add(h); });
   const groom = createPirate(6, { work: 'brush' }); groom.position.set(-0.6, 0.08, 1.2); groom.rotation.y = 0.5; g.add(groom);
   return finish(g, 'Stall');
@@ -885,27 +941,33 @@ export function createStable() {
 /* ---------- Belagerungswerkstatt (2 × 2): Werkhalle mit Katapult im Bau ---------- */
 
 export function createSiegeWorkshop() {
-  const g = new THREE.Group(), r = rng(171);
+  // Stufe 3 (Hafenstadt): Werkhalle auf Kalksteinsockeln mit kupfergrünem Dach und Goldbeschlag
+  const g = new THREE.Group(), r = rng(171), St = Style.STYLE[3], C = Style.COMMON;
   g.add(box(5.4, 0.08, 5.4, 0xa58d63, 0, 0.04, 0));
   // offene Halle
   const hall = new THREE.Group(); hall.position.set(-0.6, 0.08, -0.9); g.add(hall);
-  for (const x of [-1.6, -0.5, 0.6, 1.7]) for (const z of [-1.1, 1.1]) hall.add(box(0.14, 2.0, 0.14, W.dark, x, 1.0, z));
-  for (const z of [-1.1, 1.1]) hall.add(box(3.5, 0.14, 0.14, W.dark, 0.05, 2.0, z));
-  const roof = tiledRoof(3.7, 2.4, 0.9, r, { color: 0x5a3a26, tiles: 12, gable: W.mid }); roof.position.y = 2.05; hall.add(roof);
-  hall.add(boardWallBack(3.5, 2.0, r));
+  for (const x of [-1.6, -0.5, 0.6, 1.7]) for (const z of [-1.1, 1.1]) { hall.add(box(0.26, 0.32, 0.26, St.quoin, x, 0.16, z)); hall.add(box(0.14, 1.7, 0.14, St.beam, x, 1.15, z)); }
+  for (const z of [-1.1, 1.1]) hall.add(box(3.5, 0.14, 0.14, St.beam, 0.05, 2.0, z));
+  hall.add(box(3.5, 0.035, 0.02, St.trim, 0.05, 1.93, 1.18));
+  const roof = tiledRoof(3.7, 2.4, 0.9, r, { color: St.roof, tiles: 12, gable: St.gable }); roof.position.y = 2.05; hall.add(roof);
+  hall.add(mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.03, 12), St.trim)); hall.children.at(-1).rotation.x = Math.PI / 2; hall.children.at(-1).position.set(0, 2.32, 1.23);
+  hall.add(box(0.2, 0.2, 0.02, St.roof, 0, 2.32, 1.25)); hall.children.at(-1).rotation.z = Math.PI / 4;
+  // Rückwand aus Kalkstein mit Eckquadern
+  const back = stoneWall(3.5, 2.0, r, { color: St.wall }); back.position.set(0.05, 0, -1.15); hall.add(back);
+  hall.add(box(3.5, 2.0, 0.02, St.stone, 0.05, 1.0, -1.22));
+  hall.add(box(3.6, 0.08, 0.2, St.quoin, 0.05, 2.0, -1.15));
   // Werkbank, Seilwinde, Werkzeug
-  hall.add(box(1.3, 0.08, 0.5, W.light, -0.9, 0.7, -0.75)); for (const x of [-1.45, -0.35]) hall.add(box(0.07, 0.7, 0.45, W.dark, x, 0.35, -0.75));
-  for (let i = 0; i < 4; i++) hall.add(box(0.03, 0.25, 0.08, W.iron, -1.3 + i * 0.25, 0.86, -0.85));
+  hall.add(box(1.3, 0.08, 0.5, C.woodLight, -0.9, 0.7, -0.75)); for (const x of [-1.45, -0.35]) hall.add(box(0.07, 0.7, 0.45, St.beam, x, 0.35, -0.75));
+  for (let i = 0; i < 4; i++) hall.add(box(0.03, 0.25, 0.08, C.iron, -1.3 + i * 0.25, 0.86, -0.85));
   const kat = createCatapult(); kat.userData.update = null; kat.position.set(0.3, 0, 0.2); kat.rotation.y = 0.3; hall.add(kat);
   // fertiger Mörser und Raketengestell im Hof
   const m = createMortar(); m.userData.auto = false; m.position.set(1.6, 0.08, 1.6); g.add(m);
   const rk = createRocketCart(); rk.userData.auto = false; rk.position.set(-1.0, 0.08, 1.9); rk.rotation.y = -0.4; g.add(rk);
   // Baumstämme, Felsbrocken, Pulverfässer
   const pile = logPile(7, 1.8, 0.12, r); pile.position.set(2.0, 0.08, -1.6); pile.rotation.y = Math.PI / 2; g.add(pile);
-  for (let i = 0; i < 5; i++) { const s = mesh(new THREE.DodecahedronGeometry(0.15 + r() * 0.1), W.stone); s.position.set(0.3 + (i % 3) * 0.3, 0.2, 2.2 + Math.floor(i / 3) * 0.3); g.add(s); }
+  for (let i = 0; i < 5; i++) { const s = mesh(new THREE.DodecahedronGeometry(0.15 + r() * 0.1), tint(St.stone, r, 0.1)); s.position.set(0.3 + (i % 3) * 0.3, 0.2, 2.2 + Math.floor(i / 3) * 0.3); g.add(s); }
   for (const [x, z] of [[-2.2, 0.8], [-2.0, 1.2]]) { const b = createBarrel(0x4a3424); b.position.set(x, 0.08, z); g.add(b); }
   const w1 = createPirate(3, { work: 'hammer' }); w1.position.set(0.2, 0.08, 0.2); w1.rotation.y = 2.4; g.add(w1);
   const w2 = createPirate(8, { work: 'saw' }); w2.position.set(-1.5, 0.08, -1.1); w2.rotation.y = 0.2; g.add(w2);
   return finish(g, 'Belagerungswerkstatt');
 }
-function boardWallBack(w, h, r) { const b = boardWall(w, h, r, 0x8a6a48); b.position.set(0.05, 0, -1.15); return b; }
