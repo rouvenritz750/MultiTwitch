@@ -109,6 +109,7 @@ export function createFxLayer(scene) {
   const live = [];
   return {
     play(id, pos, opts = {}) {
+      if (!PIXEL_FX[id]) id = 'poof'; // fehlt die Effektdatei, gibt es eine Staubwolke
       const o = createPixelFx(id, opts);
       o.position.copy(pos);
       scene.add(o); live.push(o);
