@@ -110,12 +110,103 @@ const ship = createGalleon();
 scene.add(ship);
 
 const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 1500);
-const cam = { target: new THREE.Vector3(0, 1, 14), dist: 42, yaw: Math.PI / 4, pitch: 0.9 };
-function placeCamera() {
-  const { target: t, dist: d, yaw, pitch } = cam;
-  camera.position.set(t.x + Math.sin(yaw) * Math.cos(pitch) * d, t.y + Math.sin(pitch) * d, t.z + Math.cos(yaw) * Math.cos(pitch) * d);
-  camera.lookAt(t);
+// Kamera: cam = aktuelle Werte, camGoal = Zielwerte (Tasten/Knöpfe gleiten weich dorthin)
+const CAM_KEY = 'piraten-imperium-kamera', PITCH = [0.15, 1.5], DIST = [8, 140];
+const cam = { target: new THREE.Vector3(0, 1, 14), dist: 42, yaw: Math.PI / 4, pitch: 0.9, lookY: 1 };
+const camGoal = { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist };
+let camDirty = false;
+try {
+  const s = JSON.parse(localStorage.getItem(CAM_KEY));
+  if (s && isFinite(s.yaw) && isFinite(s.pitch) && isFinite(s.dist)) {
+    camGoal.yaw = cam.yaw = s.yaw;
+    camGoal.pitch = cam.pitch = THREE.MathUtils.clamp(s.pitch, ...PITCH);
+    camGoal.dist = cam.dist = THREE.MathUtils.clamp(s.dist, ...DIST);
+  }
+} catch {}
+// Kamera-Ziel setzen; now = sofort (Ziehen), sonst gleitet die Kamera hin
+function camSet({ yaw = camGoal.yaw, pitch = camGoal.pitch, dist = camGoal.dist } = {}, now = false) {
+  camGoal.yaw = yaw; camGoal.pitch = THREE.MathUtils.clamp(pitch, ...PITCH); camGoal.dist = THREE.MathUtils.clamp(dist, ...DIST);
+  if (now) Object.assign(cam, camGoal);
+  camDirty = true;
 }
+// Geländehöhe unter der Kamera (grob gecacht), Wasser zählt als Boden
+const camGround = new Map(), camRay = new THREE.Raycaster(), camDown = new THREE.Vector3(0, -1, 0), camFrom = new THREE.Vector3();
+function camGroundY(x, z) {
+  const k = Math.round(x) + ',' + Math.round(z);
+  let y = camGround.get(k);
+  if (y === undefined) {
+    camRay.set(camFrom.set(Math.round(x), 80, Math.round(z)), camDown);
+    const h = camRay.intersectObjects(terrains, false)[0];
+    y = Math.max(0.4, h ? h.point.y : 0);
+    if (camGround.size > 20000) camGround.clear();
+    camGround.set(k, y);
+  }
+  return y;
+}
+const camLook = new THREE.Vector3();
+// bei flachem Blick: stehen Palmen oder Häuser zwischen Blickpunkt und Kamera, kippt die Kamera etwas
+// steiler (über die Hindernisse hinweg); reicht das nicht, rückt sie näher heran
+const occRay = new THREE.Raycaster(), occDir = new THREE.Vector3();
+let occT = 0, occDecor = null;
+const occ = { lift: 0, dist: Infinity, goalLift: 0, goalDist: Infinity };
+function occHit(pitch) {
+  occDir.set(Math.sin(cam.yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(cam.yaw) * Math.cos(pitch));
+  occRay.set(camLook.set(cam.target.x, cam.lookY, cam.target.z), occDir); occRay.far = cam.dist; occRay.camera = camera;
+  // nur kleine Dekor-Meshes der Heimatinsel (Palmen, Felsen …) und Gebäude, nicht Wasser/Gelände
+  if (!occDecor) { occDecor = []; island.updateMatrixWorld(true); island.traverse(o => { if (o.isMesh && o.name !== 'terrain') { o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() < 12) occDecor.push(o); } }); }
+  return [...occRay.intersectObjects(occDecor, false), ...occRay.intersectObjects([...objects.values()].map(o => o.group), true)]
+    .sort((a, b) => a.distance - b.distance).find(h => h.distance > 2 && h.object.isMesh && h.object.visible && !h.object.material?.transparent);
+}
+function camOcclusion(dt) {
+  if (cam.pitch > 0.8 || camFly) { occ.goalLift = 0; occ.goalDist = Infinity; }
+  else if ((occT += dt) > 0.15) {
+    occT = 0; occ.goalLift = 0; occ.goalDist = Infinity;
+    let first = null;
+    for (let lift = 0; lift <= 0.4001; lift += 0.1) {
+      const h = occHit(cam.pitch + lift); first ||= h;
+      if (!h) { occ.goalLift = lift; first = null; break; }
+    }
+    if (first) occ.goalDist = Math.max(4, first.distance - 1.5);
+  }
+  // schnell ausweichen, langsam zurück
+  const ease = (cur, goal, up) => cur + (goal - cur) * (1 - Math.exp(-dt * (up ? 8 : 2)));
+  occ.lift = ease(occ.lift, occ.goalLift, occ.goalLift > occ.lift);
+  const cur = Math.min(occ.dist, cam.dist), next = ease(cur, Math.min(occ.goalDist, cam.dist), occ.goalDist < cur);
+  occ.dist = next >= cam.dist - 0.01 ? Infinity : next;
+}
+function placeCamera() {
+  const { target: t, yaw } = cam, pitch = cam.pitch + occ.lift, d = Math.min(cam.dist, occ.dist);
+  camera.position.set(t.x + Math.sin(yaw) * Math.cos(pitch) * d, cam.lookY + Math.sin(pitch) * d, t.z + Math.cos(yaw) * Math.cos(pitch) * d);
+  // nie unter Gelände oder Wasser; bei flachem Blick Blickpunkt etwas anheben
+  const floor = Math.max(camGroundY(camera.position.x, camera.position.z), camGroundY(camera.position.x * 0.9 + t.x * 0.1, camera.position.z * 0.9 + t.z * 0.1)) + 1.2;
+  if (camera.position.y < floor) camera.position.y = floor;
+  camera.lookAt(camLook.set(t.x, cam.lookY, t.z));
+}
+function camUpdate(dt) {
+  // gehaltene Tasten: Q/E drehen, Pfeil hoch/runter oder T/G kippen, +/- zoomen
+  const kd = (...k) => k.some(x => keys.has(x));
+  if (kd('q')) camGoal.yaw += dt * 1.4, camDirty = true;
+  if (kd('e')) camGoal.yaw -= dt * 1.4, camDirty = true;
+  if (kd('arrowup', 't')) camSet({ pitch: camGoal.pitch + dt * 0.9 });
+  if (kd('arrowdown', 'g')) camSet({ pitch: camGoal.pitch - dt * 0.9 });
+  if (kd('+', '=')) camSet({ dist: camGoal.dist * Math.exp(-dt * 1.6) });
+  if (kd('-', '_')) camSet({ dist: camGoal.dist * Math.exp(dt * 1.6) });
+  const k = 1 - Math.exp(-dt * 9);
+  cam.yaw += (camGoal.yaw - cam.yaw) * k;
+  cam.pitch += (camGoal.pitch - cam.pitch) * k;
+  if (!camFly) cam.dist += (camGoal.dist - cam.dist) * k; // beim Anflug steuert camFly die Entfernung
+  // Blickpunkt folgt bei flachem Blick weich dem Gelände unter dem Ziel
+  const low = THREE.MathUtils.clamp((0.6 - cam.pitch) / 0.45, 0, 1);
+  const lookY = cam.target.y + low * (Math.max(0, camGroundY(cam.target.x, cam.target.z) - cam.target.y + 0.6) + cam.dist * 0.05);
+  cam.lookY += (lookY - cam.lookY) * (1 - Math.exp(-dt * 4));
+  camOcclusion(dt);
+  if (compass) compass.style.transform = `rotate(${cam.yaw}rad)`;
+  if (camDirty && (camSaveT += dt) > 0.5) {
+    camSaveT = 0; camDirty = false;
+    try { localStorage.setItem(CAM_KEY, JSON.stringify({ yaw: +camGoal.yaw.toFixed(3), pitch: +camGoal.pitch.toFixed(3), dist: +camGoal.dist.toFixed(2), open: !camCtl?.classList.contains('shut') })); } catch {}
+  }
+}
+let camSaveT = 0;
 
 /* ---------- Raster ---------- */
 
@@ -636,17 +727,23 @@ canvas.addEventListener('pointerdown', e => {
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
-    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: cam.dist }; drag = null; return;
+    // zwei Finger: auseinander = Zoom, drehen = Drehen, gemeinsam hoch/runter = Kippen
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: cam.dist, ang: Math.atan2(b.y - a.y, b.x - a.x), yaw: cam.yaw, my: (a.y + b.y) / 2, pitch: cam.pitch }; drag = null; return;
   }
-  const paint = mode.kind === 'path' && e.button === 0;
-  drag = { x: e.clientX, y: e.clientY, moved: 0, rotate: e.button === 2 || e.button === 1, paint };
+  // rechte oder mittlere Maustaste bzw. Alt + linke: drehen und kippen
+  const rotate = e.button === 2 || e.button === 1 || (e.button === 0 && e.altKey && e.pointerType === 'mouse');
+  const paint = mode.kind === 'path' && e.button === 0 && !rotate;
+  drag = { x: e.clientX, y: e.clientY, moved: 0, rotate, paint };
   if (paint) placePath(cellAt(e));
 });
 canvas.addEventListener('pointermove', e => {
   if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pinch && pointers.size === 2) {
     const [a, b] = [...pointers.values()];
-    cam.dist = THREE.MathUtils.clamp(pinch.dist * pinch.d / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), 14, 140);
+    let da = Math.atan2(b.y - a.y, b.x - a.x) - pinch.ang;
+    da = Math.atan2(Math.sin(da), Math.cos(da));
+    camSet({ dist: pinch.dist * pinch.d / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), yaw: pinch.yaw + da, pitch: pinch.pitch + ((a.y + b.y) / 2 - pinch.my) * 0.006 }, true);
+    camFly = null;
     return;
   }
   if (!drag) return onHover(e);
@@ -655,7 +752,7 @@ canvas.addEventListener('pointermove', e => {
   drag.moved += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY;
   if (drag.moved < 6) return;
   tip.style.display = 'none'; canvas.style.cursor = 'grabbing';
-  if (drag.rotate) { cam.yaw -= dx * 0.008; cam.pitch = THREE.MathUtils.clamp(cam.pitch + dy * 0.005, 0.35, 1.35); return; }
+  if (drag.rotate) { camSet({ yaw: cam.yaw - dx * 0.008, pitch: cam.pitch + dy * 0.005 }, true); return; }
   const k = cam.dist * 0.0016;
   const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw);
   cam.target.x -= (dx * c + dy * s) * k;
@@ -672,14 +769,53 @@ const endPointer = e => {
 };
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
-canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist = THREE.MathUtils.clamp(cam.dist * (1 + Math.sign(e.deltaY) * 0.1), 14, 140); }, { passive: false });
+canvas.addEventListener('wheel', e => { e.preventDefault(); camSet({ dist: camGoal.dist * (1 + Math.sign(e.deltaY) * 0.12) }); }, { passive: false });
 const keys = new Set();
 addEventListener('keydown', e => {
+  if (e.target.closest?.('input, textarea, select')) return;
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') e.preventDefault();
   keys.add(e.key.toLowerCase());
+  if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey) camPreset('north');
   if (e.key === 'Escape') setMode({ kind: 'view' });
   if (e.key.toLowerCase() === 'r' && ghost && mode.kind === 'build') { ghostRot = (ghostRot + 1) % 4; ghost.rotation.y = ghostRot * Math.PI / 2; }
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+addEventListener('blur', () => keys.clear());
+
+// Kamera-Leiste unten rechts: Kippen, Drehen, Zoomen, Ansichten
+const CAM_PRESETS = { top: { pitch: 1.45 }, tilt: { pitch: 0.9, dist: 42 }, low: { pitch: 0.25, dist: 18 } };
+function camPreset(p) {
+  if (p === 'north') return camSet({ yaw: Math.round(camGoal.yaw / (2 * Math.PI)) * 2 * Math.PI });
+  camSet(CAM_PRESETS[p]);
+}
+const CAM_STEP = { up: { pitch: 0.15 }, down: { pitch: -0.15 }, left: { yaw: 0.4 }, right: { yaw: -0.4 }, in: { dist: 0.8 }, out: { dist: 1.25 } };
+function camStep(k) {
+  const s = CAM_STEP[k];
+  camSet({ yaw: camGoal.yaw + (s.yaw || 0), pitch: camGoal.pitch + (s.pitch || 0), dist: camGoal.dist * (s.dist || 1) });
+}
+const camCtl = document.getElementById('camctl'), compass = camCtl?.querySelector('.needle');
+if (camCtl) {
+  let saved = null; try { saved = JSON.parse(localStorage.getItem(CAM_KEY)); } catch {}
+  const setOpen = open => { camCtl.classList.toggle('shut', !open); camCtl.querySelector('[data-cam="toggle"]').setAttribute('aria-expanded', open); };
+  setOpen(typeof saved?.open === 'boolean' ? saved.open : !matchMedia('(max-width: 640px)').matches);
+  // gedrückt halten wiederholt Kippen/Drehen/Zoomen
+  let rep = null;
+  const stop = () => { clearTimeout(rep); rep = null; };
+  camCtl.addEventListener('pointerdown', e => {
+    const b = e.target.closest('[data-step]'); if (!b) return;
+    e.preventDefault(); camStep(b.dataset.step); stop();
+    const again = d => { rep = setTimeout(() => { camStep(b.dataset.step); again(110); }, d); };
+    again(380);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => camCtl.addEventListener(t, stop));
+  camCtl.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.step) { if (e.detail === 0) camStep(b.dataset.step); return; } // Tastatur (Enter/Leertaste)
+    if (b.dataset.cam === 'toggle') { setOpen(camCtl.classList.contains('shut')); camDirty = true; return; }
+    if (b.dataset.cam) camPreset(b.dataset.cam);
+  });
+}
+if (location.search.includes('debug')) window.__cam = { cam, camGoal, camera, camSet, camGroundY, occ };
 
 /* ---------- Inseln: besiedeln, erobern, ansteuern ---------- */
 
@@ -1669,9 +1805,8 @@ const t0 = performance.now(); let last = t0;
 let hudTick = 0, saveTick = 0;
 function frame() {
   const nowT = performance.now(), dt = Math.min((nowT - last) / 1000, 0.1), t = (nowT - t0) / 1000; last = nowT;
-  if (keys.has('q')) cam.yaw += dt * 1.4;
-  if (keys.has('e')) cam.yaw -= dt * 1.4;
-  if (camFly) { camFly.t = Math.min(1, camFly.t + dt / 1.2); const k = camFly.t * camFly.t * (3 - 2 * camFly.t); cam.target.lerpVectors(camFly.from, camFly.to, k); cam.dist = THREE.MathUtils.lerp(camFly.d0, camFly.d1, k); if (camFly.t >= 1) camFly = null; }
+  camUpdate(dt);
+  if (camFly) { camFly.t = Math.min(1, camFly.t + dt / 1.2); const k = camFly.t * camFly.t * (3 - 2 * camFly.t); cam.target.lerpVectors(camFly.from, camFly.to, k); camGoal.dist = cam.dist = THREE.MathUtils.lerp(camFly.d0, camFly.d1, k); if (camFly.t >= 1) camFly = null; }
   placeCamera();
   sun.position.set(cam.target.x + 40, 60, cam.target.z + 25); sun.target.position.set(cam.target.x, 0, cam.target.z);
   island.userData.update(t);
