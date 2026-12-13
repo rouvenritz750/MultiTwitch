@@ -82,7 +82,8 @@
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
 <script type="module">
   import * as THREE from 'three';
-  import { createIsland, createShip, createSky, addLights } from './shared/models.js';
+  import { createIsland, createSky, addLights } from './shared/models.js';
+  import { createSloop } from './shared/models-detail.js';
   const canvas = document.getElementById('hero');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -94,7 +95,7 @@
   addLights(scene, { shadowSize: 45 });
   const island = createIsland();
   scene.add(island);
-  const ship = createShip(); scene.add(ship);
+  const ship = createSloop(); ship.scale.setScalar(1.4); scene.add(ship);
   const camera = new THREE.PerspectiveCamera(32, 1, 0.5, 1500);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   function resize() {

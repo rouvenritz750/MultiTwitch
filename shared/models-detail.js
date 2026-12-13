@@ -10,91 +10,12 @@
 //   Anker, Steuerrad, sich blähende Segel mit Flicken, wehende Totenkopf-Flagge, Seegang.
 // – Insel: Totenkopf-Felsen mit Höhle, Wasserfall, Lagune, Wrack, Fackeln, kreisende Möwen.
 import * as THREE from 'three';
-import { mat, rng, createChest, createBarrel } from './models.js';
-
-/* ---------- Grundbausteine ---------- */
-
-function mesh(geo, m) {
-  const o = new THREE.Mesh(geo, typeof m === 'number' ? mat(m) : m);
-  o.castShadow = true; o.receiveShadow = true;
-  return o;
-}
-function box(w, h, d, m, x = 0, y = 0, z = 0) { const o = mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); return o; }
-function cyl(rt, rb, h, m, seg = 8, x = 0, y = 0, z = 0) { const o = mesh(new THREE.CylinderGeometry(rt, rb, h, seg), m); o.position.set(x, y, z); return o; }
-const tint = (hex, r, amt = 0.12) => new THREE.Color(hex).offsetHSL(0, 0, (r() - 0.5) * amt).getHex();
-const glow = (c = 0xffb347, i = 1.6) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: i, flatShading: true });
-const vcMat = (opts = {}) => new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, ...opts });
-
-const W = { dark: 0x4a2f1a, mid: 0x7a5230, light: 0xa0703f, pale: 0xc29a66, stone: 0x8f8a80, stone2: 0x6e6a63,
-  plaster: 0xe8dcc0, straw: 0xd6b25c, straw2: 0xb38d3e, red: 0xa3302a, iron: 0x2f2f33, gold: 0xe8b83a, rope: 0xc9b38a };
-
-// Rauchsäule
-function smoke(n = 9, height = 2.6) {
-  const g = new THREE.Group(); g.userData.noBounds = true;
-  const puffs = [];
-  for (let i = 0; i < n; i++) {
-    const m = new THREE.MeshStandardMaterial({ color: 0xdedad4, transparent: true, opacity: 0.6, flatShading: true, depthWrite: false });
-    const p = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 0), m); g.add(p); puffs.push(p);
-  }
-  g.userData.update = t => puffs.forEach((p, i) => {
-    const k = (t * 0.28 + i / n) % 1;
-    p.position.set(Math.sin(k * 5 + i) * 0.15 + k * 0.5, k * height, Math.cos(k * 4 + i) * 0.12);
-    p.scale.setScalar(0.5 + k * 2.2); p.material.opacity = 0.55 * (1 - k); p.rotation.set(k * 3, i, k * 2);
-  });
-  return g;
-}
-
-// Laterne mit Flackern
-function lantern(x = 0, y = 0, z = 0) {
-  const g = new THREE.Group(); g.position.set(x, y, z);
-  g.add(box(0.22, 0.04, 0.22, W.iron, 0, 0.17, 0)); g.add(box(0.26, 0.04, 0.26, W.iron, 0, -0.15, 0));
-  const glass = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.28, 0.18), glow(0xffc35a, 2)); g.add(glass);
-  for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) g.add(box(0.03, 0.32, 0.03, W.iron, a * 0.1, 0, b * 0.1));
-  const cap = mesh(new THREE.ConeGeometry(0.17, 0.14, 4), W.iron); cap.position.y = 0.25; cap.rotation.y = Math.PI / 4; g.add(cap);
-  g.userData.update = t => { glass.material.emissiveIntensity = 1.6 + Math.sin(t * 13) * 0.25 + Math.sin(t * 7.3) * 0.2; };
-  return g;
-}
-
-// Totenkopf-Flagge als Textur
-let jollyTex;
-function jollyRoger() {
-  if (jollyTex) return jollyTex;
-  const c = document.createElement('canvas'); c.width = 256; c.height = 160;
-  const x = c.getContext('2d');
-  x.fillStyle = '#151313'; x.fillRect(0, 0, 256, 160);
-  x.fillStyle = '#f1ece0'; x.strokeStyle = '#f1ece0'; x.lineCap = 'round';
-  x.lineWidth = 16; x.beginPath(); x.moveTo(78, 128); x.lineTo(178, 46); x.moveTo(78, 46); x.lineTo(178, 128); x.stroke();
-  for (const [a, b] of [[72, 122], [72, 134], [184, 40], [184, 52], [72, 40], [72, 52], [184, 122], [184, 134]]) { x.beginPath(); x.arc(a, b, 10, 0, 7); x.fill(); }
-  x.beginPath(); x.arc(128, 74, 36, 0, 7); x.fill(); x.fillRect(108, 92, 40, 26);
-  x.fillStyle = '#151313'; x.beginPath(); x.arc(114, 72, 10, 0, 7); x.arc(142, 72, 10, 0, 7); x.fill();
-  x.beginPath(); x.moveTo(128, 82); x.lineTo(122, 94); x.lineTo(134, 94); x.fill();
-  for (let i = 0; i < 4; i++) x.fillRect(113 + i * 9, 106, 3, 12);
-  jollyTex = new THREE.CanvasTexture(c); jollyTex.colorSpace = THREE.SRGBColorSpace;
-  return jollyTex;
-}
-function wavingFlag(w = 1.4, h = 0.9) {
-  const geo = new THREE.PlaneGeometry(w, h, 12, 4); geo.translate(w / 2, 0, 0);
-  const base = geo.attributes.position.array.slice();
-  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: jollyRoger(), side: THREE.DoubleSide, roughness: 0.9 }));
-  m.castShadow = true;
-  m.userData.update = t => {
-    const a = geo.attributes.position.array;
-    for (let i = 0; i < a.length; i += 3) { const u = base[i] / w; a[i + 2] = Math.sin(base[i] * 4 - t * 7) * 0.12 * u; a[i + 1] = base[i + 1] - u * u * 0.08; }
-    geo.attributes.position.needsUpdate = true; geo.computeVertexNormals();
-  };
-  return m;
-}
-function collectUpdates(g) {
-  const list = [];
-  g.traverse(o => { if (o !== g && o.userData.update) list.push(o.userData.update); });
-  const own = g.userData.update;
-  g.userData.update = t => { own?.(t); list.forEach(u => u(t)); };
-  return g;
-}
+import { mat, rng, mesh, box, cyl, tint, glow, vcMat, W, lantern, wavingFlag, collectUpdates, createChest, createBarrel, bake } from './kit.js';
+import { createPalm } from './nature.js';
 
 /* ---------- Rumpf (Loft aus Querschnitten) ---------- */
 
-function makeHull({ L = 12, W: hw = 1.9, D = 1.1, deck = 1.3, bowRise = 0.45, sternRise = 0.6, transom = 0.85, nS = 44, nP = 26, color }) {
+export function makeHull({ L = 12, W: hw = 1.9, D = 1.1, deck = 1.3, bowRise = 0.45, sternRise = 0.6, transom = 0.85, nS = 44, nP = 26, color }) {
   const xB = L / 2, xS = -L / 2, bowStart = L * 0.17, sternStart = -L * 0.33;
   const halfW = x => {
     if (x > bowStart) { const k = (x - bowStart) / (xB - bowStart); return Math.max(0.04, hw * Math.sqrt(Math.max(0, 1 - Math.pow(k, 1.7)))); }
@@ -256,7 +177,7 @@ export function createGalleon() {
   // Ruder
   g.add(box(0.5, 1.9, 0.1, W.dark, sx - 0.12, -0.05, 0));
   // Steuerrad
-  const wheel = new THREE.Group(); wheel.position.set(-3.9, 2.35, 0); wheel.rotation.y = Math.PI / 2;
+  const wheel = new THREE.Group(); wheel.userData.noBake = true; wheel.position.set(-3.9, 2.35, 0); wheel.rotation.y = Math.PI / 2;
   wheel.add(mesh(new THREE.TorusGeometry(0.36, 0.04, 6, 16), W.mid));
   for (let i = 0; i < 8; i++) { const sp = box(0.03, 0.95, 0.03, W.pale); sp.rotation.z = i * Math.PI / 8; wheel.add(sp); }
   wheel.add(cyl(0.08, 0.08, 0.12, W.dark, 8)); wheel.children.at(-1).rotation.x = Math.PI / 2;
@@ -317,312 +238,65 @@ export function createGalleon() {
   const rig = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(rigging), new THREE.LineBasicMaterial({ color: 0x3b2c1d }));
   g.add(rig);
   // Deckausstattung
-  for (const [x, z] of [[1.6, 0.9], [1.9, 0.6], [-2.4, -1.0]]) { const b = createBarrel(); b.scale.setScalar(0.7); b.position.set(x, 1.05, z); g.add(b); }
+  for (const [x, z] of [[1.6, 0.9], [1.9, 0.6], [-2.4, -1.0]]) { const b = createBarrel(); b.position.set(x, 1.05, z); g.add(b); }
   g.add(box(0.6, 0.45, 0.6, W.pale, -2.0, 1.28, 1.0));
   const coil = mesh(new THREE.TorusGeometry(0.22, 0.07, 5, 12), W.rope); coil.rotation.x = Math.PI / 2; coil.position.set(0.9, 1.1, -1.1); g.add(coil);
   g.add(box(1.0, 0.12, 0.8, W.mid, 1.2, 1.1, -0.2)); // Ladeluke
   for (let i = 0; i < 4; i++) g.add(box(0.04, 0.13, 0.8, W.dark, 0.8 + i * 0.27, 1.11, -0.2));
-  g.userData.name = 'Galeone (Detail)';
+  g.userData.name = 'Galeone';
   g.userData.update = t => { g.rotation.z = Math.sin(t * 0.8) * 0.035; g.rotation.x = Math.sin(t * 0.55) * 0.025; g.position.y = Math.sin(t * 1.1) * 0.06; wheel.rotation.x = Math.sin(t * 0.4) * 0.5; };
+  bake(g);
   return collectUpdates(g);
 }
 
-/* ---------- Detail-Palme ---------- */
+/* ---------- Schaluppe (kleines, schnelles Piratenschiff) ---------- */
 
-function frondGeometry(len, droop, r, dry = false) {
-  const n = 14, pos = [], cols = [];
-  const rib = s => new THREE.Vector3(s * len, len * (0.32 * s - droop * s * s), 0);
-  const green = [new THREE.Color(dry ? 0xa07a3c : 0x3f9a34), new THREE.Color(dry ? 0x7d5a2a : 0x2c7a28), new THREE.Color(dry ? 0xc2a060 : 0x6cc04a)];
-  for (let i = 0; i < n; i++) {
-    const s0 = i / n, s1 = (i + 1) / n, p0 = rib(s0), p1 = rib(s1);
-    const wid = len * 0.32 * Math.pow(Math.sin(Math.PI * Math.min(1, s0 * 1.1 + 0.05)), 0.7);
-    for (const side of [1, -1]) {
-      const tip = p0.clone().add(new THREE.Vector3(len * 0.09, -len * 0.08 - wid * 0.25, side * wid));
-      for (const p of side > 0 ? [p0, p1, tip] : [p0, tip, p1]) pos.push(p.x, p.y, p.z);
-      const c0 = green[1], c1 = (i + (side > 0 ? 0 : 1)) % 2 ? green[0] : green[2];
-      for (const c of [c0, c0, c1]) cols.push(c.r, c.g, c.b);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-  geo.computeVertexNormals();
-  return geo;
-}
-const frondMat = vcMat({ side: THREE.DoubleSide, roughness: 0.8 });
-
-export function createPalmHD(seed = 3, height = 6) {
-  const g = new THREE.Group(), r = rng(seed);
-  const lean = 1.2 + r() * 1.2, dir = r() * Math.PI * 2;
-  const curve = new THREE.CubicBezierCurve3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, height * 0.4, 0),
-    new THREE.Vector3(Math.cos(dir) * lean * 0.6, height * 0.75, Math.sin(dir) * lean * 0.6), new THREE.Vector3(Math.cos(dir) * lean, height, Math.sin(dir) * lean));
-  const segs = 14, up = new THREE.Vector3(0, 1, 0);
-  const trunk = new THREE.Group(); g.add(trunk);
-  for (let i = 0; i < segs; i++) {
-    const t0 = i / segs, t1 = (i + 1) / segs;
-    const a = curve.getPoint(t0), b = curve.getPoint(t1), len = a.distanceTo(b);
-    const rad = 0.32 - t0 * 0.14;
-    const s = mesh(new THREE.CylinderGeometry(rad * 0.92, rad * 1.12, len * 1.04, 8), tint(i % 2 ? 0x8d6a45 : 0x7a5a38, r, 0.08));
-    s.position.copy(a).lerp(b, 0.5);
-    s.quaternion.setFromUnitVectors(up, b.clone().sub(a).normalize());
-    trunk.add(s);
-  }
-  // Wurzelansatz
-  const root = mesh(new THREE.CylinderGeometry(0.34, 0.55, 0.4, 8), 0x6b4d30); root.position.y = 0.15; g.add(root);
-  const crown = new THREE.Group(); crown.position.copy(curve.getPoint(1)); g.add(crown);
-  crown.add(mesh(new THREE.IcosahedronGeometry(0.3, 0), 0x6b5a2c));
-  const fronds = [];
-  const n = 9;
-  for (let i = 0; i < n + 2; i++) {
-    const dry = i >= n;
-    const pivot = new THREE.Group();
-    pivot.rotation.y = (i / n) * Math.PI * 2 + r() * 0.4;
-    const tilt = new THREE.Group(); tilt.rotation.z = dry ? -1.1 : 0.35 - r() * 0.5;
-    const f = new THREE.Mesh(frondGeometry(2.6 + r() * 0.8, dry ? 1.4 : 0.75 + r() * 0.3, r, dry), frondMat);
-    f.castShadow = true;
-    tilt.add(f); pivot.add(tilt); crown.add(pivot);
-    fronds.push({ tilt, base: tilt.rotation.z, ph: r() * 6 });
-  }
-  for (let i = 0; i < 4; i++) {
-    const c = mesh(new THREE.SphereGeometry(0.2, 7, 5), i % 2 ? 0x5b3d1f : 0x7a8a2a);
-    c.position.set(Math.cos(i * 1.7) * 0.25, -0.25, Math.sin(i * 1.7) * 0.25); crown.add(c);
-  }
-  g.userData.name = 'Palme (Detail)';
-  g.userData.update = t => {
-    const w = Math.sin(t * 0.9 + seed) * 0.5 + Math.sin(t * 2.3 + seed) * 0.2;
-    trunk.rotation.z = w * 0.012; crown.rotation.z = w * 0.05; crown.position.copy(curve.getPoint(1)); crown.position.x += w * 0.08;
-    fronds.forEach(f => { f.tilt.rotation.z = f.base + Math.sin(t * 2.2 + f.ph) * 0.07 + w * 0.05; });
-  };
-  return g;
-}
-
-/* ---------- Detail-Taverne ---------- */
-
-function signTexture(text) {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 160; const x = c.getContext('2d');
-  x.fillStyle = '#6b4426'; x.fillRect(0, 0, 256, 160);
-  for (let i = 0; i < 5; i++) { x.fillStyle = '#0002'; x.fillRect(0, i * 32 + 30, 256, 2); }
-  x.strokeStyle = '#2b1a0e'; x.lineWidth = 10; x.strokeRect(5, 5, 246, 150);
-  x.fillStyle = '#e8b83a'; x.font = 'bold 30px Georgia, serif'; x.textAlign = 'center'; x.fillText(text, 128, 52);
-  x.fillStyle = '#d8d0c0'; x.fillRect(104, 72, 40, 54); x.fillStyle = '#e8b83a'; x.fillRect(108, 80, 32, 42);
-  x.strokeStyle = '#d8d0c0'; x.lineWidth = 8; x.beginPath(); x.arc(148, 98, 14, -1.2, 1.2); x.stroke();
-  x.fillStyle = '#fff'; x.beginPath(); x.ellipse(124, 72, 24, 9, 0, 0, 7); x.fill();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-
-function window2(x, y, z, ry, { w = 0.5, h = 0.6, shutters = true, r } = {}) {
-  const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry;
-  g.add(box(w, h, 0.06, glow(0xffb75a, 1.1)));
-  g.add(box(w + 0.12, 0.08, 0.12, W.dark, 0, h / 2 + 0.04, 0.02)); g.add(box(w + 0.16, 0.08, 0.16, W.dark, 0, -h / 2 - 0.04, 0.04));
-  g.add(box(0.06, h, 0.1, W.dark, -w / 2 - 0.03, 0, 0.02)); g.add(box(0.06, h, 0.1, W.dark, w / 2 + 0.03, 0, 0.02));
-  g.add(box(0.04, h, 0.08, W.dark, 0, 0, 0.03)); g.add(box(w, 0.04, 0.08, W.dark, 0, 0, 0.03));
-  if (shutters) for (const s of [-1, 1]) {
-    const p = new THREE.Group(); p.position.set(s * (w / 2 + 0.06), 0, 0.05); p.rotation.y = s * (1.9 + (r ? r() * 0.5 : 0));
-    const sh = box(w / 2, h, 0.04, tint(0x3c6f6a, r || Math.random, 0.1), s * w / 4, 0, 0); p.add(sh);
-    p.add(box(w / 2 - 0.06, 0.05, 0.05, W.dark, s * w / 4, h * 0.3, 0.03)); p.add(box(w / 2 - 0.06, 0.05, 0.05, W.dark, s * w / 4, -h * 0.3, 0.03));
-    g.add(p);
-  }
-  return g;
-}
-
-export function createTavernHD() {
-  const g = new THREE.Group(), r = rng(11);
-  const Wd = 4.2, Dp = 3.4, H1 = 1.7, H2 = 1.5;
-  g.add(box(Wd + 0.4, 0.3, Dp + 0.4, W.stone2, 0, 0.15, 0));
-  // Erdgeschoss aus Stein
-  g.add(box(Wd, H1, Dp, W.stone, 0, 0.3 + H1 / 2, 0));
-  for (const [cx, cz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) for (let y = 0.45, k = 0; y < H1 + 0.2; y += 0.3, k++) {
-    const long = k % 2 === 0;
-    g.add(box(long ? 0.5 : 0.3, 0.26, long ? 0.3 : 0.5, tint(0xb0aa9c, r), cx * (Wd / 2 - (long ? 0.2 : 0.1)), y, cz * (Dp / 2 - (long ? 0.1 : 0.2))));
-  }
-  for (let i = 0; i < 26; i++) {
-    const face = i % 2 ? 1 : -1, sx = (r() - 0.5) * (Wd - 0.8), sy = 0.5 + r() * (H1 - 0.4);
-    g.add(box(0.3 + r() * 0.25, 0.16 + r() * 0.1, 0.06, tint(W.stone, r, 0.2), sx, sy, face * (Dp / 2 + 0.02)));
-  }
-  // Obergeschoss: Fachwerk, leicht schief und überstehend
-  const up = new THREE.Group(); up.position.y = 0.3 + H1; up.rotation.z = 0.018; up.rotation.y = 0.012; g.add(up);
-  const UW = Wd + 0.4, UD = Dp + 0.4;
-  up.add(box(UW + 0.1, 0.16, UD + 0.1, W.dark, 0, 0.08, 0));
-  up.add(box(UW, H2, UD, W.plaster, 0, 0.16 + H2 / 2, 0));
-  const beam = (w, h, d, x, y, z, rot = 0, axis = 'z') => { const b = box(w, h, d, W.dark, x, y, z); b.rotation[axis] = rot; up.add(b); };
-  for (const s of [1, -1]) {
-    for (let i = 0; i <= 5; i++) beam(0.12, H2, 0.06, -UW / 2 + i * UW / 5, 0.16 + H2 / 2, s * (UD / 2 + 0.02));
-    beam(UW, 0.12, 0.06, 0, 0.16 + H2, s * (UD / 2 + 0.02));
-    for (const i of [0, 4]) beam(0.1, Math.hypot(UW / 5, H2) * 0.98, 0.05, -UW / 2 + (i + 0.5) * UW / 5, 0.16 + H2 / 2, s * (UD / 2 + 0.04), (i ? -1 : 1) * Math.atan2(UW / 5, H2));
-    for (let i = 0; i <= 4; i++) beam(0.06, H2, 0.12, s * (UW / 2 + 0.02), 0.16 + H2 / 2, -UD / 2 + i * UD / 4);
-    beam(0.06, 0.12, UD, s * (UW / 2 + 0.02), 0.16 + H2, 0);
-  }
-  // Fenster
-  for (const x of [-1.3, 1.3]) g.add(window2(x, 1.2, Dp / 2 + 0.03, 0, { r }));
-  for (const x of [-1.25, 0, 1.25]) up.add(window2(x * 1.15 - 0.15, 0.95, UD / 2 + 0.05, 0, { w: 0.45, h: 0.55, r }));
-  up.add(window2(UW / 2 + 0.05, 0.95, 0, Math.PI / 2, { w: 0.45, h: 0.55, r }));
-  g.add(window2(-Wd / 2 - 0.03, 1.2, 0, -Math.PI / 2, { r }));
-  // Tür mit Rundbogen
-  g.add(box(0.85, 1.05, 0.1, W.dark, 0, 0.82, Dp / 2 + 0.03));
-  const arch = mesh(new THREE.CylinderGeometry(0.425, 0.425, 0.1, 12, 1, false, -Math.PI / 2, Math.PI), W.dark);
-  arch.rotation.x = Math.PI / 2; arch.position.set(0, 1.35, Dp / 2 + 0.03); g.add(arch);
-  for (let i = 0; i < 4; i++) g.add(box(0.03, 1.2, 0.02, 0x3a2414, -0.3 + i * 0.2, 0.9, Dp / 2 + 0.09));
-  for (const y of [0.55, 1.15]) g.add(box(0.8, 0.06, 0.03, W.iron, 0, y, Dp / 2 + 0.1));
-  for (let i = 0; i < 9; i++) { const a = Math.PI * i / 8; g.add(box(0.14, 0.2, 0.12, tint(0xb0aa9c, r), Math.cos(a) * 0.55, 1.35 + Math.sin(a) * 0.55, Dp / 2 + 0.04)); }
-  g.add(box(1.1, 0.12, 0.5, W.stone2, 0, 0.36, Dp / 2 + 0.3));
-  g.add(lantern(0.75, 1.65, Dp / 2 + 0.2));
-  // Dach mit Schindeln
-  const roofG = new THREE.Group(); roofG.position.y = 0.16 + H2; up.add(roofG);
-  const RH = 1.7, half = UW / 2 + 0.3, slope = Math.hypot(half, RH), ang = Math.atan2(RH, half);
-  for (const s of [1, -1]) {
-    const rows = Math.ceil(slope / 0.26);
-    for (let i = 0; i < rows; i++) {
-      const d = slope - i * 0.26 - 0.13;
-      const cx = s * (half - Math.cos(ang) * (slope - d)), cy = Math.sin(ang) * (slope - d);
-      const strip = new THREE.Group(); strip.position.set(cx, cy, 0); strip.rotation.z = s * -ang;
-      const cols = 9;
-      for (let k = 0; k < cols; k++) {
-        const t = box(0.3, 0.06, (UD + 0.5) / cols - 0.02, tint(i % 2 ? 0x9e3b2a : 0xb04a33, r, 0.16), 0, 0, -(UD + 0.5) / 2 + (k + 0.5) * (UD + 0.5) / cols + (i % 2) * 0.08);
-        t.rotation.z = (r() - 0.5) * 0.08; strip.add(t);
-      }
-      roofG.add(strip);
-    }
-  }
-  const ridge = box(0.22, 0.18, UD + 0.6, W.dark, 0, RH + 0.05, 0); roofG.add(ridge);
-  for (const s of [1, -1]) {
-    const tri = new THREE.Shape(); tri.moveTo(-UW / 2, 0); tri.lineTo(UW / 2, 0); tri.lineTo(0, RH - 0.05); tri.closePath();
-    const gable = mesh(new THREE.ShapeGeometry(tri), mat(W.plaster, { side: THREE.DoubleSide })); gable.position.z = s * UD / 2; roofG.add(gable);
-    const b1 = box(0.1, slope * 0.92, 0.07, W.dark, -UW / 4, RH / 2, s * (UD / 2 + 0.03)); b1.rotation.z = -(Math.PI / 2 - ang); roofG.add(b1);
-    const b2 = b1.clone(); b2.position.x = UW / 4; b2.rotation.z = Math.PI / 2 - ang; roofG.add(b2);
-    roofG.add(box(0.1, RH * 0.8, 0.07, W.dark, 0, RH * 0.4, s * (UD / 2 + 0.03)));
-  }
-  // Schornstein mit Rauch
-  const ch = new THREE.Group(); ch.position.set(1.3, 0, -0.6); g.add(ch);
-  for (let y = 2.0, i = 0; y < 5.4; y += 0.28, i++) ch.add(box(0.62 + (r() - 0.5) * 0.06, 0.26, 0.62, tint(W.stone, r, 0.2), (r() - 0.5) * 0.04, y, 0));
-  ch.add(box(0.75, 0.12, 0.75, W.stone2, 0, 5.45, 0));
-  const sm = smoke(); sm.position.set(1.3, 5.6, -0.6); g.add(sm);
-  // Schwingendes Schild
-  const arm = box(1.1, 0.08, 0.08, W.iron, Wd / 2 + 0.35, 2.4, Dp / 2 + 0.25); g.add(arm);
-  const brace = box(0.06, 0.6, 0.06, W.iron, Wd / 2 + 0.05, 2.15, Dp / 2 + 0.25); brace.rotation.z = 0.8; g.add(brace);
-  const sign = new THREE.Group(); sign.position.set(Wd / 2 + 0.6, 2.36, Dp / 2 + 0.25); g.add(sign);
-  const board = mesh(new THREE.BoxGeometry(0.9, 0.56, 0.06), [mat(W.dark), mat(W.dark), mat(W.dark), mat(W.dark),
-    new THREE.MeshStandardMaterial({ map: signTexture('Zum Rumfass') }), new THREE.MeshStandardMaterial({ map: signTexture('Zum Rumfass') })]);
-  board.position.y = -0.45; board.rotation.y = Math.PI / 2; sign.add(board);
-  for (const z of [-0.3, 0.3]) sign.add(box(0.02, 0.17, 0.02, W.iron, 0, -0.09, z));
-  // Requisiten
-  const props = [[-1.7, 2.1, 0.8], [-1.25, 2.15, 0.75], [-1.5, 2.6, 0.75]];
-  props.forEach(([x, z, s], i) => { const b = createBarrel(); b.scale.setScalar(s); b.position.set(x, i === 2 ? 0.3 + 0.62 : 0.3, z); g.add(b); });
-  g.add(box(0.6, 0.6, 0.6, W.pale, 1.7, 0.6, 2.2)); g.add(box(0.4, 0.4, 0.4, W.light, 1.6, 1.1, 2.15));
-  g.add(box(1.2, 0.08, 0.35, W.mid, 1.0, 0.65, 2.0));
-  for (const x of [0.55, 1.45]) g.add(box(0.08, 0.35, 0.3, W.dark, x, 0.47, 2.0));
-  for (const x of [0.8, 1.2]) g.add(cyl(0.06, 0.06, 0.14, W.pale, 8, x, 0.76, 2.0));
-  g.userData.name = 'Taverne (Detail)';
-  g.userData.update = t => { sign.rotation.x = Math.sin(t * 1.6) * 0.18 + Math.sin(t * 0.7) * 0.06; };
+export function createSloop() {
+  const g = new THREE.Group(), r = rng(9);
+  const H = makeHull({ L: 6.4, W: 1.1, D: 0.7, deck: 0.75, bowRise: 0.3, sternRise: 0.25, transom: 0.8, nS: 32, nP: 18,
+    color: plankColor(1, { wales: [[0.3, 0.38, 0x2b1a0e], [0.68, 0.76, 0x3c6f6a]], below: -0.3, belowColor: 0x2b2b2b }) });
+  g.add(H.mesh);
+  const { halfW, top, zAt } = H;
+  const outline = new THREE.Shape(); const xs = [];
+  for (let x = -3.15; x <= 3.1; x += 0.2) xs.push(x);
+  xs.forEach((x, i) => i ? outline.lineTo(x, halfW(x) * 0.96) : outline.moveTo(x, halfW(x) * 0.96));
+  [...xs].reverse().forEach(x => outline.lineTo(x, -halfW(x) * 0.96));
+  const dg = new THREE.ShapeGeometry(outline); dg.rotateX(Math.PI / 2);
+  const deck = mesh(dg, mat(0xb08550, { side: THREE.DoubleSide })); deck.position.y = 0.6; g.add(deck);
+  for (let x = -3; x <= 3; x += 0.35) for (const s of [1, -1]) g.add(box(0.05, 0.2, 0.05, W.pale, x, top(x) + 0.1, s * zAt(x, top(x)) * 0.96));
+  // Mast mit Gaffelsegel, Toppsegel und Klüver
+  g.add(cyl(0.06, 0.1, 6.2, W.dark, 8, 0.6, 0.6 + 3.1, 0));
+  g.add(triSail([[0.5, 1.2, 0], [0.5, 5.6, 0], [-2.9, 1.35, 0]], 0.35, 2));
+  const boom = cyl(0.04, 0.04, 3.5, W.dark, 6, -1.15, 1.2, 0); boom.rotation.z = Math.PI / 2; g.add(boom);
+  const ts = squareSail(1.6, 1.0, 0.25, 5, r); ts.rotation.y = Math.PI / 2; ts.position.set(0.7, 5.3, 0); g.add(ts);
+  const yard = cyl(0.03, 0.03, 1.9, W.dark, 6, 0.65, 5.8, 0); yard.rotation.x = Math.PI / 2; g.add(yard);
+  const bsp = cyl(0.04, 0.07, 2.2, W.dark, 6, 4.0, 1.05, 0); bsp.rotation.z = -Math.PI / 2 + 0.25; g.add(bsp);
+  g.add(triSail([[0.75, 5.4, 0], [5.0, 1.3, 0], [0.9, 1.0, 0]], 0.3, 6));
+  const f = wavingFlag(0.8, 0.5); f.position.set(0.6, 6.7, 0); f.rotation.y = Math.PI; g.add(f);
+  g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(0.6, 5.6, 0), new THREE.Vector3(0.4, top(0.4), 1.05), new THREE.Vector3(0.6, 5.6, 0), new THREE.Vector3(0.4, top(0.4), -1.05),
+    new THREE.Vector3(0.6, 6.4, 0), new THREE.Vector3(-3.2, 1.0, 0)]), new THREE.LineBasicMaterial({ color: 0x3b2c1d })));
+  for (const s of [1, -1]) { const c = cyl(0.06, 0.08, 0.45, W.iron, 8, -0.6, 0.85, s * 0.9); c.rotation.x = Math.PI / 2; g.add(c); g.add(box(0.36, 0.22, 0.3, W.dark, -0.6, 0.72, s * 0.7)); }
+  const tiller = box(1.0, 0.05, 0.05, W.dark, -2.8, 0.85, 0); tiller.rotation.z = 0.15; g.add(tiller);
+  g.add(box(0.35, 1.0, 0.06, W.dark, -3.25, 0.1, 0));
+  for (const [x, z] of [[1.6, 0.4], [1.95, 0.2]]) { const b = createBarrel(); b.position.set(x, 0.6, z); g.add(b); }
+  g.userData.name = 'Schaluppe';
+  g.userData.update = t => { g.rotation.z = Math.sin(t * 1.0) * 0.04; g.rotation.x = Math.sin(t * 0.7) * 0.03; g.position.y = Math.sin(t * 1.3) * 0.05; };
+  bake(g);
   return collectUpdates(g);
 }
 
-/* ---------- Fischerhütte auf Stelzen ---------- */
+export function createRowboat() { const b = rowboat(rng(3)); b.userData.name = 'Ruderboot'; b.userData.update = t => { b.rotation.z = Math.sin(t * 1.2) * 0.04; }; return b; }
 
-function plankWall(w, h, axis, r, color = W.light) {
-  const g = new THREE.Group(), n = Math.round(h / 0.22);
-  for (let i = 0; i < n; i++) {
-    const p = box(w + (r() - 0.5) * 0.15, 0.2, 0.07, tint(color, r, 0.2), (r() - 0.5) * 0.05, 0.11 + i * 0.22, (r() - 0.5) * 0.02);
-    p.rotation.z = (r() - 0.5) * 0.04; g.add(p);
-  }
-  if (axis === 'x') g.rotation.y = Math.PI / 2;
-  return g;
-}
-function thatchRoof(w, d, h, r) {
-  const g = new THREE.Group();
-  for (let l = 0; l < 3; l++) {
-    const k = 1 - l * 0.14;
-    const s = new THREE.Shape(); s.moveTo(-w / 2 * k - 0.35, 0); s.lineTo(w / 2 * k + 0.35, 0); s.lineTo(0, h * k); s.closePath();
-    const geo = new THREE.ExtrudeGeometry(s, { depth: d + 0.7 - l * 0.12, bevelEnabled: false });
-    geo.translate(0, 0, -(d + 0.7 - l * 0.12) / 2);
-    const m = mesh(geo, l % 2 ? W.straw2 : W.straw); m.position.y = l * 0.22; g.add(m);
-  }
-  // Ausgefranste Traufe
-  for (const s of [1, -1]) for (let z = -(d + 0.7) / 2; z <= (d + 0.7) / 2; z += 0.18) {
-    const c = mesh(new THREE.ConeGeometry(0.1, 0.35 + r() * 0.2, 4), tint(W.straw, r, 0.15));
-    c.rotation.z = Math.PI; c.position.set(s * (w / 2 + 0.3), -0.1, z); g.add(c);
-  }
-  g.add(box(0.24, 0.24, d + 0.6, W.straw2, 0, 0.44 + h * 0.72 - 0.05, 0));
-  return g;
-}
-function rowboat(r) {
+/* ---------- Ruderboot ---------- */
+
+export function rowboat(r) {
   const H = makeHull({ L: 2.4, W: 0.5, D: 0.32, deck: 0.18, bowRise: 0.12, sternRise: 0.08, transom: 0.7, nS: 16, nP: 8,
     color: (c, x, y) => c.set(y > 0.1 ? 0x3c6f6a : Math.floor((y + 1) / 0.1) % 2 ? 0x8a5a33 : 0x7a4e2c) });
   const g = new THREE.Group(); g.add(H.mesh);
   for (const x of [-0.4, 0.4]) g.add(box(0.12, 0.04, 0.85, W.pale, x, 0.05, 0));
   const oar = box(1.8, 0.04, 0.07, W.pale, 0.1, 0.18, 0.2); oar.rotation.y = 0.2; g.add(oar);
   return g;
-}
-
-export function createStiltHouse() {
-  const g = new THREE.Group(), r = rng(21);
-  const DW = 4.6, DD = 3.8, DY = 1.9;
-  // Stelzen
-  for (const x of [-2.1, 0, 2.1]) for (const z of [-1.7, 1.7]) {
-    const p = cyl(0.11, 0.14, DY + 0.6, tint(W.dark, r), 6, x + (r() - 0.5) * 0.1, (DY - 0.6) / 2 + 0.3, z); p.rotation.set((r() - 0.5) * 0.06, 0, (r() - 0.5) * 0.06); g.add(p);
-  }
-  for (const z of [-1.7, 1.7]) { const b = box(4.4, 0.08, 0.08, W.dark, 0, 0.8, z); b.rotation.z = 0.32; g.add(b); }
-  // Plankenboden
-  for (let i = 0; i < 17; i++) g.add(box(0.27, 0.1, DD + (r() - 0.5) * 0.2, tint(W.pale, r, 0.18), -DW / 2 + 0.14 + i * 0.28, DY, (r() - 0.5) * 0.08));
-  // Steg vorne
-  for (let i = 0; i < 6; i++) g.add(box(1.1, 0.08, 0.25, tint(W.pale, r, 0.18), 1.2, DY - 0.02, DD / 2 + 0.2 + i * 0.27));
-  for (const x of [0.7, 1.7]) g.add(cyl(0.07, 0.08, DY + 0.5, W.dark, 6, x, DY / 2 - 0.2, DD / 2 + 1.5));
-  // Wände
-  const HW = 3.4, HD = 2.8, WH = 1.75, base = DY + 0.05;
-  const walls = [[0, HD / 2, HW, 'z'], [0, -HD / 2, HW, 'z'], [HW / 2, 0, HD, 'x'], [-HW / 2, 0, HD, 'x']];
-  walls.forEach(([x, z, w, ax]) => { const wl = plankWall(w, WH, ax, r); wl.position.set(x, base, z); g.add(wl); });
-  for (const x of [-1, 1]) for (const z of [-1, 1]) g.add(box(0.16, WH + 0.1, 0.16, W.dark, x * HW / 2, base + WH / 2, z * HD / 2));
-  g.add(box(0.75, 1.3, 0.08, W.dark, -0.7, base + 0.65, HD / 2 + 0.05));
-  g.add(box(0.06, 0.12, 0.1, W.gold, -0.45, base + 0.65, HD / 2 + 0.1));
-  g.add(window2(0.75, base + 1.0, HD / 2 + 0.06, 0, { w: 0.55, h: 0.5, r }));
-  g.add(window2(HW / 2 + 0.06, base + 1.0, 0, Math.PI / 2, { w: 0.5, h: 0.5, r }));
-  // Dach
-  const roof = thatchRoof(HW, HD, 1.5, r); roof.position.y = base + WH; g.add(roof);
-  // Schornstein, schief
-  const ch = new THREE.Group(); ch.position.set(-1.0, base + WH, -0.6); ch.rotation.z = 0.08; g.add(ch);
-  for (let i = 0; i < 9; i++) { const s = box(0.42, 0.22, 0.42, tint(W.stone, r, 0.25), (r() - 0.5) * 0.05, 0.6 + i * 0.22, (r() - 0.5) * 0.05); s.rotation.y = (r() - 0.5) * 0.2; ch.add(s); }
-  const sm = smoke(8, 2.2); sm.position.set(-0.85, base + WH + 2.7, -0.6); g.add(sm);
-  // Geländer mit Seil
-  const railPts = [];
-  for (let x = -2.2; x <= 2.21; x += 0.88) { g.add(box(0.08, 0.6, 0.08, W.dark, x, DY + 0.35, DD / 2 - 0.05)); railPts.push(new THREE.Vector3(x, DY + 0.6, DD / 2 - 0.05)); }
-  for (let i = 0; i < railPts.length - 1; i++) {
-    const a = railPts[i], b = railPts[i + 1], mid = a.clone().lerp(b, 0.5); mid.y -= 0.12;
-    g.add(mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, mid, b), 8, 0.025, 4), W.rope));
-  }
-  // Fischernetz
-  const netTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.strokeStyle = '#d9c9a0'; x.lineWidth = 2;
-    for (let i = 0; i <= 64; i += 8) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 64); x.moveTo(0, i); x.lineTo(64, i); x.stroke(); }
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 2); return t; })();
-  const netGeo = new THREE.PlaneGeometry(1.8, 1.0, 8, 5); const np = netGeo.attributes.position;
-  for (let i = 0; i < np.count; i++) np.setZ(i, Math.sin((np.getX(i) + 0.9) * 1.7) * 0.15 + (0.5 - np.getY(i)) * 0.25);
-  const net = new THREE.Mesh(netGeo, new THREE.MeshStandardMaterial({ map: netTex, transparent: true, side: THREE.DoubleSide, alphaTest: 0.3 }));
-  net.position.set(-1.2, DY + 0.15, DD / 2 + 0.1); g.add(net);
-  // Hängende Fische
-  const fishes = [];
-  g.add(box(1.2, 0.05, 0.05, W.dark, 1.2, base + 1.55, HD / 2 + 0.45));
-  for (let i = 0; i < 3; i++) {
-    const f = new THREE.Group(); f.position.set(0.8 + i * 0.4, base + 1.55, HD / 2 + 0.45);
-    f.add(box(0.01, 0.25, 0.01, W.rope, 0, -0.12, 0));
-    const body = mesh(new THREE.ConeGeometry(0.08, 0.4, 5), 0x8fa3ad); body.position.y = -0.45; f.add(body);
-    const tail = mesh(new THREE.ConeGeometry(0.08, 0.12, 3), 0x6d7f88); tail.position.y = -0.7; tail.rotation.z = Math.PI; f.add(tail);
-    g.add(f); fishes.push(f);
-  }
-  // Laterne an Stange, Fässer, Krabbenkorb
-  g.add(cyl(0.04, 0.05, 1.6, W.dark, 5, 1.85, DY + 0.8, DD / 2 + 1.4)); g.add(box(0.4, 0.04, 0.04, W.dark, 1.7, DY + 1.6, DD / 2 + 1.4));
-  const lt = lantern(1.55, DY + 1.38, DD / 2 + 1.4); g.add(lt);
-  const b1 = createBarrel(); b1.scale.setScalar(0.65); b1.position.set(2.0, DY + 0.05, -1.4); g.add(b1);
-  const pot = cyl(0.3, 0.35, 0.4, W.pale, 8, 1.9, DY + 0.25, -0.7); g.add(pot);
-  // Leiter & Ruderboot
-  for (const x of [1.95, 2.35]) g.add(box(0.06, 2.2, 0.06, W.dark, x, DY - 0.9, DD / 2 + 1.65));
-  for (let y = 0.1; y < DY; y += 0.3) g.add(box(0.46, 0.05, 0.05, W.pale, 2.15, y, DD / 2 + 1.65));
-  const boat = rowboat(r); boat.position.set(-1.2, 0.25, DD / 2 + 1.9); boat.rotation.y = 0.15; g.add(boat);
-  const rope = mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0.4, 0), new THREE.Vector3(0.5, 0.2, 0.3), new THREE.Vector3(1.1, 0.1, 0.9)), 8, 0.02, 4), W.rope);
-  rope.position.set(-0.5, DY - 0.2, DD / 2 + 0.6); g.add(rope);
-  g.userData.name = 'Fischerhütte';
-  g.userData.update = t => {
-    fishes.forEach((f, i) => { f.rotation.z = Math.sin(t * 1.8 + i) * 0.12; f.rotation.y = Math.sin(t * 0.9 + i * 2) * 0.4; });
-    boat.position.y = 0.25 + Math.sin(t * 1.3) * 0.05; boat.rotation.z = Math.sin(t * 1.1) * 0.05;
-  };
-  return collectUpdates(g);
 }
 
 /* ---------- Totenkopf-Insel mit Wasserfall ---------- */
@@ -688,7 +362,7 @@ export function createSkullIsland() {
   }
   // Moos & Palmen oben
   for (let i = 0; i < 5; i++) { const m = mesh(new THREE.IcosahedronGeometry(0.4 + r() * 0.3, 0), 0x4f9d3a); m.position.set(-0.6 + (r() - 0.5) * 2.5, 5.4 + r() * 0.3, -2.6 + (r() - 0.5) * 1.5); g.add(m); }
-  const pTop = createPalmHD(5, 3.2); pTop.position.set(-1.4, 5.3, -2.8); pTop.scale.setScalar(0.7); g.add(pTop);
+  const pTop = createPalm(5, 3.2); pTop.position.set(-1.4, 5.3, -2.8); pTop.scale.setScalar(0.7); g.add(pTop);
   // Wasserfall
   const fallTex = (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d');
     x.fillStyle = '#7fd6e6'; x.fillRect(0, 0, 64, 128);
@@ -702,8 +376,8 @@ export function createSkullIsland() {
   for (let i = 0; i < 7; i++) { const f = mesh(new THREE.IcosahedronGeometry(0.18, 0), mat(0xffffff, { transparent: true, opacity: 0.85 })); f.position.set(2.8 + (r() - 0.5) * 0.8, 1.05, -0.6 + (r() - 0.5) * 0.6); g.add(f); foam.push(f); }
   const stream = mesh(new THREE.PlaneGeometry(0.6, 3.5), new THREE.MeshStandardMaterial({ map: fallTex, transparent: true, opacity: 0.8 })); stream.rotation.set(-Math.PI / 2, 0, -0.5); stream.position.set(4.3, 0.98, 1.0); g.add(stream);
   // Strandausstattung
-  for (const [x, z, s] of [[4.5, 2.5, 11], [-4.6, 1.8, 12], [-3.2, 4.4, 13], [1.4, 4.8, 14]]) { const p = createPalmHD(s, 4.2 + (s % 3) * 0.6); p.position.set(x, 0.75 - (Math.hypot(x, z) > 5 ? 0.25 : 0), z); p.scale.setScalar(0.72); g.add(p); }
-  const chest = createChest(); chest.position.set(-0.6, 0.85, 1.5); chest.rotation.y = 0.3; g.add(chest);
+  for (const [x, z, s] of [[4.5, 2.5, 11], [-4.6, 1.8, 12], [-3.2, 4.4, 13], [1.4, 4.8, 14]]) { const p = createPalm(s, 4.2 + (s % 3) * 0.6); p.position.set(x, 0.75 - (Math.hypot(x, z) > 5 ? 0.25 : 0), z); p.scale.setScalar(0.72); g.add(p); }
+  const chest = createChest(); chest.scale.setScalar(1.6); chest.position.set(-0.6, 0.85, 1.5); chest.rotation.y = 0.3; g.add(chest);
   const wreck = rowboat(r); wreck.position.set(-5.8, 0.15, -2.6); wreck.rotation.set(0.35, 1.2, 0.5); g.add(wreck);
   const br = createBarrel(); br.position.set(3.6, 0.7, 3.2); br.rotation.z = Math.PI / 2; br.scale.setScalar(0.8); g.add(br);
   for (const [x, z] of [[-2.2, 2.0], [1.0, 2.2]]) g.add(torch(x, 0.82, z));
@@ -720,13 +394,7 @@ export function createSkullIsland() {
     wg.attributes.position.needsUpdate = true; wg.computeVertexNormals();
     foam.forEach((f, i) => { const k = (t * 0.8 + i / foam.length) % 1; f.scale.setScalar(0.6 + k * 1.2); f.material.opacity = 0.9 * (1 - k); });
   };
+  bake(g);
   return collectUpdates(g);
 }
 
-export const DETAIL_CATALOG = [
-  { id: 'galleon', name: 'Galeone (Detail)', make: createGalleon, size: 13 },
-  { id: 'tavernHD', name: 'Taverne (Detail)', make: createTavernHD, size: 8 },
-  { id: 'stilt', name: 'Fischerhütte', make: createStiltHouse, size: 8 },
-  { id: 'palmHD', name: 'Palme (Detail)', make: () => createPalmHD(3), size: 8 },
-  { id: 'skull', name: 'Totenkopf-Insel', make: createSkullIsland, size: 14 },
-];

@@ -9,8 +9,16 @@ Statische Seite ohne Build-Schritt. Lokal starten: `python3 -m http.server` und 
 | `piraten/` | Piraten-Imperium: Aufbauspiel auf einer 3D-Insel |
 | `testraum/` | Begehbarer Testraum mit allen 3D-Modellen (WASD + Maus, Touch-Joystick) |
 | `multitwitch.html` | Multi-Twitch-Viewer |
-| `shared/models.js` | Gemeinsame Low-Poly-Modelle (Insel, Schiff, Gebäude …) |
-| `shared/models-detail.js` | Detaillierte, animierte Modelle (Galeone, Taverne, Fischerhütte, Palme, Totenkopf-Insel) – im Testraum im äußeren Ring |
+| `shared/kit.js` | Baukasten: Materialien, Fenster, Türen, Dächer, Wände, Requisiten, Piratenfigur, `bake()` |
+| `shared/nature.js` | Palmen, Mangobaum, Büsche, Farne, Gras, Bananen, Felsen (gleicher Maßstab wie die Gebäude) |
+| `shared/buildings.js` | Alle Gebäude (Kontor, Hütte, Holzfäller, Brennerei, Taverne, Fischer, Wachturm, Fort, Leuchtturm, Steg) |
+| `shared/paths.js` | Wegtypen (Trampelpfad, Bohlenweg, Pflasterstraße) mit Bonus auf die Transportzeit |
+| `shared/models-detail.js` | Schiffe (Galeone, Schaluppe, Ruderboot) und Totenkopf-Insel |
+| `shared/models.js` | Insel, Wasser, Himmel, Licht |
+| `shared/catalog.js` | Verzeichnis aller Modelle nach Themen mit Codes (G1, N3 …) |
 | `vendor/three/` | three.js 0.187 (MIT) |
 
-Neues Modell: Funktion in `shared/models.js` schreiben und in `CATALOG` eintragen – es erscheint automatisch im Testraum.
+Maßstab: 1 Einheit ≈ 2 m (Tür ≈ 0,95, Pirat 0,9, Palme 5–7).
+
+Neues Modell: in `shared/catalog.js` unter einem Thema eintragen – es erscheint automatisch im Testraum in der passenden Reihe.
+Im Testraum kann man Objekte anklicken, eine Anweisung notieren und alle Notizen als Text für Claude kopieren.

@@ -32,6 +32,28 @@
   #joy i { position:absolute; left:50%; top:50%; width:50px; height:50px; margin:-25px; border-radius:50%; background:#ffffff55; }
   .ud { position:fixed; right:24px; width:56px; height:56px; border-radius:50%; background:#ffffff1f; border:2px solid #ffffff33; color:#fff; font:700 20px Outfit; display:none; touch-action:none; }
   #up { bottom:96px; } #down { bottom:28px; }
+  #info { top:10px; right:10px; width:300px; max-height:calc(100% - 80px); overflow:auto; }
+  #info header { display:flex; align-items:center; gap:8px; }
+  #info .code { background:var(--accent); color:#1b1206; font-weight:700; border-radius:6px; padding:2px 8px; }
+  #info h2 { margin:0; font-size:19px; flex:1; }
+  #info dl { display:grid; grid-template-columns:auto 1fr; gap:2px 10px; margin:8px 0; font-size:13px; }
+  #info dt { color:var(--dim); } #info dd { margin:0; }
+  #info textarea, #copy-text { width:100%; min-height:90px; resize:vertical; background:#0008; color:var(--ink); border:1px solid #ffffff33; border-radius:8px; padding:8px; font:14px Outfit, sans-serif; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; align-items:center; }
+  .btn { background:#ffffff14; border:1px solid #ffffff33; color:var(--ink); padding:8px 12px; border-radius:8px; font:600 14px Outfit, sans-serif; cursor:pointer; min-height:38px; }
+  .btn:hover, .btn:focus-visible { border-color:var(--accent); outline:none; }
+  .btn.pri { background:var(--accent); color:#1b1206; border-color:var(--accent); }
+  .x { background:none; border:0; color:var(--dim); font-size:20px; cursor:pointer; min-width:36px; min-height:36px; }
+  #i-saved { color:#3ee0c1; font-size:13px; }
+  #notes { bottom:10px; left:250px; width:min(420px, calc(100% - 270px)); padding:8px 12px; }
+  #notes ul { display:none; margin:8px 0 0; padding:0 0 0 2px; list-style:none; max-height:30vh; overflow:auto; font-size:13px; }
+  #notes.open ul { display:block; }
+  #notes li { padding:4px 0; border-bottom:1px solid #ffffff14; display:flex; gap:6px; align-items:flex-start; }
+  #notes li button { margin-left:auto; flex:none; }
+  #notes li.empty { color:var(--dim); }
+  #n-count { background:#ffffff22; border-radius:10px; padding:0 7px; margin-left:4px; }
+  #copy-fallback { inset:0; margin:auto; width:min(480px, calc(100% - 24px)); height:max-content; z-index:5; }
+  @media (max-width:640px){ #info { width:calc(100% - 190px); } #notes { left:10px; width:calc(100% - 20px); bottom:150px; } }
   @media (pointer:coarse){ #joy, .ud { display:block; } #hint{display:none} }
   @media (max-width:640px){ #side { width:170px; } #side p { display:none; } }
 </style>
@@ -41,15 +63,37 @@
 <div id="side" class="panel">
   <a class="back" href="../index.html">← Lobby</a>
   <h1>Testraum</h1>
-  <p>Alle 3D-Modelle der Projekte. Klick auf einen Namen, um hinzufliegen.</p>
+  <p>Alle 3D-Modelle der Projekte. Nach Themen in Reihen aufgestellt. Klick auf einen Namen oder ein Objekt, um es auszuwählen und Anweisungen dazu zu notieren.</p>
   <div id="list"></div>
 </div>
 <div id="start" class="panel">
   <h2>Frei bewegen</h2>
-  <div><kbd>W A S D</kbd> laufen · <kbd>Maus</kbd> umsehen<br><kbd>Leertaste</kbd> hoch · <kbd>C</kbd> runter · <kbd>Shift</kbd> schneller<br><kbd>Esc</kbd> Maus freigeben</div>
+  <div><kbd>W A S D</kbd> laufen · <kbd>Maus</kbd> umsehen<br><kbd>Leertaste</kbd> hoch · <kbd>C</kbd> runter · <kbd>Shift</kbd> schneller<br><kbd>Esc</kbd> Maus freigeben<br><kbd>Klick</kbd> auf ein Objekt (Fadenkreuz) wählt es aus</div>
   <div class="go">Klicken zum Starten</div>
 </div>
-<div id="hint" class="panel">WASD + Maus · Leertaste/C hoch/runter · Shift schnell</div>
+<div id="hint" class="panel">WASD + Maus · Leertaste/C hoch/runter · Shift schnell · Klick wählt aus</div>
+<aside id="info" class="panel" hidden>
+  <header><span class="code" id="i-code"></span><h2 id="i-name"></h2><button class="x" id="i-close" aria-label="Auswahl schließen">✕</button></header>
+  <dl>
+    <dt>Thema</dt><dd id="i-theme"></dd>
+    <dt>Größe</dt><dd id="i-size"></dd>
+    <dt>Geometrie</dt><dd id="i-tris"></dd>
+    <dt>Animiert</dt><dd id="i-anim"></dd>
+  </dl>
+  <div class="row"><button class="btn" id="i-fly">Hinfliegen</button><button class="btn" id="i-spin">Drehen</button></div>
+  <label for="i-note" style="display:block;margin:10px 0 4px;font-weight:600">Anweisung an Claude</label>
+  <textarea id="i-note" placeholder="z. B. Dach roter, zweites Fenster, Schornstein höher …"></textarea>
+  <div class="row"><button class="btn pri" id="i-save">Notiz speichern</button><button class="btn" id="i-copy">Kopieren</button><span id="i-saved"></span></div>
+</aside>
+<div id="notes" class="panel">
+  <div class="row" style="margin:0"><button class="btn" id="n-toggle">Notizen<span id="n-count">0</span></button><button class="btn" id="n-copy">Alle kopieren</button></div>
+  <ul id="n-list"></ul>
+</div>
+<div id="copy-fallback" class="panel" hidden>
+  <p style="margin:0 0 6px">Kopieren wurde blockiert. Text markieren und mit Strg+C kopieren:</p>
+  <textarea id="copy-text" readonly></textarea>
+  <div class="row"><button class="btn" onclick="this.closest('#copy-fallback').hidden=true">Schließen</button></div>
+</div>
 <div id="cross"></div>
 <div id="label"></div>
 <div id="joy"><i></i></div>

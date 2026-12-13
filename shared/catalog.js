@@ -1,0 +1,67 @@
+// Zentrales Verzeichnis aller Modelle, nach Themen geordnet. Jedes Objekt hat einen Code (z. B. G3),
+// mit dem es im Testraum ausgewählt und in Anweisungen benannt werden kann.
+import * as B from './buildings.js';
+import * as N from './nature.js';
+import * as K from './kit.js';
+import { createPathSample } from './paths.js';
+import { createGalleon, createSloop, createRowboat, createSkullIsland } from './models-detail.js';
+
+export const THEMES = [
+  { key: 'G', name: 'Gebäude', items: [
+    { id: 'kontor', name: 'Hafenkontor', make: B.createKontor },
+    { id: 'hut', name: 'Piratenhütte', make: B.createHut },
+    { id: 'lumber', name: 'Holzfällerlager', make: B.createLumberCamp },
+    { id: 'distillery', name: 'Rum-Brennerei', make: B.createDistillery },
+    { id: 'tavern', name: 'Taverne', make: B.createTavern },
+    { id: 'fisher', name: 'Fischerhütte', make: B.createFisherHut },
+    { id: 'tower', name: 'Wachturm', make: B.createWatchtower },
+    { id: 'fort', name: 'Kanonen-Fort', make: B.createFort },
+    { id: 'lighthouse', name: 'Leuchtturm', make: B.createLighthouse },
+    { id: 'dock', name: 'Hafensteg', make: B.createDock },
+  ] },
+  { key: 'N', name: 'Natur', items: [
+    { id: 'palm', name: 'Kokospalme', make: () => N.createPalm(3, 5.5) },
+    { id: 'palm2', name: 'Hohe Palme', make: () => N.createPalm(8, 6.8) },
+    { id: 'tree', name: 'Mangobaum', make: () => N.createBroadleafTree(5, 4.5) },
+    { id: 'banana', name: 'Bananenstaude', make: () => N.createBanana(4, 1.6) },
+    { id: 'bush', name: 'Busch', make: () => N.createBush(2, 0.8) },
+    { id: 'flowers', name: 'Blütenbusch', make: () => N.createBush(4, 0.8, true) },
+    { id: 'fern', name: 'Farn', make: () => N.createFern(2, 0.6) },
+    { id: 'grass', name: 'Grasbüschel', make: () => N.createGrass(3, 0.35) },
+    { id: 'rock', name: 'Felsen', make: () => N.createRock(6, 0.7) },
+  ] },
+  { key: 'W', name: 'Wege', items: [
+    { id: 'path-dirt', name: 'Trampelpfad', make: () => createPathSample('dirt') },
+    { id: 'path-plank', name: 'Holzbohlenweg', make: () => createPathSample('plank') },
+    { id: 'path-stone', name: 'Pflasterstraße', make: () => createPathSample('stone') },
+  ] },
+  { key: 'S', name: 'Schiffe', items: [
+    { id: 'galleon', name: 'Galeone', make: createGalleon },
+    { id: 'sloop', name: 'Schaluppe', make: createSloop },
+    { id: 'rowboat', name: 'Ruderboot', make: createRowboat },
+  ] },
+  { key: 'R', name: 'Requisiten & Figuren', items: [
+    { id: 'pirate', name: 'Pirat (Maßstabsfigur)', make: () => K.createPirate(2) },
+    { id: 'pirate2', name: 'Träger mit Kiste', make: () => K.createPirate(5, { carry: true }) },
+    { id: 'barrel', name: 'Fass', make: () => K.createBarrel() },
+    { id: 'crate', name: 'Kiste', make: () => K.createCrate(0.4) },
+    { id: 'sack', name: 'Sack', make: () => K.createSack() },
+    { id: 'cannon', name: 'Kanone', make: K.createCannon },
+    { id: 'chest', name: 'Schatztruhe', make: () => K.createChest() },
+    { id: 'torch', name: 'Fackel', make: () => K.createTorch() },
+    { id: 'lantern', name: 'Laterne', make: () => { const l = K.lantern(0, 0.2, 0, 1); l.userData.name = 'Laterne'; return l; } },
+  ] },
+  { key: 'I', name: 'Inseln', items: [
+    { id: 'island', name: 'Pirateninsel', make: null, fit: 20 },
+    { id: 'skull', name: 'Totenkopf-Insel', make: createSkullIsland, fit: 16 },
+  ] },
+];
+THEMES.forEach(t => t.items.forEach((it, i) => { it.code = t.key + (i + 1); it.theme = t.name; }));
+
+// Gebäude für das Spiel
+export const BUILDINGS = {
+  kontor: B.createKontor, hut: B.createHut, lumber: B.createLumberCamp, distillery: B.createDistillery,
+  tavern: B.createTavern, fisher: B.createFisherHut, tower: B.createWatchtower, fort: B.createFort,
+  palm: () => N.createPalm(11, 5.2), flowers: () => N.createBush(7, 0.9, true),
+  chest: () => { const c = K.createChest(); c.scale.setScalar(1.8); return c; },
+};

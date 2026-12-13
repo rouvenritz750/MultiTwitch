@@ -1,25 +1,32 @@
 import * as THREE from 'three';
-import { createIsland, createShip, createSky, addLights, buildCells, ISLAND, CATALOG } from '../shared/models.js';
+import { createIsland, createSky, addLights, buildCells, ISLAND } from '../shared/models.js';
+import { BUILDINGS } from '../shared/catalog.js';
+import { createPathTile, createPathSample, PATH_TYPES, PATH_ORDER } from '../shared/paths.js';
+import { createGalleon } from '../shared/models-detail.js';
+import { createPirate } from '../shared/kit.js';
 
 /* ---------- Spieldaten ---------- */
 
 const DEFS = {
-  hut:        { cost: { gold: 50, holz: 20 },            prod: { gold: 15 }, time: 20, xp: 10, lvl: 1, info: 'Bringt Gold' },
-  lumber:     { cost: { gold: 40 },                      prod: { holz: 12 }, time: 15, xp: 8,  lvl: 1, info: 'Bringt Holz' },
-  distillery: { cost: { gold: 120, holz: 40 },           prod: { rum: 6 },   time: 30, xp: 20, lvl: 1, info: 'Brennt Rum' },
-  tavern:     { cost: { gold: 200, holz: 60, rum: 10 },  prod: { gold: 70 }, time: 40, xp: 40, lvl: 2, info: 'Viel Gold' },
-  tower:      { cost: { gold: 80, holz: 30 },            prod: null,         time: 0,  xp: 25, lvl: 2, info: 'Deko, viel Ruhm' },
-  fort:       { cost: { gold: 300, holz: 100, rum: 20 }, prod: null,         time: 0,  xp: 90, lvl: 3, info: 'Schützt die Bucht' },
-  palm:       { cost: { gold: 10 },                      prod: null,         time: 0,  xp: 2,  lvl: 1, info: 'Deko' },
-  chest:      { cost: { gold: 150 },                     prod: null,         time: 0,  xp: 30, lvl: 1, info: 'Deko, Ruhm' },
+  hut:        { name: 'Piratenhütte',   cost: { gold: 50, holz: 20 },            prod: { gold: 15 }, time: 20, xp: 10, lvl: 1, info: 'Bringt Gold' },
+  lumber:     { name: 'Holzfällerlager', cost: { gold: 40 },                     prod: { holz: 12 }, time: 15, xp: 8,  lvl: 1, info: 'Bringt Holz' },
+  fisher:     { name: 'Fischerhütte',   cost: { gold: 60, holz: 25 },            prod: { gold: 22 }, time: 25, xp: 12, lvl: 1, info: 'Fisch für Gold' },
+  distillery: { name: 'Rum-Brennerei',  cost: { gold: 120, holz: 40 },           prod: { rum: 6 },   time: 30, xp: 20, lvl: 1, info: 'Brennt Rum' },
+  tavern:     { name: 'Taverne',        cost: { gold: 200, holz: 60, rum: 10 },  prod: { gold: 70 }, time: 40, xp: 40, lvl: 2, info: 'Viel Gold' },
+  tower:      { name: 'Wachturm',       cost: { gold: 80, holz: 30 },            prod: null,         time: 0,  xp: 25, lvl: 2, info: 'Deko, viel Ruhm' },
+  fort:       { name: 'Kanonen-Fort',   cost: { gold: 300, holz: 100, rum: 20 }, prod: null,         time: 0,  xp: 90, lvl: 3, info: 'Schützt die Bucht' },
+  palm:       { name: 'Palme',          cost: { gold: 10 },                      prod: null,         time: 0,  xp: 2,  lvl: 1, info: 'Deko' },
+  flowers:    { name: 'Blütenbusch',    cost: { gold: 8 },                       prod: null,         time: 0,  xp: 1,  lvl: 1, info: 'Deko' },
+  chest:      { name: 'Schatztruhe',    cost: { gold: 150 },                     prod: null,         time: 0,  xp: 30, lvl: 1, info: 'Deko, Ruhm' },
+  kontor:     { name: 'Hafenkontor',    cost: {},                                prod: null,         time: 0,  xp: 0,  lvl: 99, info: 'Ziel aller Wege' },
 };
 const RES_NAME = { gold: 'Gold', holz: 'Holz', rum: 'Rum' };
-const MODELS = Object.fromEntries(CATALOG.map(c => [c.id, c]));
 const SAVE_KEY = 'piraten-imperium-v1';
 const XP_PER_LVL = 100;
 
-const fresh = () => ({ res: { gold: 300, holz: 80, rum: 0 }, xp: 0, buildings: [], seq: 1 });
+const fresh = () => ({ res: { gold: 300, holz: 80, rum: 0 }, xp: 0, buildings: [], paths: [], seq: 1 });
 let state = load() || fresh();
+state.paths ||= [];
 function load() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)); } catch { return null; } }
 function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch {} }
 const level = () => Math.floor(state.xp / XP_PER_LVL) + 1;
@@ -40,11 +47,11 @@ addLights(scene, { shadowSize: 45 });
 
 const island = createIsland();
 scene.add(island);
-const ship = createShip();
+const ship = createGalleon();
 scene.add(ship);
 
 const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 1500);
-const cam = { target: new THREE.Vector3(0, 1, 12), dist: 58, yaw: Math.PI / 4, pitch: 0.95 };
+const cam = { target: new THREE.Vector3(0, 1, 14), dist: 42, yaw: Math.PI / 4, pitch: 0.9 };
 function placeCamera() {
   const { target: t, dist: d, yaw, pitch } = cam;
   camera.position.set(t.x + Math.sin(yaw) * Math.cos(pitch) * d, t.y + Math.sin(pitch) * d, t.z + Math.cos(yaw) * Math.cos(pitch) * d);
@@ -57,6 +64,7 @@ const cells = buildCells();
 const cellKey = (i, j) => i + ',' + j;
 const cellMap = new Map(cells.map(c => [cellKey(c.i, c.j), c]));
 const Y = ISLAND.plateau;
+const NB = [[0, -1, 1], [1, 0, 2], [0, 1, 4], [-1, 0, 8]]; // di, dj, Maskenbit
 
 const gridMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(2.7, 2.7).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false }), cells.length);
@@ -69,10 +77,21 @@ const hover = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 2.9).rotateX(-Math.PI 
 hover.visible = false;
 scene.add(hover);
 
+function bounds(obj) {
+  obj.updateMatrixWorld(true);
+  const bb = new THREE.Box3(), skip = new Set();
+  obj.traverse(o => {
+    if (o.userData.noBounds || (o.parent && skip.has(o.parent))) { skip.add(o); return; }
+    if (o.isMesh) { o.geometry.computeBoundingBox(); bb.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld)); }
+  });
+  return bb;
+}
+
 /* ---------- Gebäude ---------- */
 
-const objects = new Map(); // id -> { b, group, badge }
-const occupied = () => new Set(state.buildings.map(b => cellKey(b.i, b.j)));
+const objects = new Map(); // id -> { b, group, badge, top, base, wasReady }
+const buildingAt_ = () => new Map(state.buildings.map(b => [cellKey(b.i, b.j), b]));
+let buildingCells = buildingAt_();
 
 function badgeTexture(kind) {
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -98,59 +117,162 @@ const BADGES = { gold: badgeTexture('gold'), holz: badgeTexture('holz'), rum: ba
 
 function spawn(b) {
   const def = DEFS[b.type];
-  const group = MODELS[b.type].make();
+  const group = BUILDINGS[b.type]();
   const c = cellMap.get(cellKey(b.i, b.j));
   group.position.set(c.x, Y, c.z);
   group.rotation.y = (b.rot || 0) * Math.PI / 2;
-  if (b.type === 'chest') group.scale.setScalar(1.3);
   group.traverse(o => { o.userData.bid = b.id; });
   scene.add(group);
+  const top = bounds(group).max.y;
   let badge = null;
   if (def.prod) {
     badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: BADGES[Object.keys(def.prod)[0]], depthTest: false }));
-    badge.scale.setScalar(1.6); badge.position.set(c.x, Y + 5, c.z); badge.visible = false; badge.renderOrder = 10;
+    badge.scale.setScalar(1.3); badge.position.set(c.x, top + 1, c.z); badge.visible = false; badge.renderOrder = 10;
     badge.userData.bid = b.id;
     scene.add(badge);
   }
-  objects.set(b.id, { b, group, badge, born: performance.now() });
+  objects.set(b.id, { b, group, badge, top, base: group.scale.x, born: performance.now(), wasReady: false });
 }
 function despawn(id) {
   const o = objects.get(id); if (!o) return;
   scene.remove(o.group); if (o.badge) scene.remove(o.badge);
   objects.delete(id);
 }
-function isReady(b) { const d = DEFS[b.type]; return d.prod && Date.now() - b.start >= d.time * 1000; }
+
+/* ---------- Wege & Transport ---------- */
+
+const pathObjs = new Map();
+let pathMap = new Map(state.paths.map(p => [cellKey(p.i, p.j), p]));
+let network = { best: new Map(), parent: new Map() };
+
+function pathMask(i, j) {
+  let m = 0;
+  for (const [di, dj, bit] of NB) {
+    const k = cellKey(i + di, j + dj), b = buildingCells.get(k);
+    if (pathMap.has(k) || (b && (b.type === 'kontor' || DEFS[b.type].prod))) m |= bit;
+  }
+  return m;
+}
+function renderPath(k) {
+  if (pathObjs.has(k)) { scene.remove(pathObjs.get(k)); pathObjs.delete(k); }
+  const p = pathMap.get(k); if (!p) return;
+  const c = cellMap.get(k);
+  const tile = createPathTile(p.type, pathMask(p.i, p.j), p.i * 7 + p.j);
+  tile.position.set(c.x, Y + 0.01, c.z); scene.add(tile); pathObjs.set(k, tile);
+}
+function renderPathAround(i, j) {
+  renderPath(cellKey(i, j));
+  for (const [di, dj] of NB) renderPath(cellKey(i + di, j + dj));
+}
+// Engpass-Suche: beste erreichbare Wegqualität vom Kontor aus (Qualität einer Strecke = schlechtestes Stück)
+function computeNetwork() {
+  const best = new Map(), parent = new Map();
+  const kontor = state.buildings.find(b => b.type === 'kontor');
+  if (kontor) {
+    const open = [];
+    for (const [di, dj] of NB) {
+      const k = cellKey(kontor.i + di, kontor.j + dj), p = pathMap.get(k);
+      if (p) { const q = PATH_ORDER.indexOf(p.type); if (q > (best.get(k) ?? -1)) { best.set(k, q); parent.set(k, null); open.push(k); } }
+    }
+    while (open.length) {
+      open.sort((a, b) => best.get(b) - best.get(a));
+      const k = open.shift(), [i, j] = k.split(',').map(Number), q = best.get(k);
+      for (const [di, dj] of NB) {
+        const n = cellKey(i + di, j + dj), p = pathMap.get(n); if (!p) continue;
+        const nq = Math.min(q, PATH_ORDER.indexOf(p.type));
+        if (nq > (best.get(n) ?? -1)) { best.set(n, nq); parent.set(n, k); open.push(n); }
+      }
+    }
+  }
+  network = { best, parent };
+}
+function connection(b) {
+  let bestQ = -1, via = null;
+  for (const [di, dj] of NB) { const k = cellKey(b.i + di, b.j + dj), q = network.best.get(k); if (q !== undefined && q > bestQ) { bestQ = q; via = k; } }
+  return bestQ < 0 ? null : { type: PATH_ORDER[bestQ], via };
+}
+function prodTime(b) {
+  const d = DEFS[b.type], con = connection(b);
+  return d.time * (1 - (con ? PATH_TYPES[con.type].bonus : 0));
+}
+const isReady = b => DEFS[b.type].prod && Date.now() - b.start >= prodTime(b) * 1000;
+
+// Träger laufen vom Gebäude über die Wege zum Kontor
+const carriers = [];
+function sendCarrier(b) {
+  const con = connection(b); if (!con || carriers.length > 14) return;
+  const kontor = state.buildings.find(x => x.type === 'kontor');
+  const pts = [], c0 = cellMap.get(cellKey(b.i, b.j));
+  pts.push({ p: new THREE.Vector3(c0.x, Y, c0.z), speed: PATH_TYPES[con.type].speed });
+  for (let k = con.via; k; k = network.parent.get(k)) { const c = cellMap.get(k); pts.push({ p: new THREE.Vector3(c.x, Y + 0.1, c.z), speed: PATH_TYPES[pathMap.get(k).type].speed }); }
+  const ck = cellMap.get(cellKey(kontor.i, kontor.j)); pts.push({ p: new THREE.Vector3(ck.x, Y, ck.z), speed: 2 });
+  const fig = createPirate(b.id % 7 + 1, { carry: true }); scene.add(fig);
+  fig.position.copy(pts[0].p);
+  carriers.push({ fig, pts, seg: 0, u: 0 });
+}
+function updateCarriers(dt, t) {
+  for (let n = carriers.length - 1; n >= 0; n--) {
+    const c = carriers[n], a = c.pts[c.seg], b = c.pts[c.seg + 1];
+    if (!b) { scene.remove(c.fig); carriers.splice(n, 1); continue; }
+    const len = a.p.distanceTo(b.p) || 0.01;
+    c.u += dt * b.speed / len;
+    if (c.u >= 1) { c.seg++; c.u = 0; continue; }
+    c.fig.position.lerpVectors(a.p, b.p, c.u);
+    c.fig.position.x += 0.35; // rechts gehen
+    c.fig.rotation.y = Math.atan2(-(b.p.z - a.p.z), b.p.x - a.p.x);
+    c.fig.userData.walk(t * b.speed / 1.6);
+  }
+}
 
 function newGame() {
   for (const id of [...objects.keys()]) despawn(id);
+  for (const k of [...pathObjs.keys()]) { scene.remove(pathObjs.get(k)); pathObjs.delete(k); }
+  carriers.splice(0).forEach(c => scene.remove(c.fig));
   state = fresh();
-  // Startgebäude nahe dem Hafen
-  const near = [...cells].sort((a, b) => Math.hypot(a.x - ISLAND.harbor.x, a.z - 20) - Math.hypot(b.x - ISLAND.harbor.x, b.z - 20));
-  [['hut', near[0]], ['lumber', near[2]], ['palm', near[4]]].forEach(([type, c]) => {
-    state.buildings.push({ id: state.seq++, type, i: c.i, j: c.j, rot: 0, start: Date.now() - 12000 });
-  });
+  setupStart();
   state.buildings.forEach(spawn);
+  pathMap = new Map(state.paths.map(p => [cellKey(p.i, p.j), p]));
+  buildingCells = buildingAt_(); computeNetwork();
+  pathMap.forEach((p, k) => renderPath(k));
   save(); updateHud();
 }
+function setupStart() {
+  const near = [...cells].sort((a, b) => Math.hypot(a.x - ISLAND.harbor.x, a.z - 22) - Math.hypot(b.x - ISLAND.harbor.x, b.z - 22));
+  const k = near[0];
+  state.buildings.push({ id: state.seq++, type: 'kontor', i: k.i, j: k.j, rot: 0, start: Date.now() });
+  const free = c => !state.buildings.some(b => b.i === c.i && b.j === c.j);
+  // Startweg nach Norden und zwei Gebäude daneben
+  const p1 = cellMap.get(cellKey(k.i, k.j - 1)), p2 = cellMap.get(cellKey(k.i, k.j - 2));
+  for (const p of [p1, p2]) if (p) state.paths.push({ i: p.i, j: p.j, type: 'dirt' });
+  const hutC = p1 && cellMap.get(cellKey(k.i - 1, k.j - 1)), lumC = p2 && cellMap.get(cellKey(k.i + 1, k.j - 2));
+  if (hutC && free(hutC)) state.buildings.push({ id: state.seq++, type: 'hut', i: hutC.i, j: hutC.j, rot: 1, start: Date.now() - 12000 });
+  if (lumC && free(lumC)) state.buildings.push({ id: state.seq++, type: 'lumber', i: lumC.i, j: lumC.j, rot: 3, start: Date.now() - 8000 });
+}
+// alter Spielstand ohne Kontor
+if (state.buildings.length && !state.buildings.some(b => b.type === 'kontor')) {
+  const near = [...cells].sort((a, b) => Math.hypot(a.x - ISLAND.harbor.x, a.z - 22) - Math.hypot(b.x - ISLAND.harbor.x, b.z - 22));
+  const k = near.find(c => !state.buildings.some(b => b.i === c.i && b.j === c.j));
+  state.buildings.push({ id: state.seq++, type: 'kontor', i: k.i, j: k.j, rot: 0, start: Date.now() });
+}
+state.buildings = state.buildings.filter(b => DEFS[b.type]);
 
 /* ---------- HUD ---------- */
 
 const $ = id => document.getElementById(id);
 const buildEl = $('build');
-let mode = { kind: 'view' }; // view | build | demolish
+let mode = { kind: 'view' }; // view | build | path | demolish
 let ghost = null, ghostRot = 0;
 
-const BUILDABLE = Object.keys(DEFS);
+const BUILDABLE = Object.keys(DEFS).filter(k => k !== 'kontor');
 const costText = cost => Object.entries(cost).map(([k, v]) => `${v} ${RES_NAME[k]}`).join(' · ');
 const canAfford = cost => Object.entries(cost).every(([k, v]) => state.res[k] >= v);
 
 function renderBuildBar(thumbs = {}) {
-  buildEl.innerHTML = BUILDABLE.map(id => {
-    const d = DEFS[id];
-    return `<button class="card" data-id="${id}" id="card-${id}">
+  const card = (id, name, cost) => `<button class="card" data-id="${id}" id="card-${id.replace(':', '-')}">
       ${thumbs[id] ? `<img src="${thumbs[id]}" alt="">` : '<img alt="">'}
-      <b>${MODELS[id].name}</b><small>${costText(d.cost)}</small><small class="lv"></small></button>`;
-  }).join('');
+      <b>${name}</b><small>${costText(cost)}</small><small class="lv"></small></button>`;
+  buildEl.innerHTML = PATH_ORDER.map(t => card('path:' + t, PATH_TYPES[t].name, PATH_TYPES[t].cost)).join('')
+    + '<span class="sep"></span>' + BUILDABLE.map(id => card(id, DEFS[id].name, DEFS[id].cost)).join('');
 }
 function updateHud() {
   for (const k of ['gold', 'holz', 'rum']) $('r-' + k).textContent = Math.floor(state.res[k]);
@@ -163,13 +285,20 @@ function updateHud() {
     el.classList.toggle('sel', mode.kind === 'build' && mode.type === id);
     el.querySelector('.lv').textContent = locked ? `ab Stufe ${d.lvl}` : d.info;
   }
+  for (const t of PATH_ORDER) {
+    const el = $('card-path-' + t); if (!el) continue;
+    const d = PATH_TYPES[t], locked = level() < d.lvl;
+    el.classList.toggle('off', locked || !canAfford(d.cost));
+    el.classList.toggle('sel', mode.kind === 'path' && mode.type === t);
+    el.querySelector('.lv').textContent = locked ? `ab Stufe ${d.lvl}` : d.info;
+  }
   $('t-demolish').classList.toggle('on', mode.kind === 'demolish');
-  gridMesh.visible = mode.kind === 'build';
+  gridMesh.visible = mode.kind === 'build' || mode.kind === 'path';
 }
 let msgTimer;
 function message(text) {
   const m = $('msg'); m.textContent = text; m.style.display = 'block';
-  clearTimeout(msgTimer); msgTimer = setTimeout(() => m.style.display = 'none', 2200);
+  clearTimeout(msgTimer); msgTimer = setTimeout(() => m.style.display = 'none', 2400);
 }
 function floatText(text, pos) {
   const v = pos.clone().project(camera);
@@ -183,10 +312,10 @@ function floatText(text, pos) {
 function setMode(m) {
   mode = m;
   if (ghost) { scene.remove(ghost); ghost = null; }
-  if (m.kind === 'build') {
-    ghost = MODELS[m.type].make();
+  if (m.kind === 'build' || m.kind === 'path') {
+    ghost = m.kind === 'build' ? BUILDINGS[m.type]() : createPathTile(m.type, 0, 1);
     ghost.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.65; o.castShadow = false; } });
-    ghost.rotation.y = ghostRot * Math.PI / 2;
+    ghost.rotation.y = m.kind === 'build' ? ghostRot * Math.PI / 2 : 0;
     ghost.visible = false; scene.add(ghost);
   }
   hover.visible = false;
@@ -195,9 +324,18 @@ function setMode(m) {
 
 buildEl.addEventListener('click', e => {
   const card = e.target.closest('.card'); if (!card) return;
-  const id = card.dataset.id, d = DEFS[id];
+  const id = card.dataset.id;
+  if (id.startsWith('path:')) {
+    const t = id.slice(5), d = PATH_TYPES[t];
+    if (mode.kind === 'path' && mode.type === t) return setMode({ kind: 'view' });
+    if (level() < d.lvl) return message(`${d.name} gibt es ab Stufe ${d.lvl}.`);
+    if (!canAfford(d.cost)) return message(`Nicht genug Vorräte: ${costText(d.cost)}`);
+    message('Wege ziehen: Maustaste gedrückt halten und über Felder fahren. Bestehende Wege werden verbessert.');
+    return setMode({ kind: 'path', type: t });
+  }
+  const d = DEFS[id];
   if (mode.kind === 'build' && mode.type === id) return setMode({ kind: 'view' });
-  if (level() < d.lvl) return message(`${MODELS[id].name} gibt es ab Stufe ${d.lvl}.`);
+  if (level() < d.lvl) return message(`${d.name} gibt es ab Stufe ${d.lvl}.`);
   if (!canAfford(d.cost)) return message(`Nicht genug Vorräte: ${costText(d.cost)}`);
   setMode({ kind: 'build', type: id });
 });
@@ -228,56 +366,92 @@ function buildingAt(e) {
 
 const tip = $('tip');
 function showTip(e, html) { tip.innerHTML = html; tip.style.display = 'block'; tip.style.left = (e.clientX + 16) + 'px'; tip.style.top = (e.clientY + 12) + 'px'; }
+function transportText(b) {
+  const con = connection(b);
+  return con ? `Weg zum Kontor: ${PATH_TYPES[con.type].name} (−${Math.round(PATH_TYPES[con.type].bonus * 100)} %)` : 'Nicht ans Kontor angebunden: Weg bauen!';
+}
 
 function onHover(e) {
   tip.style.display = 'none';
-  if (mode.kind === 'build') {
+  if (mode.kind === 'build' || mode.kind === 'path') {
     const c = cellAt(e);
     if (!c) { hover.visible = false; ghost.visible = false; return; }
-    const free = !occupied().has(cellKey(c.i, c.j));
+    const k = cellKey(c.i, c.j), p = pathMap.get(k);
+    const free = !buildingCells.has(k) && (mode.kind === 'build' ? !p : (!p || PATH_ORDER.indexOf(p.type) < PATH_ORDER.indexOf(mode.type)));
     hover.visible = true; hover.position.set(c.x, Y + 0.06, c.z);
     hover.material.color.set(free ? 0x55ff77 : 0xff4433);
-    ghost.visible = true; ghost.position.set(c.x, Y, c.z);
-    if (mode.type === 'chest') ghost.scale.setScalar(1.3);
+    ghost.visible = true; ghost.position.set(c.x, Y + 0.02, c.z);
     return;
   }
   const o = buildingAt(e);
   hover.visible = false;
-  if (!o) { canvas.style.cursor = 'grab'; return; }
+  if (!o) {
+    canvas.style.cursor = 'grab';
+    if (mode.kind === 'demolish') { const c = cellAt(e); if (c && pathMap.has(cellKey(c.i, c.j))) showTip(e, `<b>${PATH_TYPES[pathMap.get(cellKey(c.i, c.j)).type].name}</b><br>Klicken zum Entfernen`); }
+    return;
+  }
   canvas.style.cursor = 'pointer';
-  const d = DEFS[o.b.type], name = MODELS[o.b.type].name;
+  const d = DEFS[o.b.type], name = d.name;
+  if (o.b.type === 'kontor') return showTip(e, `<b>${name}</b><br>Hierhin bringen die Träger die Waren.<br>Verbinde Gebäude mit Wegen: je besser der Weg, desto schneller.`);
   if (mode.kind === 'demolish') return showTip(e, `<b>${name}</b><br>Klicken zum Abreißen (50 % zurück)`);
   if (!d.prod) return showTip(e, `<b>${name}</b><br>${d.info}`);
-  const left = Math.ceil((d.time * 1000 - (Date.now() - o.b.start)) / 1000);
+  const left = Math.ceil((prodTime(o.b) * 1000 - (Date.now() - o.b.start)) / 1000);
   const [k, v] = Object.entries(d.prod)[0];
-  showTip(e, `<b>${name}</b><br>${left > 0 ? `+${v} ${RES_NAME[k]} in ${left} s` : `Bereit: Klicken für +${v} ${RES_NAME[k]}`}`);
+  showTip(e, `<b>${name}</b><br>${left > 0 ? `+${v} ${RES_NAME[k]} in ${left} s` : `Bereit: Klicken für +${v} ${RES_NAME[k]}`}<br><small>${transportText(o.b)}</small>`);
 }
 
+function placePath(c) {
+  if (!c) return;
+  const k = cellKey(c.i, c.j), d = PATH_TYPES[mode.type], old = pathMap.get(k);
+  if (buildingCells.has(k)) return;
+  if (old && PATH_ORDER.indexOf(old.type) >= PATH_ORDER.indexOf(mode.type)) return;
+  if (!canAfford(d.cost)) { message('Nicht genug Vorräte für weitere Wege.'); return setMode({ kind: 'view' }); }
+  for (const [r, v] of Object.entries(d.cost)) state.res[r] -= v;
+  if (old) old.type = mode.type; else { const p = { i: c.i, j: c.j, type: mode.type }; state.paths.push(p); pathMap.set(k, p); }
+  computeNetwork(); renderPathAround(c.i, c.j);
+  gainXp(1); save(); updateHud();
+}
 function onClick(e) {
+  if (mode.kind === 'path') return placePath(cellAt(e));
   if (mode.kind === 'build') {
     const c = cellAt(e); if (!c) return;
-    if (occupied().has(cellKey(c.i, c.j))) return message('Hier steht schon etwas.');
+    const k = cellKey(c.i, c.j);
+    if (buildingCells.has(k) || pathMap.has(k)) return message('Hier steht schon etwas.');
     const d = DEFS[mode.type];
     if (!canAfford(d.cost)) { message('Nicht genug Vorräte!'); return setMode({ kind: 'view' }); }
-    for (const [k, v] of Object.entries(d.cost)) state.res[k] -= v;
+    for (const [r, v] of Object.entries(d.cost)) state.res[r] -= v;
     const b = { id: state.seq++, type: mode.type, i: c.i, j: c.j, rot: ghostRot, start: Date.now() };
-    state.buildings.push(b); spawn(b);
+    state.buildings.push(b); buildingCells.set(k, b); spawn(b); renderPathAround(c.i, c.j);
     gainXp(d.xp, new THREE.Vector3(c.x, Y + 3, c.z));
+    if (d.prod && !connection(b)) message('Tipp: Verbinde das Gebäude mit einem Weg zum Kontor, dann geht es schneller.');
     save();
     if (!canAfford(d.cost)) setMode({ kind: 'view' }); else updateHud();
     return;
   }
-  const o = buildingAt(e); if (!o) return;
-  const d = DEFS[o.b.type];
+  const o = buildingAt(e);
   if (mode.kind === 'demolish') {
-    for (const [k, v] of Object.entries(d.cost)) state.res[k] += Math.floor(v / 2);
+    if (!o) {
+      const c = cellAt(e), k = c && cellKey(c.i, c.j), p = k && pathMap.get(k);
+      if (p) {
+        for (const [r, v] of Object.entries(PATH_TYPES[p.type].cost)) state.res[r] += Math.floor(v / 2);
+        state.paths = state.paths.filter(x => x !== p); pathMap.delete(k);
+        computeNetwork(); renderPathAround(c.i, c.j); save(); updateHud();
+      }
+      return;
+    }
+    if (o.b.type === 'kontor') return message('Das Hafenkontor kann nicht abgerissen werden.');
+    const d = DEFS[o.b.type];
+    for (const [r, v] of Object.entries(d.cost)) state.res[r] += Math.floor(v / 2);
     state.buildings = state.buildings.filter(b => b.id !== o.b.id);
-    despawn(o.b.id); save(); updateHud();
+    buildingCells.delete(cellKey(o.b.i, o.b.j));
+    despawn(o.b.id); renderPathAround(o.b.i, o.b.j); save(); updateHud();
     return;
   }
+  if (!o) return;
+  const d = DEFS[o.b.type];
   if (isReady(o.b)) {
     const [k, v] = Object.entries(d.prod)[0];
-    state.res[k] += v; o.b.start = Date.now();
+    state.res[k] += v; o.b.start = Date.now(); o.wasReady = false;
     floatText(`+${v} ${RES_NAME[k]}`, o.badge.position);
     gainXp(Math.ceil(d.xp / 5));
     o.born = performance.now() - 200;
@@ -287,7 +461,7 @@ function onClick(e) {
 function gainXp(n, pos) {
   const before = level(); state.xp += n;
   if (pos) floatText(`+${n} Ruhm`, pos);
-  if (level() > before) message(`Stufe ${level()} erreicht! Neue Gebäude verfügbar.`);
+  if (level() > before) message(`Stufe ${level()} erreicht! Neue Gebäude und Wege verfügbar.`);
   updateHud();
 }
 
@@ -302,16 +476,19 @@ canvas.addEventListener('pointerdown', e => {
     const [a, b] = [...pointers.values()];
     pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), dist: cam.dist }; drag = null; return;
   }
-  drag = { x: e.clientX, y: e.clientY, moved: 0, rotate: e.button === 2 || e.button === 1 };
+  const paint = mode.kind === 'path' && e.button === 0;
+  drag = { x: e.clientX, y: e.clientY, moved: 0, rotate: e.button === 2 || e.button === 1, paint };
+  if (paint) placePath(cellAt(e));
 });
 canvas.addEventListener('pointermove', e => {
   if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pinch && pointers.size === 2) {
     const [a, b] = [...pointers.values()];
-    cam.dist = THREE.MathUtils.clamp(pinch.dist * pinch.d / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), 22, 140);
+    cam.dist = THREE.MathUtils.clamp(pinch.dist * pinch.d / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), 14, 140);
     return;
   }
   if (!drag) return onHover(e);
+  if (drag.paint) { onHover(e); return placePath(cellAt(e)); }
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   drag.moved += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY;
   if (drag.moved < 6) return;
@@ -327,17 +504,17 @@ canvas.addEventListener('pointermove', e => {
 const endPointer = e => {
   pointers.delete(e.pointerId);
   if (pinch) { if (pointers.size < 2) pinch = null; drag = null; return; }
-  if (drag && drag.moved < 6 && e.type === 'pointerup' && !drag.rotate) onClick(e);
+  if (drag && !drag.paint && drag.moved < 6 && e.type === 'pointerup' && !drag.rotate) onClick(e);
   drag = null; canvas.style.cursor = 'grab';
 };
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
-canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist = THREE.MathUtils.clamp(cam.dist * (1 + Math.sign(e.deltaY) * 0.1), 22, 140); }, { passive: false });
+canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist = THREE.MathUtils.clamp(cam.dist * (1 + Math.sign(e.deltaY) * 0.1), 14, 140); }, { passive: false });
 const keys = new Set();
 addEventListener('keydown', e => {
   keys.add(e.key.toLowerCase());
   if (e.key === 'Escape') setMode({ kind: 'view' });
-  if (e.key.toLowerCase() === 'r' && ghost) { ghostRot = (ghostRot + 1) % 4; ghost.rotation.y = ghostRot * Math.PI / 2; }
+  if (e.key.toLowerCase() === 'r' && ghost && mode.kind === 'build') { ghostRot = (ghostRot + 1) % 4; ghost.rotation.y = ghostRot * Math.PI / 2; }
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 
@@ -351,10 +528,11 @@ function makeThumbs() {
   const l = new THREE.DirectionalLight(0xffffff, 2.2); l.position.set(3, 5, 4); s.add(l);
   const c = new THREE.PerspectiveCamera(30, 184 / 140, 0.1, 100);
   const out = {};
-  for (const id of BUILDABLE) {
-    const m = MODELS[id].make(); s.add(m);
-    const bb = new THREE.Box3().setFromObject(m), size = bb.getSize(new THREE.Vector3()), ctr = bb.getCenter(new THREE.Vector3());
-    const d = Math.max(size.x, size.y, size.z) * 1.9;
+  const items = [...PATH_ORDER.map(t => ['path:' + t, () => createPathSample(t)]), ...BUILDABLE.map(id => [id, BUILDINGS[id]])];
+  for (const [id, make] of items) {
+    const m = make(); s.add(m);
+    const bb = bounds(m), size = bb.getSize(new THREE.Vector3()), ctr = bb.getCenter(new THREE.Vector3());
+    const d = Math.max(size.x, size.y, size.z) * 1.75;
     c.position.set(ctr.x + d * 0.7, ctr.y + d * 0.55, ctr.z + d * 0.7); c.lookAt(ctr);
     r.render(s, c); out[id] = r.domElement.toDataURL();
     s.remove(m);
@@ -363,7 +541,13 @@ function makeThumbs() {
   return out;
 }
 renderBuildBar();
-if (!state.buildings.length) newGame(); else state.buildings.forEach(spawn);
+if (!state.buildings.length) newGame();
+else {
+  state.buildings.forEach(spawn);
+  pathMap = new Map(state.paths.map(p => [cellKey(p.i, p.j), p]));
+  buildingCells = buildingAt_(); computeNetwork();
+  pathMap.forEach((p, k) => renderPath(k));
+}
 updateHud();
 try { renderBuildBar(makeThumbs()); } catch (err) { console.warn('Vorschaubilder fehlgeschlagen', err); }
 updateHud();
@@ -381,17 +565,25 @@ function frame() {
   if (keys.has('e')) cam.yaw -= dt * 1.4;
   placeCamera();
   island.userData.update(t);
-  // Schiff kreuzt um die Insel
-  const a = t * 0.04, R = 50;
+  const a = t * 0.035, R = 54;
   ship.position.set(Math.cos(a) * R, 0.1, Math.sin(a) * R);
   ship.rotation.y = -a - Math.PI / 2;
   ship.userData.update(t);
+  ship.position.set(Math.cos(a) * R, 0.1 + ship.position.y, Math.sin(a) * R);
   const now = performance.now();
   objects.forEach(o => {
     const age = (now - o.born) / 400;
-    if (age < 1) { const s = 0.4 + 0.6 * (1 - (1 - age) ** 3) + Math.sin(age * Math.PI) * 0.12; o.group.scale.setScalar(s * (o.b.type === 'chest' ? 1.3 : 1)); }
-    if (o.badge) { o.badge.visible = isReady(o.b); o.badge.position.y = Y + 5 + Math.sin(t * 3 + o.b.id) * 0.25; }
+    if (age < 1) { const s = 0.4 + 0.6 * (1 - (1 - age) ** 3) + Math.sin(age * Math.PI) * 0.12; o.group.scale.setScalar(s * o.base); }
+    else if (o.group.scale.x !== o.base) o.group.scale.setScalar(o.base);
+    o.group.userData.update?.(t);
+    if (o.badge) {
+      const ready = isReady(o.b);
+      if (ready && !o.wasReady) sendCarrier(o.b);
+      o.wasReady = ready;
+      o.badge.visible = ready; o.badge.position.y = o.top + 0.9 + Math.sin(t * 3 + o.b.id) * 0.2;
+    }
   });
+  updateCarriers(dt, t);
   if ((hudTick += dt) > 1) { hudTick = 0; updateHud(); }
   renderer.render(scene, camera);
   requestAnimationFrame(frame);

@@ -1,6 +1,10 @@
 import * as THREE from 'three';
-import { createIsland, createWater, createSky, addLights, CATALOG } from '../shared/models.js';
-import { DETAIL_CATALOG } from '../shared/models-detail.js';
+import { createIsland, createWater, createSky, addLights } from '../shared/models.js';
+import { THEMES } from '../shared/catalog.js';
+import { createPirate } from '../shared/kit.js';
+
+const SCALE = 1.8;           // Darstellungsmaßstab im Testraum (alle Objekte gleich, damit Größen vergleichbar sind)
+const NOTES_KEY = 'testraum-notes-v1';
 
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -10,69 +14,15 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xcfe6ee, 80, 320);
+scene.fog = new THREE.Fog(0xcfe6ee, 120, 420);
 scene.add(createSky(0x4d8fc4, 0xf2e3c9));
-addLights(scene, { shadowSize: 45 });
-const water = createWater({ size: 600, seg: 60, color: 0x2a9fb5 });
+const sun = addLights(scene, { shadowSize: 90 });
+const water = createWater({ size: 900, seg: 70, color: 0x2a9fb5 });
 water.position.y = -1.2;
 scene.add(water);
 
-/* ---------- Plattform ---------- */
+/* ---------- Hilfen ---------- */
 
-function plankTexture() {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
-  const x = c.getContext('2d');
-  for (let i = 0; i < 8; i++) {
-    const l = 52 + Math.random() * 12;
-    x.fillStyle = `hsl(28 42% ${l}%)`; x.fillRect(0, i * 32, 256, 32);
-    x.fillStyle = '#0003'; x.fillRect(0, i * 32 + 30, 256, 2);
-    const off = Math.random() * 256; x.fillRect(off, i * 32, 2, 32);
-  }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(22, 22);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return t;
-}
-const FLOOR_R = 66;
-const floor = new THREE.Mesh(new THREE.CylinderGeometry(FLOOR_R, FLOOR_R, 1, 64), [
-  new THREE.MeshStandardMaterial({ color: 0x5e3b20, roughness: 0.9 }),
-  new THREE.MeshStandardMaterial({ map: plankTexture(), roughness: 0.85 }),
-  new THREE.MeshStandardMaterial({ color: 0x5e3b20 }),
-]);
-floor.position.y = -0.5; floor.receiveShadow = true;
-scene.add(floor);
-// Pfähle
-for (let a = 0; a < Math.PI * 2; a += Math.PI / 18) {
-  const p = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 6, 8), new THREE.MeshStandardMaterial({ color: 0x4a2e18, flatShading: true }));
-  p.position.set(Math.cos(a) * (FLOOR_R - 0.5), -2, Math.sin(a) * (FLOOR_R - 0.5)); scene.add(p);
-}
-
-function label(text) {
-  const c = document.createElement('canvas'), x = c.getContext('2d');
-  x.font = '600 44px Outfit, sans-serif';
-  const w = Math.ceil(x.measureText(text).width) + 48;
-  c.width = w; c.height = 76;
-  x.font = '600 44px Outfit, sans-serif';
-  x.fillStyle = '#101a20d9'; x.beginPath(); x.roundRect(0, 0, w, 76, 20); x.fill();
-  x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(text, 24, 40);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false }));
-  s.scale.set(w / 76 * 0.7, 0.7, 1);
-  return s;
-}
-
-const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.8, flatShading: true });
-const exhibits = [];
-
-function pedestal(radius, height) {
-  const g = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 1.1, height, 24), stoneMat);
-  base.position.y = height / 2; base.castShadow = base.receiveShadow = true; g.add(base);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.07, 6, 48), new THREE.MeshStandardMaterial({ color: 0xffb23e, roughness: 0.4, metalness: 0.4 }));
-  rim.rotation.x = Math.PI / 2; rim.position.y = height; g.add(rim);
-  return g;
-}
-
-// Begrenzungsbox ohne Rauch, Möwen u. Ä. (userData.noBounds)
 function bounds(obj) {
   obj.updateMatrixWorld(true);
   const bb = new THREE.Box3(), skip = new Set();
@@ -82,94 +32,214 @@ function bounds(obj) {
   });
   return bb;
 }
-function fit(obj, maxSize) {
-  const bb = bounds(obj), size = bb.getSize(new THREE.Vector3());
-  const s = maxSize / Math.max(size.x, size.y, size.z);
-  obj.scale.multiplyScalar(s);
-  const bb2 = bounds(obj);
-  obj.position.y -= bb2.min.y;
-  return bb2.getSize(new THREE.Vector3()).y;
+function stats(obj) {
+  let tris = 0, meshes = 0;
+  obj.traverse(o => { if (o.isMesh) { meshes++; const g = o.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; } });
+  return { tris: Math.round(tris), meshes };
+}
+function label(text, big = false) {
+  const c = document.createElement('canvas'), x = c.getContext('2d'), fs = big ? 64 : 40;
+  x.font = `700 ${fs}px Outfit, sans-serif`;
+  const w = Math.ceil(x.measureText(text).width) + 48, h = fs + 36;
+  c.width = w; c.height = h;
+  x.font = `700 ${fs}px Outfit, sans-serif`;
+  x.fillStyle = big ? '#5b3a1fee' : '#101a20d9'; x.beginPath(); x.roundRect(0, 0, w, h, 18); x.fill();
+  x.fillStyle = big ? '#ffd08a' : '#fff'; x.textBaseline = 'middle'; x.fillText(text, 24, h / 2 + 2);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false }));
+  const k = big ? 1.6 : 0.75; s.scale.set(w / h * k, k, 1);
+  return s;
+}
+function plankTexture(rep) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+  const x = c.getContext('2d');
+  for (let i = 0; i < 8; i++) {
+    x.fillStyle = `hsl(28 42% ${52 + Math.random() * 12}%)`; x.fillRect(0, i * 32, 256, 32);
+    x.fillStyle = '#0003'; x.fillRect(0, i * 32 + 30, 256, 2); x.fillRect(Math.random() * 256, i * 32, 2, 32);
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
 }
 
-function exhibit(name, obj, pos, { radius = 2.4, height = 1, size = 3.6, spin = true, group = 'Basis-Modelle' } = {}) {
-  const g = new THREE.Group(); g.position.copy(pos);
-  g.add(pedestal(radius, height));
-  const holder = new THREE.Group(); holder.position.y = height + 0.06;
-  holder.add(obj);
-  const h = fit(obj, size);
-  g.add(holder);
-  const l = label(name); l.position.y = height + h + 1.2; g.add(l);
-  scene.add(g);
-  exhibits.push({ name, cat: group, group: g, holder, spin, obj, look: new THREE.Vector3(pos.x, height + h / 2, pos.z), dist: Math.max(size * (group === 'Basis-Modelle' ? 1.6 : 1.05), 6) });
+/* ---------- Exponate in Reihen ---------- */
+
+const exhibits = [];
+const rows = [];
+const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.8, flatShading: true });
+const GAP = 4;
+
+function makeObject(it) {
+  if (it.id === 'island') {
+    const isle = createIsland({ withWater: false });
+    const dio = new THREE.Group(); dio.add(isle);
+    const sea = new THREE.Mesh(new THREE.BoxGeometry(96, 14.2, 96), new THREE.MeshStandardMaterial({ color: 0x1aa7c4, transparent: true, opacity: 0.55, roughness: 0.2 }));
+    sea.position.y = -7; dio.add(sea);
+    const earth = new THREE.Mesh(new THREE.BoxGeometry(96.4, 2, 96.4), new THREE.MeshStandardMaterial({ color: 0x5b4330, flatShading: true }));
+    earth.position.y = -15.1; dio.add(earth);
+    dio.userData.update = t => isle.userData.update?.(t);
+    dio.userData.name = 'Pirateninsel';
+    return dio;
+  }
+  return it.make();
 }
 
-/* ---------- Mittelstück: Insel als Diorama ---------- */
+let zCursor = 0;
+for (const theme of THEMES) {
+  const built = theme.items.map(it => {
+    const obj = makeObject(it);
+    const raw = bounds(obj), rawSize = raw.getSize(new THREE.Vector3());
+    const k = it.fit ? it.fit / Math.max(rawSize.x, rawSize.z) : SCALE;
+    obj.scale.multiplyScalar(k);
+    const bb = bounds(obj), size = bb.getSize(new THREE.Vector3()), ctr = bb.getCenter(new THREE.Vector3());
+    obj.position.set(-ctr.x, -bb.min.y, -ctr.z);
+    return { it, obj, size, real: it.fit ? rawSize.clone().multiplyScalar(k / SCALE) : rawSize.clone() };
+  });
+  const depth = Math.max(...built.map(b => b.size.z)) + 2;
+  const width = built.reduce((s, b) => s + Math.max(b.size.x + 2, 4.5) + GAP, -GAP);
+  const zRow = zCursor - depth / 2;
+  let x = -width / 2;
+  // Reihenschild
+  const sign = new THREE.Group(); sign.position.set(-width / 2 - 6, 0, zRow);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, 4, 6), new THREE.MeshStandardMaterial({ color: 0x4a2e18, flatShading: true }));
+  post.position.y = 2; sign.add(post);
+  const sl = label(theme.name, true); sl.position.y = 4.6; sign.add(sl);
+  scene.add(sign);
+  rows.push({ theme, z: zRow, depth, width, x0: -width / 2 });
+  for (const b of built) {
+    const pw = Math.max(b.size.x + 2, 4.5), pd = b.size.z + 2;
+    const g = new THREE.Group(); g.position.set(x + pw / 2, 0, zRow);
+    const ped = new THREE.Mesh(new THREE.BoxGeometry(pw, 0.4, pd), stoneMat); ped.position.y = 0.2; ped.receiveShadow = true; ped.castShadow = true; g.add(ped);
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.12, 0.08, pd + 0.12), new THREE.MeshStandardMaterial({ color: 0xffb23e, roughness: 0.4, metalness: 0.3 }));
+    rim.position.y = 0.4; g.add(rim);
+    const holder = new THREE.Group(); holder.position.y = 0.44; holder.add(b.obj); g.add(holder);
+    // Maßstabsfigur (nicht bei Figuren und Inseln)
+    if (theme.key !== 'R' && theme.key !== 'I') { const p = createPirate(7); p.scale.setScalar(SCALE); p.position.set(pw / 2 - 0.6, 0.44, pd / 2 - 0.6); p.rotation.y = -Math.PI / 2; g.add(p); }
+    const l = label(`${b.it.code}  ${b.it.name}`); l.position.y = 0.44 + b.size.y + 1.0; g.add(l);
+    scene.add(g);
+    const st = stats(b.obj);
+    let animated = false; b.obj.traverse(o => { if (o.userData.update) animated = true; });
+    exhibits.push({ ...b.it, group: g, holder, obj: b.obj, rim, size: b.size, real: b.real, stats: st, animated, spin: false,
+      look: new THREE.Vector3(g.position.x, 0.44 + b.size.y * 0.5, zRow), dist: Math.max(b.size.x, b.size.y, b.size.z) * 1.25 + 4 });
+    x += pw + GAP;
+  }
+  zCursor -= depth + 9;
+}
 
-const isle = createIsland({ withWater: false });
-const dio = new THREE.Group();
-dio.add(isle);
-const sea = new THREE.Mesh(new THREE.BoxGeometry(96, 14.2, 96), new THREE.MeshStandardMaterial({ color: 0x1aa7c4, transparent: true, opacity: 0.55, roughness: 0.2 }));
-sea.position.y = -7; dio.add(sea);
-const earth = new THREE.Mesh(new THREE.BoxGeometry(96.4, 2, 96.4), new THREE.MeshStandardMaterial({ color: 0x5b4330, flatShading: true }));
-earth.position.y = -15.1; dio.add(earth);
-dio.scale.setScalar(0.17);
+// Plattform passend zu allen Reihen
+const minX = Math.min(...rows.map(r => r.x0)) - 10, maxX = -minX, minZ = zCursor + 4, maxZ = 14;
+const deckW = maxX - minX, deckD = maxZ - minZ, midZ = (minZ + maxZ) / 2;
+const side = new THREE.MeshStandardMaterial({ color: 0x5e3b20 });
+const floor = new THREE.Mesh(new THREE.BoxGeometry(deckW, 1, deckD), [side, side, new THREE.MeshStandardMaterial({ map: plankTexture([deckW / 6, deckD / 6]), roughness: 0.85 }), side, side, side]);
+floor.position.set(0, -0.5, midZ); floor.receiveShadow = true; scene.add(floor);
+for (let xx = minX; xx <= maxX + 0.1; xx += 10) for (const zz of [minZ, maxZ]) {
+  const p = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 6, 8), new THREE.MeshStandardMaterial({ color: 0x4a2e18, flatShading: true }));
+  p.position.set(xx, -2, zz); scene.add(p);
+}
+for (let i = 0; i < rows.length - 1; i++) {
+  const zz = rows[i].z - rows[i].depth / 2 - 4.5;
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(deckW - 8, 0.02, 0.25), new THREE.MeshStandardMaterial({ color: 0x3d2614 }));
+  strip.position.set(0, 0.01, zz); scene.add(strip);
+}
 {
-  const g = new THREE.Group();
-  g.add(pedestal(11.5, 1.3));
-  dio.position.y = 1.3 + 16.1 * 0.17; g.add(dio);
-  const l = label('Pirateninsel'); l.position.y = 6.5; g.add(l);
-  scene.add(g);
-  exhibits.unshift({ name: 'Pirateninsel', cat: 'Basis-Modelle', group: g, holder: dio, spin: false, obj: isle, look: new THREE.Vector3(0, 2.5, 0), dist: 22 });
+  const c = sun.shadow.camera, half = Math.max(deckW, deckD) / 2 + 5;
+  c.left = -half; c.right = half; c.top = half; c.bottom = -half; c.far = 400; c.updateProjectionMatrix();
+  sun.shadow.mapSize.set(4096, 4096);
+  sun.target.position.set(0, 0, midZ); scene.add(sun.target);
+  sun.position.set(60, 120, midZ + 60);
 }
-
-/* ---------- Ring aus Modellen ---------- */
-
-CATALOG.forEach((m, k) => {
-  const a = (k / CATALOG.length) * Math.PI * 2 - Math.PI / 2;
-  const R = m.id === 'ship' ? 31 : 27;
-  const pos = new THREE.Vector3(Math.cos(a) * R, 0, Math.sin(a) * R);
-  const big = m.id === 'ship' || m.id === 'dock';
-  exhibit(m.name, m.make(), pos, big ? { radius: 3.6, size: 6.2 } : {});
-});
-
-/* ---------- Äußerer Ring: Detail-Modelle (animiert) ---------- */
-
-DETAIL_CATALOG.forEach((m, k) => {
-  const a = (k / DETAIL_CATALOG.length) * Math.PI * 2 - Math.PI / 2 + 0.35;
-  const pos = new THREE.Vector3(Math.cos(a) * 51, 0, Math.sin(a) * 51);
-  exhibit(m.name, m.make(), pos, { radius: m.size * 0.55, height: 1.2, size: m.size, spin: m.id !== 'skull', group: 'Detail-Modelle (animiert)' });
-});
 
 /* ---------- Seitenliste ---------- */
 
 const list = document.getElementById('list');
-let lastCat = '';
-list.innerHTML = exhibits.map((e, i) => {
-  const head = e.cat !== lastCat ? `<h3>${e.cat}</h3>` : ''; lastCat = e.cat;
-  return head + `<button data-i="${i}">${e.name}</button>`;
-}).join('');
+list.innerHTML = THEMES.map(t => `<h3>${t.key} · ${t.name}</h3>` + t.items.map(it => {
+  const i = exhibits.findIndex(e => e.code === it.code);
+  return `<button data-i="${i}"><b>${it.code}</b> ${it.name}</button>`;
+}).join('')).join('');
 list.addEventListener('click', ev => {
   const b = ev.target.closest('button'); if (!b) return;
-  flyTo(exhibits[+b.dataset.i]);
+  const e = exhibits[+b.dataset.i]; flyTo(e); select(e);
 });
+
+/* ---------- Auswahl & Notizen ---------- */
+
+const info = document.getElementById('info');
+const $ = id => document.getElementById(id);
+let selected = null;
+const selBox = new THREE.Box3Helper(new THREE.Box3(), 0xffd23e); selBox.visible = false; scene.add(selBox);
+let notes = [];
+try { notes = JSON.parse(localStorage.getItem(NOTES_KEY)) || []; } catch {}
+const saveNotes = () => { try { localStorage.setItem(NOTES_KEY, JSON.stringify(notes)); } catch {} };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const m2 = v => (v * 2).toFixed(1).replace('.', ',');
+
+function select(e) {
+  if (selected) selected.rim.material.color.set(0xffb23e);
+  selected = e;
+  if (!e) { info.hidden = true; selBox.visible = false; return; }
+  e.rim.material.color.set(0x3ee0c1);
+  selBox.box.copy(bounds(e.obj)).expandByScalar(0.15); selBox.visible = true;
+  info.hidden = false;
+  $('i-code').textContent = e.code;
+  $('i-name').textContent = e.name;
+  $('i-theme').textContent = e.theme;
+  $('i-size').textContent = `${m2(e.real.x)} × ${m2(e.real.y)} × ${m2(e.real.z)} m`;
+  $('i-tris').textContent = e.stats.tris.toLocaleString('de-DE') + ' Dreiecke · ' + e.stats.meshes + ' Teile';
+  $('i-anim').textContent = e.animated ? 'ja' : 'nein';
+  $('i-spin').textContent = e.spin ? 'Drehen stoppen' : 'Drehen';
+  const existing = notes.find(n => n.code === e.code);
+  $('i-note').value = existing ? existing.text : '';
+  $('i-saved').textContent = '';
+}
+function renderNotes() {
+  $('n-count').textContent = notes.length;
+  $('n-list').innerHTML = notes.length ? notes.map((n, i) => `<li><b>${esc(n.code)}</b> ${esc(n.name)}: ${esc(n.text)} <button data-del="${i}" aria-label="Notiz löschen">✕</button></li>`).join('')
+    : '<li class="empty">Noch keine Notizen. Wähle ein Objekt und schreib dazu, was geändert werden soll.</li>';
+}
+function notesText(arr) {
+  return 'Testraum-Anweisungen für Claude:\n' + arr.map(n => `- [${n.code}] ${n.name}: ${n.text}`).join('\n');
+}
+async function copy(text, btn) {
+  const old = btn.textContent;
+  try { await navigator.clipboard.writeText(text); btn.textContent = 'Kopiert ✓'; }
+  catch { $('copy-fallback').hidden = false; $('copy-text').value = text; $('copy-text').select(); btn.textContent = 'Text unten markiert'; }
+  setTimeout(() => btn.textContent = old, 1800);
+}
+$('i-close').onclick = () => select(null);
+$('i-fly').onclick = () => selected && flyTo(selected);
+$('i-spin').onclick = () => { if (!selected) return; selected.spin = !selected.spin; if (!selected.spin) selected.holder.rotation.y = 0; $('i-spin').textContent = selected.spin ? 'Drehen stoppen' : 'Drehen'; };
+$('i-save').onclick = () => {
+  if (!selected) return;
+  const text = $('i-note').value.trim();
+  notes = notes.filter(n => n.code !== selected.code);
+  if (text) notes.push({ code: selected.code, name: selected.name, text, at: Date.now() });
+  notes.sort((a, b) => a.code.localeCompare(b.code, 'de', { numeric: true }));
+  saveNotes(); renderNotes();
+  $('i-saved').textContent = text ? 'Gespeichert' : 'Notiz entfernt';
+};
+$('i-copy').onclick = e => {
+  if (!selected) return;
+  const text = $('i-note').value.trim() || '(bitte Anweisung eintragen)';
+  copy(notesText([{ code: selected.code, name: selected.name, text }]), e.currentTarget);
+};
+$('n-copy').onclick = e => copy(notes.length ? notesText(notes) : 'Keine Notizen.', e.currentTarget);
+$('n-list').onclick = e => { const b = e.target.closest('[data-del]'); if (!b) return; notes.splice(+b.dataset.del, 1); saveNotes(); renderNotes(); };
+$('n-toggle').onclick = () => $('notes').classList.toggle('open');
+renderNotes();
 
 /* ---------- Bewegung ---------- */
 
 const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 1500);
 camera.rotation.order = 'YXZ';
-const player = { pos: new THREE.Vector3(0, 9, 64), yaw: 0, pitch: -0.18 };
+const player = { pos: new THREE.Vector3(rows[0].x0 + 4, 8, 20), yaw: 0.35, pitch: -0.25 };
 const keys = new Set();
 let fly = null;
 
 function flyTo(e) {
-  const dir = new THREE.Vector3(e.look.x, 0, e.look.z);
-  if (dir.lengthSq() < 0.01) dir.set(0, 0, 1); dir.normalize();
-  if (e.cat !== 'Basis-Modelle') dir.negate();
-  const to = e.look.clone().add(dir.multiplyScalar(e.dist)); to.y = e.look.y + e.dist * 0.35;
+  const to = e.look.clone().add(new THREE.Vector3(e.dist * 0.35, e.dist * 0.45, e.dist * 0.95));
   const d = e.look.clone().sub(to);
   fly = { from: player.pos.clone(), to, yaw0: player.yaw, pitch0: player.pitch,
     yaw1: Math.atan2(-d.x, -d.z), pitch1: Math.atan2(d.y, Math.hypot(d.x, d.z)), t: 0 };
-  // kürzester Drehweg
   while (fly.yaw1 - fly.yaw0 > Math.PI) fly.yaw1 -= Math.PI * 2;
   while (fly.yaw1 - fly.yaw0 < -Math.PI) fly.yaw1 += Math.PI * 2;
 }
@@ -177,15 +247,14 @@ function flyTo(e) {
 const start = document.getElementById('start'), cross = document.getElementById('cross');
 const coarse = matchMedia('(pointer:coarse)').matches;
 let locked = false;
-async function lock() {
-  try { await canvas.requestPointerLock(); } catch { start.style.display = 'none'; }
-}
+async function lock() { try { await canvas.requestPointerLock(); } catch { start.style.display = 'none'; } }
 start.addEventListener('click', () => { if (coarse) start.style.display = 'none'; else lock(); });
-if (coarse) start.querySelector('div').innerHTML = 'Links: Joystick zum Laufen<br>Rechts wischen: umsehen<br>▲ ▼ hoch und runter';
+if (coarse) start.querySelector('div').innerHTML = 'Links: Joystick zum Laufen<br>Rechts wischen: umsehen<br>Antippen: Objekt auswählen';
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === canvas;
-  start.style.display = locked ? 'none' : (coarse ? 'none' : '');
+  if (locked) start.style.display = 'none';
   cross.style.display = locked ? 'block' : 'none';
+  lastNear = undefined;
 });
 document.addEventListener('mousemove', e => {
   if (!locked) return;
@@ -193,22 +262,46 @@ document.addEventListener('mousemove', e => {
   player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * 0.0022, -1.5, 1.5);
   fly = null;
 });
-// Ziehen zum Umsehen (Touch oder ohne Pointer-Lock)
+
+const ray = new THREE.Raycaster();
+function pick(ndc) {
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects(exhibits.map(e => e.group), true).find(h => h.object.type !== 'Sprite');
+  if (!hit) return null;
+  return exhibits.find(e => { let o = hit.object; while (o) { if (o === e.group) return true; o = o.parent; } return false; });
+}
+// Ziehen zum Umsehen, kurzes Klicken/Tippen = Auswahl
 let look = null;
 canvas.addEventListener('pointerdown', e => {
   if (locked) return;
-  if (!coarse && start.style.display !== 'none') return;
-  look = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId);
+  look = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0 }; canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', e => {
   if (!look || look.id !== e.pointerId) return;
-  player.yaw += (e.clientX - look.x) * 0.005; player.pitch = THREE.MathUtils.clamp(player.pitch + (e.clientY - look.y) * 0.005, -1.5, 1.5);
-  look.x = e.clientX; look.y = e.clientY; fly = null;
+  const dx = e.clientX - look.x, dy = e.clientY - look.y; look.moved += Math.abs(dx) + Math.abs(dy);
+  player.yaw += dx * 0.005; player.pitch = THREE.MathUtils.clamp(player.pitch + dy * 0.005, -1.5, 1.5);
+  look.x = e.clientX; look.y = e.clientY; if (look.moved > 4) fly = null;
 });
-canvas.addEventListener('pointerup', () => look = null);
-canvas.addEventListener('click', () => { if (!coarse && !locked && start.style.display === 'none') lock(); });
+canvas.addEventListener('pointerup', e => {
+  if (locked) {
+    const hitE = pick(new THREE.Vector2(0, 0));
+    if (hitE) { select(hitE); document.exitPointerLock(); }
+    return;
+  }
+  if (look && look.moved < 6) {
+    const hitE = pick(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1));
+    if (hitE) select(hitE);
+    else if (!coarse) lock();
+  }
+  look = null;
+});
 
-addEventListener('keydown', e => { keys.add(e.code); if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault(); });
+const typing = () => ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+addEventListener('keydown', e => {
+  if (typing()) return;
+  keys.add(e.code);
+  if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+});
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
@@ -226,10 +319,10 @@ function moveStick(e) {
   stick.x = x; stick.y = y; knob.style.transform = `translate(${x * 35}px, ${y * 35}px)`;
 }
 const vert = { up: false, down: false };
-for (const [id, k] of [['up', 'up'], ['down', 'down']]) {
+for (const id of ['up', 'down']) {
   const b = document.getElementById(id);
-  b.addEventListener('pointerdown', () => vert[k] = true);
-  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => vert[k] = false);
+  b.addEventListener('pointerdown', () => vert[id] = true);
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => vert[id] = false);
 }
 
 /* ---------- Schleife ---------- */
@@ -239,13 +332,13 @@ addEventListener('resize', resize); resize();
 
 const vel = new THREE.Vector3(), labelEl = document.getElementById('label');
 const t0 = performance.now(); let last = t0;
-let lastNear = -1;
+let lastNear;
 function frame() {
   const nowT = performance.now(), dt = Math.min((nowT - last) / 1000, 0.1), t = (nowT - t0) / 1000; last = nowT;
   const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - stick.y;
   const s = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) + stick.x;
   const u = (keys.has('Space') || vert.up ? 1 : 0) - (keys.has('KeyC') || keys.has('ControlLeft') || vert.down ? 1 : 0);
-  const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 26 : 10;
+  const speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 28 : 10;
   if (f || s || u) fly = null;
   const fwd = new THREE.Vector3(-Math.sin(player.yaw) * Math.cos(player.pitch), Math.sin(player.pitch), -Math.cos(player.yaw) * Math.cos(player.pitch));
   const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
@@ -261,27 +354,24 @@ function frame() {
     if (fly.t >= 1) fly = null;
     vel.set(0, 0, 0);
   } else player.pos.addScaledVector(vel, dt);
-  player.pos.y = THREE.MathUtils.clamp(player.pos.y, 0.6, 120);
-  const len = Math.hypot(player.pos.x, player.pos.z);
-  if (len > 250) { player.pos.x *= 250 / len; player.pos.z *= 250 / len; }
+  player.pos.y = THREE.MathUtils.clamp(player.pos.y, 0.8, 150);
   camera.position.copy(player.pos);
   camera.rotation.set(player.pitch, player.yaw, 0);
 
   water.userData.update(t);
-  isle.userData.update(t);
-  // nächstes Modell
-  let near = -1, best = 1e9;
-  exhibits.forEach((e, i) => {
-    if (e.spin) e.holder.rotation.y = t * (e.cat === 'Basis-Modelle' ? 0.3 : 0.12);
+  let near = null, best = 1e9;
+  for (const e of exhibits) {
+    if (e.spin) e.holder.rotation.y = t * 0.3;
     e.obj.userData.update?.(t);
     const d = e.look.distanceTo(player.pos) - e.dist * 0.5;
-    if (d < best) { best = d; near = i; }
-  });
-  if (best > 10) near = -1;
+    if (d < best) { best = d; near = e; }
+  }
+  if (selected) selBox.box.copy(bounds(selected.obj)).expandByScalar(0.15);
+  if (best > 8) near = null;
   if (near !== lastNear) {
     lastNear = near;
-    labelEl.textContent = near >= 0 ? exhibits[near].name : '';
-    list.querySelectorAll('button').forEach(b => b.classList.toggle('near', +b.dataset.i === near));
+    labelEl.textContent = near ? `${near.code} ${near.name}` + (locked ? ' · Klicken zum Auswählen' : '') : '';
+    list.querySelectorAll('button').forEach(b => b.classList.toggle('near', !!near && exhibits[+b.dataset.i] === near));
   }
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
