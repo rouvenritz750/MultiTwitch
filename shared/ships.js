@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mat, rng, mesh, box, cyl, W, lantern, wavingFlag, collectUpdates, createBarrel, createCrate, createSack, createCannon, createPirate, bake } from './kit.js';
 import { makeHull, squareSail, triSail, plankColor, createGalleon } from './models-detail.js';
+import { createSoldier, createHorse, createCatapult } from './people.js';
 
 const MERCHANT_RED = 0x9c2f26;
 
@@ -213,4 +214,94 @@ export function createWarGalleon() {
   g.userData.name = 'Schwarze Galeone';
   g.userData.update = t => inner.userData.update(t);
   return g;
+}
+
+/* ---------- Truppenschiff: breiter Rumpf, Soldaten an Deck, Landungsboote ---------- */
+
+const troops = (g, list) => list.forEach(([k, x, y, z, ry, seed]) => { const s = createSoldier(k, seed); s.position.set(x, y, z); s.rotation.y = ry; g.add(s); });
+
+export function createTroopship() {
+  const g = new THREE.Group(), r = rng(52);
+  const H = makeHull({ L: 11.5, W: 2.3, D: 1.2, deck: 1.15, bowRise: 0.4, sternRise: 0.7, transom: 0.7, nS: 44, nP: 24,
+    color: plankColor(5, { wales: [[0.55, 0.65, 0x2b1a0e], [1.0, 1.1, MERCHANT_RED]], below: -0.55, base: [0x5e4026, 0x6b4a2a, 0x54391f] }) });
+  g.add(H.mesh);
+  addDeck(g, H, -5.6, 5.5, 0.95);
+  railing(g, H, -5.4, 5.2, 0.3, W.pale, MERCHANT_RED);
+  gunPorts(g, H, [-2.0, 0.4, 2.6], 0.7);
+  // Achterdeck mit Kajüte
+  g.add(box(2.2, 0.85, H.halfW(-4.4) * 1.8, 0x6b4a2a, -4.4, 1.38, 0));
+  g.add(box(2.3, 0.08, H.halfW(-4.4) * 1.9, W.dark, -4.4, 1.83, 0));
+  g.add(lantern(-5.7, 2.5, 0, 0.9));
+  g.add(box(0.4, 1.6, 0.08, W.dark, -5.7, 0, 0));
+  // Landungsboote an Davits
+  for (const s of [1, -1]) {
+    const b = new THREE.Group(); b.position.set(0.8, 1.55, s * (H.halfW(0.8) + 0.35)); g.add(b);
+    b.add(box(1.8, 0.28, 0.55, 0x7a5532, 0, 0, 0)); b.add(box(1.6, 0.05, 0.45, W.dark, 0, 0.15, 0));
+    for (const x of [-0.7, 0.7]) { g.add(cyl(0.03, 0.03, 0.9, W.dark, 5, 0.8 + x, 1.6, s * (H.halfW(0.8) + 0.05))); }
+  }
+  // Truppen an Deck in Reihen, Offizier auf dem Achterdeck
+  const rows = [];
+  for (let i = 0; i < 4; i++) for (const z of [-0.55, 0, 0.55]) rows.push([i % 2 ? 'musketier' : 'entermann', -2.4 + i * 0.75, 0.95, z, 0, i * 3 + z * 10 + 20]);
+  troops(g, rows);
+  troops(g, [['offizier', -4.0, 1.87, 0, 0, 7], ['fahnentraeger', 2.6, 0.95, 0.4, 0, 8]]);
+  // Takelage: zwei rahgetakelte Masten
+  const rig = [];
+  const fTop = rigMast(g, H, rig, { x: 2.0, baseY: 0.95, h: 7.4, w: 3.1, tiers: 2, phase: 1, r });
+  const mTop = rigMast(g, H, rig, { x: -1.0, baseY: 0.95, h: 8.4, w: 3.4, tiers: 3, phase: 3, r });
+  const bsp = cyl(0.05, 0.09, 3.2, W.dark, 6, 6.4, 1.7, 0); bsp.rotation.z = -Math.PI / 2 + 0.3; g.add(bsp);
+  g.add(triSail([[2.1, 7.2, 0], [7.6, 2.2, 0], [2.3, 1.6, 0]], 0.28, 6));
+  rig.push(new THREE.Vector3(2.0, fTop, 0), new THREE.Vector3(7.8, 2.3, 0), new THREE.Vector3(-1.0, mTop, 0), new THREE.Vector3(2.0, fTop - 0.5, 0),
+    new THREE.Vector3(-1.0, mTop, 0), new THREE.Vector3(-5.6, 2.0, 0));
+  g.add(lines(rig));
+  const f = wavingFlag(1.1, 0.68); f.position.set(-1.0, mTop + 0.05, 0); f.rotation.y = Math.PI; g.add(f);
+  g.userData.name = 'Truppenschiff';
+  g.userData.update = t => { g.rotation.z = Math.sin(t * 0.85) * 0.04; g.rotation.x = Math.sin(t * 0.6) * 0.025; g.position.y = Math.sin(t * 1.1) * 0.06; };
+  bake(g);
+  return collectUpdates(g);
+}
+
+/* ---------- Pferdetransporter: großer, flacher Dreimaster mit Pferdeständen und Rampe ---------- */
+
+export function createHorseTransport() {
+  const g = new THREE.Group(), r = rng(61);
+  const H = makeHull({ L: 15, W: 2.7, D: 1.4, deck: 1.4, bowRise: 0.45, sternRise: 0.8, transom: 0.9, nS: 52, nP: 28,
+    color: plankColor(6, { wales: [[0.6, 0.7, 0x2b1a0e], [1.2, 1.3, 0x3c6f6a]], below: -0.65, base: [0x6b4a2a, 0x76502c, 0x5c3c22] }) });
+  g.add(H.mesh);
+  addDeck(g, H, -7.3, 7.1, 1.2);
+  railing(g, H, -7.0, 6.8, 0.32);
+  // Pferdestände mit Trennwänden und Stroh
+  for (let i = 0; i < 4; i++) {
+    const x = -3.4 + i * 1.5;
+    g.add(box(1.35, 0.03, 1.9, W.straw, x, 1.22, 0));
+    for (const z of [-1.0, 1.0]) g.add(box(1.35, 0.45, 0.06, W.mid, x, 1.45, z));
+    g.add(box(0.06, 0.45, 1.9, W.mid, x - 0.7, 1.45, 0));
+    const h = createHorse([0x6b4426, 0x2a1d14, 0x8a6a48, 0xd8cdb4][i]); h.scale.setScalar(0.8); h.position.set(x, 1.2, i % 2 ? 0.45 : -0.45); h.rotation.y = i % 2 ? 0.1 : -0.1; g.add(h);
+  }
+  // Seitenrampe (hochgeklappt) und Ladebaum
+  g.add(box(1.6, 0.08, 1.2, W.light, 2.7, 1.9, H.halfW(2.7) + 0.05)); g.children.at(-1).rotation.x = -1.3;
+  const boom = cyl(0.04, 0.04, 3.2, W.dark, 6, 3.4, 2.6, -0.6); boom.rotation.z = Math.PI / 2 - 0.5; g.add(boom);
+  // Heuballen und Wasserfässer vorne, Katapult als Deckslast
+  for (const [x, z] of [[4.6, 0.6], [4.6, -0.6], [5.2, 0]]) { const hb = cyl(0.25, 0.25, 0.45, W.straw, 10, x, 1.45, z); hb.rotation.x = Math.PI / 2; g.add(hb); }
+  cargo(g, [['b', 3.6, 1.2, 0.9], ['b', 3.6, 1.2, -0.9]], r);
+  const kat = createCatapult(); kat.userData.update = null; kat.scale.setScalar(0.7); kat.position.set(-5.4, 1.2, 0); g.add(kat);
+  g.add(lantern(-7.5, 2.6, 0, 0.9));
+  g.add(box(0.5, 2.0, 0.1, W.dark, -7.45, 0, 0));
+  // drei Masten
+  const rig = [];
+  const fTop = rigMast(g, H, rig, { x: 4.2, baseY: 1.2, h: 8.2, w: 3.4, tiers: 2, phase: 0, r });
+  const mTop = rigMast(g, H, rig, { x: 0.0, baseY: 1.2, h: 9.6, w: 3.9, tiers: 3, phase: 2, r });
+  g.add(cyl(0.07, 0.11, 6.4, W.dark, 8, -4.4, 1.2 + 3.2, 0));
+  g.add(triSail([[-4.3, 2.0, 0], [-4.3, 7.0, 0], [-7.0, 2.2, 0]], 0.3, 5));
+  const bsp = cyl(0.05, 0.09, 3.6, W.dark, 6, 8.3, 2.0, 0); bsp.rotation.z = -Math.PI / 2 + 0.3; g.add(bsp);
+  g.add(triSail([[4.3, 8.6, 0], [9.6, 2.6, 0], [4.5, 1.9, 0]], 0.28, 3));
+  rig.push(new THREE.Vector3(4.2, fTop, 0), new THREE.Vector3(9.9, 2.7, 0), new THREE.Vector3(0, mTop, 0), new THREE.Vector3(4.2, fTop - 0.6, 0),
+    new THREE.Vector3(0, mTop - 0.8, 0), new THREE.Vector3(-4.4, 7.6, 0));
+  g.add(lines(rig));
+  const f = wavingFlag(1.2, 0.72); f.position.set(0, mTop + 0.05, 0); f.rotation.y = Math.PI; g.add(f);
+  crew(g, [[-6.2, 1.2, 0.5, Math.PI, 3]]);
+  troops(g, [['entermann', 2.0, 1.2, 0.8, 1.2, 31]]);
+  g.userData.name = 'Pferdetransporter';
+  g.userData.update = t => { g.rotation.z = Math.sin(t * 0.7) * 0.035; g.rotation.x = Math.sin(t * 0.5) * 0.02; g.position.y = Math.sin(t * 0.9) * 0.06; };
+  bake(g);
+  return collectUpdates(g);
 }

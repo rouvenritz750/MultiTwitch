@@ -7,7 +7,8 @@ import * as K from './kit.js';
 import { createPathSample } from './paths.js';
 import { createPixelFx, PIXEL_FX } from './fx.js';
 import { createGalleon, createSloop, createRowboat, createSkullIsland } from './models-detail.js';
-import { createFluyt, createMerchantman, createBrigantine, createWarGalleon } from './ships.js';
+import { createFluyt, createMerchantman, createBrigantine, createWarGalleon, createTroopship, createHorseTransport } from './ships.js';
+import * as P from './people.js';
 import { createNavyFrigate, createShipOfLine, createNavyCutter, createNavyFort, createNavyOutpost, createMarine } from './navy.js';
 import { createOuterIsland, ISLES } from './islands.js';
 // Insel als Exponat: um den Ursprung statt an ihrer Spielposition
@@ -34,6 +35,11 @@ export const THEMES = [
     { id: 'tower', name: 'Wachturm', make: B.createWatchtower },
     { id: 'fort', name: 'Kanonen-Fort', make: B.createFort },
     { id: 'shipyard', name: 'Werft', make: B.createShipyard },
+    { id: 'townhouse', name: 'Bürgerhaus (Stufe 2)', make: B.createTownHouse },
+    { id: 'captain', name: 'Kapitänshaus (Stufe 3)', make: B.createCaptainHouse },
+    { id: 'barracks', name: 'Kaserne', make: B.createBarracks },
+    { id: 'stable', name: 'Stall', make: B.createStable },
+    { id: 'siege', name: 'Belagerungswerkstatt', make: B.createSiegeWorkshop },
     { id: 'lighthouse', name: 'Leuchtturm', make: B.createLighthouse },
     { id: 'dock', name: 'Hafensteg', make: B.createDock },
   ] },
@@ -61,6 +67,8 @@ export const THEMES = [
     { id: 'brig', name: 'Kaperbrigantine (Krieg)', make: createBrigantine },
     { id: 'galleon', name: 'Kriegsgaleone', make: createGalleon },
     { id: 'black', name: 'Schwarze Galeone (Flaggschiff)', make: createWarGalleon },
+    { id: 'troopship', name: 'Truppenschiff', make: createTroopship },
+    { id: 'horseship', name: 'Pferdetransporter', make: createHorseTransport },
   ] },
   { key: 'M', name: 'Kronmarine (Gegenspieler)', items: [
     { id: 'navy-cutter', name: 'Marine-Kutter', make: createNavyCutter },
@@ -71,6 +79,21 @@ export const THEMES = [
     { id: 'marine', name: 'Matrose', make: () => createMarine(1) },
     { id: 'marine2', name: 'Matrose mit Muskete', make: () => createMarine(2) },
     { id: 'marine3', name: 'Seesoldat', make: () => createMarine(3) },
+  ] },
+  { key: 'D', name: 'Dorfbevölkerung', items: [
+    ...P.VILLAGER_KINDS.map((k, i) => ({ id: 'vil-' + k, name: P.VILLAGER_NAMES[k], make: () => P.createVillager(k, i + 1) })),
+    { id: 'vil-group', name: 'Dorfbewohner (Gruppe)', make: P.createVillagerGroup },
+  ] },
+  { key: 'H', name: 'Heer der Piraten', items: [
+    ...P.SOLDIER_KINDS.map((k, i) => ({ id: 'sol-' + k, name: P.SOLDIER_NAMES[k], make: () => P.createSoldier(k, i + 1) })),
+    { id: 'horse', name: 'Pferd', make: () => P.createHorse() },
+    { id: 'rider', name: 'Reiter (Kavallerie)', make: () => P.createRider(1) },
+    { id: 'army', name: 'Piratenheer (Gruppe)', make: P.createArmyGroup },
+  ] },
+  { key: 'K', name: 'Kriegsmaschinen', items: [
+    { id: 'catapult', name: 'Katapult', make: P.createCatapult },
+    { id: 'mortar', name: 'Belagerungsmörser', make: P.createMortar },
+    { id: 'rockets', name: 'Brandraketen-Karren', make: P.createRocketCart },
   ] },
   { key: 'R', name: 'Requisiten & Figuren', items: [
     { id: 'pirate', name: 'Pirat (Maßstabsfigur)', make: () => K.createPirate(2) },
@@ -104,6 +127,7 @@ THEMES.forEach(t => t.items.forEach((it, i) => { it.code = t.key + (i + 1); it.t
 export const BUILDINGS = {
   kontor: B.createKontor, hut: B.createHut, lumber: B.createLumberCamp, distillery: B.createDistillery,
   tavern: B.createTavern, fisher: B.createFisherHut, tower: B.createWatchtower, fort: B.createFort, shipyard: B.createShipyard,
+  townhouse: B.createTownHouse, captain: B.createCaptainHouse, barracks: B.createBarracks, stable: B.createStable, siege: B.createSiegeWorkshop,
   palm: () => N.createPalm(11, 5.2), flowers: () => N.createBush(7, 0.9, true),
   chest: () => { const c = K.createChest(); c.scale.setScalar(1.3); return c; },
 };
