@@ -38,6 +38,7 @@ export const MODULE = {
   testraum: {
     name: '3D-Testraum', pfade: ['testraum/'],
     verlauf: [
+      { v: '1.3', commit: '', datum: '2026-12-15', text: 'Piraten-2.x-Modelle im Testraum, Prüfliste mit NEU/GEÄNDERT, Teleport, ✓/✗ mit Kommentar' },
       { v: '1.2', commit: 'f267d97', datum: '2026-12-13', text: 'Physik-Spielplatz und Pixel-Effekte' },
       { v: '1.1', commit: 'c26ae31', datum: '2026-12-13', text: 'Themenreihen, Objekte anklicken und Notizen für Claude' },
       { v: '1.0', commit: '1a4d130', datum: '2026-12-13', text: 'Begehbarer Testraum mit allen Modellen' },
