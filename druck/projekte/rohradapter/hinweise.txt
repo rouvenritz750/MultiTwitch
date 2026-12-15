@@ -1,29 +1,29 @@
-Rohradapter v3 A – Druckhinweise (Creality K1C)
-================================================
+Rohradapter – Druckhinweise (Creality K1C)
+==========================================
 
-Maße (beide Varianten gleich)
-- Muffe: innen Ø 40 mm, außen Ø 46 mm, 50 mm tief (offene Seite unten)
-- Stutzen: außen Ø 11 mm, innen Ø 6 mm
-- Gesamthöhe: 124 mm
+v4 – verstärkt (empfohlen)
+--------------------------
+Problem bei v3: Der dünne Stutzen (außen Ø 11, innen Ø 6 mm → nur 2,5 mm Wand) ist beim Einbauen
+genau an der Kante zur Schulter abgebrochen. Da nur Tropfwasser durchläuft, ist v4 viel massiver:
 
-Variante „kantig“ (deine Originaldatei)
-- Über der Muffe sitzt eine 4 mm dicke, waagerechte Decke (Ø 40 mm, nur das Ø-6-mm-Loch in der Mitte).
-- Aufrecht gedruckt (Muffe unten) hängt diese Decke frei in der Luft: Der Slicer baut Stützen
-  INNEN in die Muffe – genau die Stützen, die beim letzten Testdruck nicht mehr herausgingen.
-- Wenn du sie trotzdem druckst: umgedreht (Stutzen unten, Muffe oben). Dann ist die Muffe innen frei,
-  aber die Schulter (Ø 11 → Ø 46 mm) braucht Stützen AUSSEN rundherum (gut zu entfernen).
-  Der dünne Stutzen steht dabei auf nur Ø 11 mm – Brim (5–8 mm) einschalten.
+- Stutzen: außen Ø 14 mm, innen Ø 4 mm → 5 mm Wand. Ungefähr 2,3× so biegefest wie v3.
+- Kragen am Fuß des Stutzens: Ø 17 mm, läuft über 20 mm auf Ø 14 mm aus – keine scharfe Kante mehr,
+  an der der Stutzen abknicken kann. Am Fuß ist er damit gut 4× so biegefest wie v3.
+- Schulter und Decke als 45°-Kegel → aufrecht (Muffe unten) KOMPLETT OHNE STÜTZEN.
+- Muffe unverändert: innen Ø 40 mm, außen Ø 46 mm, 50 mm tief. Gesamthöhe unverändert 124 mm.
+- Wichtig: Der Stutzen ist jetzt außen Ø 14 statt Ø 11 mm. Falls er irgendwo hineingesteckt
+  oder ein Schlauch darübergeschoben wird: Bescheid sagen, dann passe ich den Außendurchmesser an.
 
-Variante „45°-Fase“ (empfohlen, neu erzeugt)
-- Gleiche Muffe und gleicher Stutzen, aber Decke und Schulter sind 45°-Kegel statt waagerechter Flächen.
-- Aufrecht drucken (Muffe unten, so wie die Datei liegt) – KOMPLETT OHNE STÜTZEN, innen und außen.
-- Die Muffe bleibt 50 mm tief. Dafür ist der gerade Teil des Stutzens kürzer:
-  der Stutzen ist ab 68,5 mm Höhe gerade (vorher ab 54 mm) – also 55,5 statt 70 mm gerade Länge.
-  Falls du den langen geraden Stutzen brauchst: Bescheid sagen, dann verlängere ich die Gesamthöhe.
-- Wand im Kegel ca. 2,8 mm (wie die 3-mm-Rohrwände).
-
-Slicer-Einstellungen (Creality Print, PETG oder PLA)
+Slicer (Creality Print) für maximale Festigkeit am Stutzen
+- Material: PETG (zäher, bricht nicht so spröde wie PLA). Düse 240–245 °C, Bett 75–80 °C.
 - Stützen: AUS
-- Schichthöhe 0,2 mm, 3–4 Wandlinien (macht die Wände massiv und dicht), 4 Boden-/Deckschichten
-- Infill 20 % (spielt bei den dünnen Wänden kaum eine Rolle)
-- Für Wasser/Luft dicht: PETG, 4 Wandlinien, etwas wärmer drucken (PETG 240–245 °C)
+- Wandlinien: 5 (bei 0,4-mm-Düse ≈ 2 mm). Der 5-mm-Stutzen wird damit praktisch massiv.
+- Infill: 40 % Gyroid (oder 100 % – das Teil ist klein)
+- Schichthöhe: 0,2 mm. Kühlung für PETG auf 30–50 % – bessere Haftung der Schichten.
+- Hintergrund: Aufrecht gedruckt liegen die Schichten quer zum Stutzen. Biegt man ihn, reißt er
+  entlang einer Schichtgrenze. Wärmer drucken und wenig Kühlung verbinden die Schichten besser.
+
+v3 – zum Vergleich
+------------------
+- „kantig“ (Originaldatei): waagerechte Decke über der Muffe → aufrecht nur mit Stützen INNEN.
+- „45°-Fase“: stützenfrei, aber noch mit dem dünnen Stutzen (Ø 11 / Ø 6 mm).
