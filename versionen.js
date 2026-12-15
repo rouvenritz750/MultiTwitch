@@ -8,7 +8,7 @@ export const MODULE = {
   zentrale: {
     name: 'Kommandozentrale', pfade: ['index.html', 'hub/', 'versionen.js'],
     verlauf: [
-      { v: '1.7', datum: '2026-12-15', text: 'Neues Spiel „Snake“ unter Spiele' },
+      { v: '1.7', commit: 'ae4b055', datum: '2026-12-15', text: 'Neues Spiel „Snake“ unter Spiele' },
       { v: '1.6', commit: '909f925', datum: '2026-12-15', text: '3D-Druck öffnet als ganze Seite (für Aufträge an Claude)' },
       { v: '1.5', commit: '3a7c562', datum: '2026-12-15', text: 'Neues Spiel „Mäh-Imperium“ unter Spiele' },
       { v: '1.4', commit: 'bb05fd3', datum: '2026-12-15', text: 'Serien & Filme öffnet als ganze Seite (Online-Speicher und Suche)' },
@@ -21,7 +21,8 @@ export const MODULE = {
   snake: {
     name: 'Snake', pfade: ['snake/'],
     verlauf: [
-      { v: '1.0', datum: '2026-12-15', text: 'Snake fürs Handy: Lenken durch Wischen (auch Pfeiltasten/WASD), 3 Tempostufen, Wände wahlweise tödlich, Bonus-Sterne, Rekorde' },
+      { v: '1.1', datum: '2026-12-15', text: 'Flüssige Bewegung: Schlange gleitet weich von Feld zu Feld statt zu springen, Hintergrund vorgezeichnet, Pause hält exakt an' },
+      { v: '1.0', commit: 'ae4b055', datum: '2026-12-15', text: 'Snake fürs Handy: Lenken durch Wischen (auch Pfeiltasten/WASD), 3 Tempostufen, Wände wahlweise tödlich, Bonus-Sterne, Rekorde' },
     ],
   },
   maeh: {

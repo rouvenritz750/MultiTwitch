@@ -92,7 +92,9 @@
   const speichern = () => { try { localStorage.setItem(KEY, JSON.stringify(opt)); } catch {} };
 
   let schlange, richtung, warteschlange, apfel, stern, punkte, tempo, laeuft = false, pausiert = false, tot = false;
-  let letzterSchritt = 0, zelle = 20, px = 1, explosion = 0, gegessen = 0;
+  let letzterSchritt = 0, zelle = 20, px = 1, explosion = 0, gegessen = 0, pausiertBei = 0;
+  let vorher = null, kopfRichtung = { x: 1, y: 0 };   // Lage vor dem letzten Schritt – für weiches Gleiten
+  const hintergrund = document.createElement('canvas'), hctx = hintergrund.getContext('2d');
 
   // ---------- Größe ----------
   function groesse() {
@@ -104,9 +106,21 @@
     cv.style.width = s + 'px'; cv.style.height = s + 'px';
     cv.width = s * px; cv.height = s * px;
     ctx.setTransform(px, 0, 0, px, 0, 0);
+    hintergrundMalen();
     zeichnen(performance.now());
   }
   addEventListener('resize', groesse);
+  // Schachbrett einmal vorzeichnen statt in jedem Bild 289 Felder
+  function hintergrundMalen() {
+    const s = zelle * N;
+    hintergrund.width = cv.width; hintergrund.height = cv.height;
+    hctx.setTransform(px, 0, 0, px, 0, 0);
+    for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) {
+      hctx.fillStyle = (x + y) % 2 ? '#16261d' : '#1a2d22';
+      hctx.fillRect(x * zelle, y * zelle, zelle, zelle);
+    }
+    if (opt.waende) { hctx.strokeStyle = '#ff5d5d88'; hctx.lineWidth = 3; hctx.strokeRect(1.5, 1.5, s - 3, s - 3); }
+  }
 
   // ---------- Spiel ----------
   function freiesFeld() {
@@ -120,7 +134,8 @@
   function neu() {
     const m = Math.floor(N / 2);
     schlange = [{ x: m - 1, y: m }, { x: m - 2, y: m }, { x: m - 3, y: m }];
-    richtung = { x: 1, y: 0 }; warteschlange = [];
+    richtung = { x: 1, y: 0 }; kopfRichtung = richtung; warteschlange = [];
+    vorher = schlange.map(g => ({ ...g }));
     apfel = null; stern = null; apfel = freiesFeld();
     punkte = 0; gegessen = 0; tempo = TEMPO[opt.stufe]; tot = false; explosion = 0;
     $('punkte').textContent = 0; zeigeRekord();
@@ -137,6 +152,8 @@
 
   function schritt() {
     if (warteschlange.length) richtung = warteschlange.shift();
+    vorher = schlange.map(g => ({ ...g }));
+    kopfRichtung = richtung;
     const kopf = schlange[0];
     let nx = kopf.x + richtung.x, ny = kopf.y + richtung.y;
     if (nx < 0 || ny < 0 || nx >= N || ny >= N) {
@@ -164,6 +181,7 @@
   }
 
   function sterben(gewonnen) {
+    vorher = schlange.map(g => ({ ...g }));
     tot = true; laeuft = false; explosion = performance.now(); vibrieren(gewonnen ? [30, 50, 30] : 120);
     const alt = opt.rekord[opt.stufe] || 0;
     const neuerRekord = punkte > alt;
@@ -184,8 +202,10 @@
   }
   function pause(an) {
     if (!laeuft || tot) return;
+    if (an === pausiert) return;
     pausiert = an; karte(an ? 'pause' : null);
-    if (!an) letzterSchritt = performance.now();
+    if (an) pausiertBei = performance.now();
+    else letzterSchritt += performance.now() - pausiertBei;   // genau dort weiter, wo angehalten
   }
 
   // ---------- Zeichnen ----------
@@ -194,12 +214,9 @@
     ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
   }
   function zeichnen(t) {
-    const s = zelle * N;
-    for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) {
-      ctx.fillStyle = (x + y) % 2 ? '#16261d' : '#1a2d22';
-      ctx.fillRect(x * zelle, y * zelle, zelle, zelle);
-    }
-    if (opt.waende) { ctx.strokeStyle = '#ff5d5d88'; ctx.lineWidth = 3; ctx.strokeRect(1.5, 1.5, s - 3, s - 3); }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(hintergrund, 0, 0);
+    ctx.setTransform(px, 0, 0, px, 0, 0);
     if (!schlange) return;
     // Apfel
     if (apfel) {
@@ -222,24 +239,51 @@
         ctx.closePath(); ctx.fill(); ctx.restore();
       }
     }
-    // Schlange
+    // Schlange – gleitet zwischen zwei Schritten weich von Feld zu Feld
+    const jetzt = pausiert ? pausiertBei : t;
+    const f = (laeuft || pausiert) ? Math.min(1, Math.max(0, (jetzt - letzterSchritt) / tempo)) : 1;
     const n = schlange.length, wackeln = tot && t - explosion < 600 ? (Math.random() - .5) * 4 : 0;
-    for (let i = n - 1; i >= 0; i--) {
-      const g = schlange[i], k = i / Math.max(1, n - 1);
-      const l = 62 - k * 22;
-      ctx.fillStyle = tot ? `hsl(0 60% ${l - 8}%)` : `hsl(${140 - k * 25} 65% ${l}%)`;
-      const inset = i === 0 ? zelle * .04 : zelle * (.08 + k * .06);
-      rundRect(g.x * zelle + inset + wackeln, g.y * zelle + inset, zelle - inset * 2, zelle - inset * 2, zelle * .3);
-      ctx.fill();
+    const P = schlange.map((g, i) => {
+      const v = (vorher && (vorher[i] || vorher[vorher.length - 1])) || g;
+      let dx = g.x - v.x, dy = g.y - v.y;
+      if (dx > 1) dx -= N; if (dx < -1) dx += N;     // über den Rand gewandert
+      if (dy > 1) dy -= N; if (dy < -1) dy += N;
+      return { x: (v.x + dx * f) * zelle + zelle / 2 + wackeln, y: (v.y + dy * f) * zelle + zelle / 2 };
+    });
+    const farbe = i => { const k = i / Math.max(1, n - 1), l = 62 - k * 22;
+      return tot ? `hsl(0 60% ${l - 8}%)` : `hsl(${140 - k * 25} 65% ${l}%)`; };
+    const dicke = i => zelle * (0.78 - (i / Math.max(1, n - 1)) * 0.3);
+    const s = zelle * N;
+    const kopien = p => {   // am Rand zusätzlich auf der anderen Seite zeichnen
+      const xs = [0], ys = [0];
+      if (p.x < zelle) xs.push(s); if (p.x > s - zelle) xs.push(-s);
+      if (p.y < zelle) ys.push(s); if (p.y > s - zelle) ys.push(-s);
+      const out = []; for (const ox of xs) for (const oy of ys) out.push([ox, oy]); return out;
+    };
+    ctx.lineCap = 'round';
+    for (let i = n - 1; i >= 1; i--) {
+      const a = P[i], b = P[i - 1];
+      if (Math.abs(a.x - b.x) > zelle * 1.5 || Math.abs(a.y - b.y) > zelle * 1.5) {
+        // Glied springt über den Rand: nur Punkte zeichnen
+        for (const q of [a, b]) for (const [ox, oy] of kopien(q)) {
+          ctx.fillStyle = farbe(i); ctx.beginPath(); ctx.arc(q.x + ox, q.y + oy, dicke(i) / 2, 0, Math.PI * 2); ctx.fill();
+        }
+        continue;
+      }
+      ctx.strokeStyle = farbe(i); ctx.lineWidth = dicke(i);
+      for (const [ox, oy] of kopien(a)) { ctx.beginPath(); ctx.moveTo(a.x + ox, a.y + oy); ctx.lineTo(b.x + ox, b.y + oy); ctx.stroke(); }
     }
-    // Augen
-    const k = schlange[0], d = richtung;
-    const cx = k.x * zelle + zelle / 2, cy = k.y * zelle + zelle / 2;
-    const ox = -d.y, oy = d.x;
-    for (const sgn of [-1, 1]) {
-      const ex = cx + d.x * zelle * .14 + ox * sgn * zelle * .2, ey = cy + d.y * zelle * .14 + oy * sgn * zelle * .2;
-      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ex, ey, zelle * .12, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#0b1410'; ctx.beginPath(); ctx.arc(ex + d.x * zelle * .04, ey + d.y * zelle * .04, zelle * (tot ? .03 : .06), 0, Math.PI * 2); ctx.fill();
+    // Kopf mit Augen
+    const d = kopfRichtung, ox = -d.y, oy = d.x;
+    for (const [vx, vy] of kopien(P[0])) {
+      const cx = P[0].x + vx, cy = P[0].y + vy;
+      ctx.fillStyle = farbe(0);
+      rundRect(cx - zelle * .46, cy - zelle * .46, zelle * .92, zelle * .92, zelle * .34); ctx.fill();
+      for (const sgn of [-1, 1]) {
+        const ex = cx + d.x * zelle * .14 + ox * sgn * zelle * .2, ey = cy + d.y * zelle * .14 + oy * sgn * zelle * .2;
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ex, ey, zelle * .12, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#0b1410'; ctx.beginPath(); ctx.arc(ex + d.x * zelle * .04, ey + d.y * zelle * .04, zelle * (tot ? .03 : .06), 0, Math.PI * 2); ctx.fill();
+      }
     }
   }
 
@@ -300,7 +344,7 @@
     const b = e.target.closest('button'); if (!b) return;
     opt.stufe = +b.dataset.s; speichern(); stufenAnzeigen();
   });
-  $('waende').addEventListener('change', e => { opt.waende = e.target.checked; speichern(); zeichnen(performance.now()); });
+  $('waende').addEventListener('change', e => { opt.waende = e.target.checked; speichern(); hintergrundMalen(); zeichnen(performance.now()); });
   $('los').onclick = starten;
   $('nochmal').onclick = starten;
   $('menu').onclick = () => { karte('start'); };
