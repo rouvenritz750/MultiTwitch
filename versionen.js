@@ -8,7 +8,8 @@ export const MODULE = {
   zentrale: {
     name: 'Kommandozentrale', pfade: ['index.html', 'hub/', 'versionen.js'],
     verlauf: [
-      { v: '1.2', commit: '8857766', datum: '2026-12-15', text: 'Versionsnummern für alle Bereiche, Versionsübersicht in den Einstellungen' },
+      { v: '1.3', datum: '2026-12-15', text: 'Neue Rubrik „Serien & Filme“ mit eigenem Symbol' },
+      { v: '1.2', commit: '043a90c', datum: '2026-12-15', text: 'Versionsnummern für alle Bereiche, Versionsübersicht in den Einstellungen' },
       { v: '1.1', commit: 'aaa2755', datum: '2026-12-15', text: 'Einstellungen (Farben, Hintergrund, Größen), Fenster an allen Kanten verstellbar, Handy und Tablet' },
       { v: '1.0', commit: '7536ae5', datum: '2026-12-15', text: 'Kommandozentrale als Startseite: Desktop, Startmenü, Fenster, Taskleiste' },
     ],
@@ -30,6 +31,12 @@ export const MODULE = {
       { v: '1.2', commit: 'f267d97', datum: '2026-12-13', text: 'Physik-Spielplatz und Pixel-Effekte' },
       { v: '1.1', commit: 'c26ae31', datum: '2026-12-13', text: 'Themenreihen, Objekte anklicken und Notizen für Claude' },
       { v: '1.0', commit: '1a4d130', datum: '2026-12-13', text: 'Begehbarer Testraum mit allen Modellen' },
+    ],
+  },
+  medien: {
+    name: 'Serien & Filme', pfade: ['medien/'],
+    verlauf: [
+      { v: '1.0', datum: '2026-12-15', text: 'Liste für Serien, Filme und Reality mit Notizen, Bewertung, Status, eigenen Listen, Sortierung und Infos aus dem Internet (Ausstrahlung in DE, Staffeln, Streaming, neue Staffel)' },
     ],
   },
   druck: {

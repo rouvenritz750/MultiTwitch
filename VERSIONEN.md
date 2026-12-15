@@ -8,6 +8,7 @@ und wird in der Kommandozentrale angezeigt (Einstellungen → Versionen, Kacheln
 | Kommandozentrale | `zentrale` | `index.html`, `hub/`, `versionen.js` |
 | Piraten-Imperium | `piraten` | `piraten/`, `shared/` |
 | 3D-Testraum | `testraum` | `testraum/` (nutzt auch `shared/`) |
+| Serien & Filme | `medien` | `medien/` |
 | 3D-Druck | `druck` | `druck/`, `vendor/three/addons/` |
 
 ## Neue Version

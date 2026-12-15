@@ -15,7 +15,7 @@
 <header id="top">
   <a id="back" href="../index.html" title="Zur Kommandozentrale">‹ Zentrale</a>
   <div class="brand">
-    <h1>Serien &amp; Filme</h1>
+    <h1>Serien &amp; Filme <small id="ver" style="font-size:.55em;opacity:.65;font-weight:600"></small></h1>
     <span id="where" class="where" data-kind="verbinde">Lade …</span>
   </div>
   <button id="menu-btn" class="ibtn" type="button" aria-label="Menü: Listen, Export, Import" title="Menü">
@@ -200,6 +200,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
+<script type="module">import { versionOf } from '../versionen.js'; document.getElementById('ver').textContent = 'v' + versionOf('medien');</script>
 <script type="module" src="medien.js"></script>
 </body>
 </html>
