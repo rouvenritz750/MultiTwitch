@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D-Druck – Projekte und Modell-Viewer</title>
+<meta name="description" content="Druckprojekte mit allen Dateien (STL, OBJ, 3MF) und einer 3D-Ansicht jedes Teils: Zusammenbau, Druckplatte, Einzelteil, Schnitt und Maße in Millimetern.">
+<link rel="stylesheet" href="druck.css">
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <a id="back" href="../index.html" title="Zur Kommandozentrale">‹ Zentrale</a>
+    <div class="brand">
+      <h1>3D-Druck</h1>
+      <span class="sub">Projekte · Dateien · Viewer</span>
+    </div>
+    <button id="open-btn" class="btn pri" type="button" title="STL-, OBJ- oder 3MF-Dateien von diesem Gerät ansehen">Dateien öffnen</button>
+    <input id="file-input" type="file" multiple accept=".stl,.obj,.3mf,model/stl,model/3mf" hidden>
+  </header>
+
+  <aside id="side">
+    <section class="card" id="projects">
+      <h2>Projekte</h2>
+      <ul id="proj-list" class="proj-list"></ul>
+    </section>
+    <section class="card" id="detail" aria-live="polite">
+      <h2 id="p-title">…</h2>
+      <p id="p-desc" class="dim"></p>
+      <div id="p-sum" class="sum"></div>
+      <div id="p-actions" class="row"></div>
+      <h3 class="lbl">Dateien</h3>
+      <ul id="file-list" class="file-list"></ul>
+    </section>
+  </aside>
+
+  <main id="view">
+    <div id="modes" class="bar" role="toolbar" aria-label="Ansicht">
+      <button type="button" data-mode="assembly" class="seg">Zusammenbau</button>
+      <button type="button" data-mode="plate" class="seg">Druckplatte</button>
+      <button type="button" data-mode="single" class="seg">Einzelteil</button>
+      <span id="single-nav" class="nav">
+        <button type="button" id="prev" class="ico" title="Vorheriges Teil" aria-label="Vorheriges Teil">‹</button>
+        <button type="button" id="next" class="ico" title="Nächstes Teil" aria-label="Nächstes Teil">›</button>
+      </span>
+    </div>
+    <div id="stage">
+      <canvas id="c" aria-label="3D-Ansicht"></canvas>
+      <div id="labels"></div>
+      <div id="hud" class="hud"></div>
+      <div id="tip" class="tip" hidden></div>
+      <div id="busy" class="busy" hidden>Lade Modelle …</div>
+      <div id="empty" class="empty" hidden></div>
+    </div>
+    <div id="tools" class="bar tools" role="toolbar" aria-label="Werkzeuge">
+      <label class="rng" id="explode-wrap" title="Teile auseinanderziehen">Explosion
+        <input id="explode" type="range" min="0" max="100" value="0">
+      </label>
+      <label class="rng" title="Schnittansicht: alles oberhalb der Höhe ausblenden">Schnitt
+        <input id="clip" type="range" min="0" max="100" value="100">
+      </label>
+      <button type="button" id="wire" class="tog" aria-pressed="false" title="Drahtgitter ein/aus">Gitter</button>
+      <button type="button" id="reset" class="ico" title="Kamera zurücksetzen" aria-label="Kamera zurücksetzen">⟲</button>
+      <button type="button" id="shot" class="ico" title="Bildschirmfoto herunterladen" aria-label="Bildschirmfoto herunterladen">⤓</button>
+    </div>
+  </main>
+</div>
+<div id="drop" hidden><div>Dateien hier ablegen<br><small>STL, OBJ oder 3MF – bleibt auf diesem Gerät</small></div></div>
+
+<script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js" } }</script>
+<script type="module" src="druck.js"></script>
+</body>
+</html>

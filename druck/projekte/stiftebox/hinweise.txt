@@ -1,0 +1,20 @@
+Stiftebox mit Deckel – Druckhinweise
+====================================
+
+Maße (fertig zusammengebaut): 70 × 70 × 97,4 mm (ohne Füße), mit Füßen 99,4 mm.
+
+Korpus (1×)
+  - Material: PLA, 0,2 mm Schichthöhe, 3 Wände (= 2 mm Wand bei 0,4-mm-Düse), 15 % Infill
+  - Öffnung nach oben drucken, keine Stützen nötig
+  - Druckzeit ca. 3 h
+
+Deckel (1×)
+  - Material: PLA, Platte liegt auf dem Druckbett, Rand zeigt nach oben
+  - Rand hat 0,25 mm Spiel zur Innenwand: sitzt leicht stramm. Wenn er klemmt,
+    in der Generator-Datei SPIEL auf 0,35 setzen und neu erzeugen.
+
+Fuß (4×)
+  - Material: TPU 95A, 100 % Infill, langsam drucken (20–25 mm/s)
+  - Mit einem Tropfen Sekundenkleber unter die Ecken des Korpus kleben
+
+Neu erzeugen: im Ordner druck/ den Befehl  node tools/stiftebox.mjs  ausführen.
