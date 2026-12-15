@@ -136,8 +136,8 @@
   </div>
 </div>
 <div class="hud" id="top">
-  <a class="plank" href="../index.html">← Lobby</a>
-  <div class="title">Piraten-Imperium</div>
+  <a class="plank" href="../index.html">← Zentrale</a>
+  <div class="title">Piraten-Imperium <small id="ver" style="font:600 11px Outfit,sans-serif;opacity:.7;vertical-align:super"></small></div>
   <div class="spacer"></div>
   <div class="plank res">
     <span title="Gold"><img src="icons/gold.svg" alt="Gold"><em id="r-gold">0</em></span>
@@ -170,6 +170,7 @@
 </div>
 
 <script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js" } }</script>
+<script type="module">import { versionOf } from '../versionen.js'; document.getElementById('ver').textContent = 'v' + versionOf('piraten');</script>
 <script type="module" src="game.js"></script>
 </body>
 </html>

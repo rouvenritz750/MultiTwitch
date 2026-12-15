@@ -13,7 +13,7 @@
     <a id="back" href="../index.html" title="Zur Kommandozentrale">‹ Zentrale</a>
     <div class="brand">
       <h1>3D-Druck</h1>
-      <span class="sub">Projekte · Dateien · Viewer</span>
+      <span class="sub">Projekte · Dateien · Viewer · <span id="ver"></span></span>
     </div>
     <button id="open-btn" class="btn pri" type="button" title="STL-, OBJ- oder 3MF-Dateien von diesem Gerät ansehen">Dateien öffnen</button>
     <input id="file-input" type="file" multiple accept=".stl,.obj,.3mf,model/stl,model/3mf" hidden>
@@ -69,6 +69,7 @@
 <div id="drop" hidden><div>Dateien hier ablegen<br><small>STL, OBJ oder 3MF – bleibt auf diesem Gerät</small></div></div>
 
 <script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js" } }</script>
+<script type="module">import { versionOf } from '../versionen.js'; document.getElementById('ver').textContent = 'v' + versionOf('druck');</script>
 <script type="module" src="druck.js"></script>
 </body>
 </html>

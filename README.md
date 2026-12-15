@@ -38,3 +38,6 @@ sie erscheint automatisch als Desktop-Symbol, im Startmenü, in der Taskleiste u
 
 Neues Modell: in `shared/catalog.js` unter einem Thema eintragen – es erscheint automatisch im Testraum in der passenden Reihe.
 Im Testraum kann man Objekte anklicken, eine Anweisung notieren und alle Notizen als Text für Claude kopieren.
+
+## Versionen
+Jeder Bereich hat eine eigene Versionsnummer (`versionen.js`), mit Git-Schild `<bereich>-v<version>`. Neue Version und Rücksprung: siehe `VERSIONEN.md`.

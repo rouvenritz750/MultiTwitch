@@ -4,6 +4,7 @@ import { SECTIONS } from './sections.js';
 import { icon } from './icons.js';
 import { loadSettings, saveSettings, clearSettings, DEFAULTS, theme, settingsBody, readField } from './settings.js';
 import { createBackdrop } from './backdrop.js';
+import { MODULE, versionOf } from '../versionen.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -136,7 +137,7 @@ function showInfo(btn) {
   const e = ENTRIES.get(btn.dataset.id)?.entry; if (!e) return;
   tipFrom = btn;
   tip.style.setProperty('--c', colorOf(e));
-  tip.innerHTML = `<div class="tip-head"><span class="tip-ico">${ic(e)}</span><div><b id="tip-title">${esc(e.title)}</b><small>${esc(kindLabel(e))}</small></div></div>
+  tip.innerHTML = `<div class="tip-head"><span class="tip-ico">${ic(e)}</span><div><b id="tip-title">${esc(e.title)}</b><small>${esc(kindLabel(e))}${versionOf(e.id) ? ` · v${esc(versionOf(e.id))}` : ''}</small></div></div>
     ${e.info ? `<p>${esc(e.info)}</p>` : ''}
     ${e.items?.length ? `<ul class="tip-list">${e.items.map(i => `<li style="--c:${esc(colorOf(i))}"><span>${ic(i)}</span>${esc(i.title)}</li>`).join('')}</ul>` : ''}
     <div class="tip-btns"><button type="button" class="btn" data-tip-open>Öffnen</button><button type="button" class="btn ghost" data-tip-close>Schließen</button></div>`;
@@ -255,7 +256,7 @@ function openWindow(entry) {
   el.style.setProperty('--c', colorOf(entry));
   el.dataset.id = entry.id;
   const crumbs = ['Kommandozentrale', parent?.title, entry.title].filter(Boolean).map(esc).join(' <span>/</span> ');
-  const body = entry.system === 'settings' ? settingsBody(settings) : entry.items ? folderBody(entry) : appBody(entry);
+  const body = entry.system === 'settings' ? settingsBody(settings) + versionsHtml() : entry.items ? folderBody(entry) : appBody(entry);
   el.innerHTML = `<div class="win-frame"><header class="win-bar">
       <button type="button" class="wb wb-back" aria-label="Zurück zum Desktop">${icon('back', 'currentColor')}<span>Zurück</span></button>
       <span class="win-ico">${ic(entry)}</span>
@@ -295,7 +296,7 @@ function folderBody(s) {
       : `<a class="btn" href="${esc(it.href)}" aria-label="${esc(it.title)} öffnen">Öffnen ${icon('external', 'currentColor')}</a>`;
     return `<li class="tile" data-tile="${esc(it.id)}" style="--c:${esc(colorOf(it))}">
       <div class="tile-ico">${ic(it)}</div>
-      <div class="tile-txt"><h3>${esc(it.title)}</h3><p>${esc(it.info || '')}</p><span class="tag">${mode}</span></div>
+      <div class="tile-txt"><h3>${esc(it.title)}</h3><p>${esc(it.info || '')}</p><span class="tags"><span class="tag">${mode}</span>${versionOf(it.id) ? `<span class="tag ver">v${esc(versionOf(it.id))}</span>` : ''}</span></div>
       ${act}</li>`;
   }).join('');
   return `<div class="folder">
@@ -500,10 +501,20 @@ addEventListener('keydown', e => {
 
 addEventListener('resize', () => { for (const w of wins.values()) layout(w); if (!tip.hidden) hideInfo(); });
 
+// ---------- Versionen (versionen.js) ----------
+function versionsHtml() {
+  return `<section class="set-group versions"><h3>Versionen</h3>
+    <p class="hint">Jeder Bereich hat eine eigene Nummer. Auf eine ältere Version zurückspringen: Claude die Nummer sagen.</p>
+    ${Object.entries(MODULE).map(([id, m]) => `<details class="ver-item"><summary><b>${esc(m.name)}</b><span class="tag ver">v${esc(m.version)}</span><small>${esc(m.datum)}</small></summary>
+      <ol class="ver-log">${m.verlauf.map(r => `<li><b>${esc(r.v)}</b> <small>${esc(r.datum)}</small><br>${esc(r.text)}</li>`).join('')}</ol></details>`).join('')}
+  </section>`;
+}
+{ const t = document.querySelector('.brand-title'); if (t && versionOf('zentrale')) t.insertAdjacentHTML('beforeend', ` <span class="brand-ver">v${esc(versionOf('zentrale'))}</span>`); }
+
 // ---------- Einstellungen-Fenster ----------
 function renderSettings(w, focusSel) {
   const body = $('.win-body', w.el), st = body.scrollTop;
-  body.innerHTML = settingsBody(settings);
+  body.innerHTML = settingsBody(settings) + versionsHtml();
   body.scrollTop = st;
   syncSettings(w);
   if (focusSel) body.querySelector(focusSel)?.focus({ preventScroll: true });

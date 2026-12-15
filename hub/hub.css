@@ -355,3 +355,16 @@ kbd { font: 600 0.75rem var(--head); padding: 0 5px; border: 1px solid var(--lin
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Versionen */
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag.ver { color: var(--accent-ink); }
+.brand-ver { font-size: .35em; letter-spacing: .1em; color: var(--dim); vertical-align: super; }
+.ver-item { border: 1px solid var(--line, #ffffff22); border-radius: 10px; padding: 0 12px; }
+.ver-item + .ver-item { margin-top: 8px; }
+.ver-item summary { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.ver-item summary small { margin-left: auto; color: var(--dim); }
+.ver-log { margin: 0 0 12px; padding-left: 0; list-style: none; display: grid; gap: 8px; color: var(--dim); font-size: .9rem; }
+.ver-log b { color: inherit; }
+.versions { padding: 0 20px 28px; }
+.ver-item summary .tag { align-self: center; }
