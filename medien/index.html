@@ -18,7 +18,7 @@
     <h1>Serien &amp; Filme <small id="ver" style="font-size:.55em;opacity:.65;font-weight:600"></small></h1>
     <span id="where" class="where" data-kind="verbinde">Lade …</span>
   </div>
-  <button id="menu-btn" class="ibtn" type="button" aria-label="Menü: Listen, Export, Import" title="Menü">
+  <button id="menu-btn" class="ibtn" type="button" aria-label="Menü: Listen, Sicherungen, Export" title="Menü">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
   </button>
 </header>
@@ -32,7 +32,13 @@
     </label>
     <button id="filter-btn" class="btn" type="button" aria-haspopup="dialog">Filter<span id="filter-n" class="dot-n" hidden></span></button>
   </div>
-  <div id="chips" class="chips" role="tablist" aria-label="Rubrik"></div>
+  <div class="row2">
+    <div id="tabs" class="tabs" role="tablist" aria-label="Ansicht">
+      <button type="button" class="tab" role="tab" data-tab="liste" aria-selected="true">Liste</button>
+      <button type="button" class="tab" role="tab" data-tab="kalender" aria-selected="false">Kalender</button>
+    </div>
+    <div id="chips" class="chips" role="tablist" aria-label="Rubrik"></div>
+  </div>
 </div>
 
 <main id="main">
@@ -43,6 +49,20 @@
   </section>
   <p id="summary" class="summary" aria-live="polite"></p>
   <ul id="list" class="list"></ul>
+  <section id="cal" class="cal" hidden aria-labelledby="cal-title">
+    <div class="cal-head">
+      <button type="button" id="cal-prev" class="ibtn" aria-label="Vorheriger Monat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <h2 id="cal-title" aria-live="polite"></h2>
+      <button type="button" id="cal-next" class="ibtn" aria-label="Nächster Monat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+      <button type="button" id="cal-today" class="btn sm">Heute</button>
+    </div>
+    <div id="cal-grid" class="cal-grid"></div>
+    <p id="cal-empty" class="empty" hidden>Hole Infos (↻) zu deinen Serien, dann erscheinen hier neue Folgen und Staffeln.</p>
+    <div id="cal-day" class="cal-box" hidden></div>
+    <div id="cal-agenda" class="cal-box"></div>
+    <div id="cal-undated" class="cal-box" hidden></div>
+    <button type="button" id="cal-ics" class="btn" hidden>In Kalender exportieren (.ics)</button>
+  </section>
   <div id="empty" class="empty" hidden></div>
 </main>
 
@@ -121,14 +141,6 @@
           <label class="fld"><span>Staffeln gesamt</span><input id="i-staffeln" type="number" inputmode="numeric" min="0" max="500"></label>
           <label class="fld"><span>Folgen gesamt</span><input id="i-folgen" type="number" inputmode="numeric" min="0" max="20000"></label>
         </div>
-        <div class="two">
-          <label class="fld"><span>Zuletzt gelaufen am</span><input id="i-z-datum" type="date"></label>
-          <label class="fld"><span>… bei</span><input id="i-z-sender" type="text" maxlength="60" placeholder="Sender / Plattform"></label>
-        </div>
-        <div class="two">
-          <label class="fld"><span>Nächste Ausstrahlung</span><input id="i-n-datum" type="date"></label>
-          <label class="fld"><span>… bei</span><input id="i-n-sender" type="text" maxlength="60" placeholder="Sender / Plattform"></label>
-        </div>
         <label class="fld"><span>Streaming in Deutschland</span><input id="i-stream" type="text" maxlength="300" placeholder="Netflix (Abo), RTL+ (Abo)"></label>
         <div class="two">
           <label class="fld"><span>Neue Staffel Nr.</span><input id="i-ns-nr" type="number" inputmode="numeric" min="1" max="500"></label>
@@ -156,7 +168,7 @@
     <div class="sh-body">
       <fieldset class="fld"><legend>Status</legend><div class="seg wrap" id="fi-status"></div></fieldset>
       <fieldset class="fld"><legend>Sortieren nach</legend><div class="seg wrap" id="fi-sort"></div></fieldset>
-      <fieldset class="fld"><legend>Ansicht</legend><div class="seg" id="fi-view"></div></fieldset>
+      <fieldset class="fld" id="fi-anb-wrap"><legend>Streaming-Anbieter</legend><div class="seg wrap" id="fi-anb"></div></fieldset>
     </div>
     <footer class="sh-foot">
       <button type="button" id="fi-reset" class="btn">Zurücksetzen</button>
@@ -181,7 +193,7 @@
       </section>
       <section class="msec" id="mn-web-sec" hidden>
         <h3>Infos aus dem Internet</h3>
-        <p class="hint">Fragt für jeden Titel nach Ausstrahlung, Streaming und neuen Staffeln in Deutschland. Gesendet wird nur Titel, Art und Jahr.</p>
+        <p class="hint">Fragt für jeden Titel nach Streaming, neuen Folgen und neuen Staffeln in Deutschland. Gesendet wird nur Titel, Art und Jahr.</p>
         <div class="row"><button type="button" id="mn-all" class="btn">Alle aktualisieren</button><button type="button" id="mn-stop" class="btn" hidden>Abbrechen</button></div>
         <p id="mn-progress" class="hint" aria-live="polite"></p>
       </section>
@@ -194,12 +206,14 @@
           <button type="submit" class="btn">Anlegen</button>
         </form>
       </section>
-      <section class="msec">
-        <h3>Sichern &amp; Umziehen</h3>
-        <p class="hint">Export lädt alle Einträge als JSON-Datei herunter. Import liest so eine Datei wieder ein (gleiche Einträge werden ersetzt).</p>
+      <section class="msec" id="mn-bk-sec">
+        <h3>Sicherungen</h3>
+        <p id="mn-bk-last" class="hint"></p>
+        <ul id="mn-bk" class="bk-list" hidden></ul>
+        <p class="hint">Online wird einmal am Tag automatisch gesichert (die letzten 3 Tage), dazu eine Kopie auf diesem Gerät. Wiederherstellen holt fehlende Einträge zurück und löscht nie etwas. Die Datei kannst du später mit „Datei einlesen“ wieder übernehmen.</p>
         <div class="row">
-          <button type="button" id="mn-export" class="btn">Export</button>
-          <button type="button" id="mn-import" class="btn">Import</button>
+          <button type="button" id="mn-export" class="btn">Als Datei herunterladen</button>
+          <button type="button" id="mn-import" class="btn">Datei einlesen</button>
           <input id="mn-file" type="file" accept="application/json,.json" hidden>
         </div>
       </section>

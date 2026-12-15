@@ -3,6 +3,9 @@
 // "medien/_einstellungen"), sonst localStorage. Internet-Infos über claude.use("sample") mit Websuche –
 // nur auf Klick, nie automatisch. Alles aus Speicher oder Web wird nur als Text eingesetzt.
 // Eingebauter Katalog (katalog.js): Vorschläge beim Tippen und Grund-Infos (Staffeln, Status, Laufzeit).
+// Datensicherheit: Beim Laden wird nie geschrieben. Jede Änderung schreibt nur die geänderten Felder
+// (update) – Felder, die diese Version nicht kennt, bleiben erhalten. Online einmal am Tag eine
+// Sicherung in "medien/_sicherung_1…3" (rollierend), zusätzlich eine Kopie im Gerät (medien.sicherung).
 
 import { KATALOG, KATALOG_STAND } from './katalog.js';
 
@@ -14,6 +17,11 @@ const SETTINGS_ID = '_einstellungen';
 const LOCAL_KEY = 'medien.daten.v1';
 const VIEW_KEY = 'medien.ansicht.v1';
 const LOAD_TIMEOUT = 10000;
+const SCHEMA_V = 1;                      // Feld `v` in jedem Dokument (Datenformat-Version)
+const BACKUP_PREFIX = '_sicherung_';     // medien/_sicherung_1 … _3 (+ Teile _sicherung_1_t2 …)
+const BACKUP_SLOTS = 3;
+const BACKUP_MAX = 350000;               // Zeichen pro Sicherungs-Dokument (Dokumente sind begrenzt)
+const LOCAL_BACKUP_KEY = 'medien.sicherung';
 
 const ARTEN = [
   { id: 'serie', name: 'Serie', plural: 'Serien' },
@@ -31,10 +39,9 @@ const SORTS = [
   { id: 'neu', name: 'Zuletzt hinzugefügt' },
   { id: 'titel', name: 'Titel A–Z' },
   { id: 'bewertung', name: 'Bewertung' },
-  { id: 'naechste', name: 'Nächste Ausstrahlung' },
+  { id: 'naechste', name: 'Nächster Termin' },
   { id: 'status', name: 'Status' },
 ];
-const VIEWS = [{ id: 'karten', name: 'Karten' }, { id: 'liste', name: 'Liste' }];
 const SERIEN_STATUS = [
   { id: 'laufend', name: 'Läuft' },
   { id: 'abgeschlossen', name: 'Abgeschlossen' },
@@ -134,6 +141,7 @@ function normInfo(o) {
     staffel: intOrNull(o.neueStaffel.staffel, 1, 500),
     datum: dateOrNull(o.neueStaffel.datum),
     zeitraum: strOrNull(o.neueStaffel.zeitraum, 60),
+    anbieter: strOrNull(o.neueStaffel.anbieter, 60),
   } : null;
   const seen = new Set();
   const quellen = (Array.isArray(o.quellen) ? o.quellen : []).map(q => {
@@ -160,19 +168,54 @@ function normInfo(o) {
       anbieter: strOrNull(s.anbieter, 60), art: strOrNull(s.art, 30),
     } : null).filter(s => s && s.anbieter).slice(0, 12),
     neueStaffel: ns && (ns.angekuendigt || ns.staffel || ns.datum || ns.zeitraum) ? ns : null,
+    termine: normTermine(o.termine),
     hinweis: strOrNull(o.hinweis, 300),
+    sender: strOrNull(o.sender, 60),   // Sender/Plattform in DE (aus dem Katalog)
     quellen,
   };
 }
-// Nächster Termin (Ausstrahlung oder neue Staffel), nur heute oder später
+// Streaming-Termine: neue Folgen, Staffelstart/-finale, Filmstart (Fernsehen wird nicht angezeigt –
+// alte Felder "zuletzt"/"naechste" bleiben gespeichert, werden aber nicht mehr gezeigt)
+const TERMIN_ARTEN = ['folge', 'staffelstart', 'staffelfinale', 'film'];
+function normTermine(v) {
+  const seen = new Set();
+  return (Array.isArray(v) ? v : []).map(t => {
+    if (!isObj(t)) return null;
+    const datum = dateOrNull(t.datum);
+    if (!datum) return null;
+    const art = TERMIN_ARTEN.includes(t.art) ? t.art : (intOrNull(t.folge, 0, 5000) != null ? 'folge' : 'staffelstart');
+    return { datum, anbieter: strOrNull(t.anbieter, 60), staffel: intOrNull(t.staffel, 0, 500), folge: intOrNull(t.folge, 0, 5000), titel: strOrNull(t.titel, 120), art };
+  }).filter(t => { if (!t) return false; const k = [t.datum, t.art, t.staffel, t.folge].join('|'); return !seen.has(k) && seen.add(k); })
+    .sort((a, b) => a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0).slice(0, 30);
+}
+function terminKurz(t) {
+  if (t.art === 'film') return 'Filmstart';
+  if (t.art === 'staffelstart') return t.staffel ? `Start St. ${t.staffel}` : 'Staffelstart';
+  if (t.art === 'staffelfinale') return t.staffel ? `Finale St. ${t.staffel}` : 'Finale';
+  return [t.staffel != null ? 'S' + t.staffel : '', t.folge != null ? 'F' + t.folge : ''].join(' ').trim() || 'Neue Folge';
+}
+function terminText(t) {
+  if (t.art === 'film') return 'Filmstart';
+  if (t.art === 'staffelstart') return t.staffel ? `Staffelstart Staffel ${t.staffel}` : 'Staffelstart';
+  if (t.art === 'staffelfinale') return t.staffel ? `Staffelfinale Staffel ${t.staffel}` : 'Staffelfinale';
+  return terminKurz(t) + (t.titel ? ` „${t.titel}“` : '');
+}
+// Alle Termine eines Eintrags (auch vergangene) – für Kalender; neue Staffel mit Datum zählt mit
+function termineOf(e) {
+  const i = e.info, out = [];
+  if (!i) return out;
+  for (const t of i.termine || []) out.push({ ...t, kind: 'folge' });
+  const ns = i.neueStaffel;
+  if (ns?.datum && !out.some(t => t.datum === ns.datum && t.art === 'staffelstart'))
+    out.push({ datum: ns.datum, art: 'staffelstart', staffel: ns.staffel, folge: null, titel: null, anbieter: ns.anbieter || i.streaming[0]?.anbieter || null, kind: 'staffel' });
+  return out.sort((a, b) => a.datum < b.datum ? -1 : 1);
+}
+// Nächste Termine ab heute; angekündigte Staffel ohne Datum am Ende
 function upcoming(e) {
-  const t = todayIso(), out = [];
-  const n = e.info?.naechste;
-  if (n?.datum && n.datum >= t) out.push({ datum: n.datum, kind: 'tv', text: n.sender || '' });
+  const t = todayIso();
+  const out = termineOf(e).filter(x => x.datum >= t).map(x => ({ datum: x.datum, kind: x.art === 'folge' ? 'folge' : 'staffel', staffel: x.staffel, t: x, text: x.anbieter || '' }));
   const ns = e.info?.neueStaffel;
-  if (ns && (ns.angekuendigt || ns.datum)) {
-    if (!ns.datum || ns.datum >= t) out.push({ datum: ns.datum, kind: 'staffel', staffel: ns.staffel, text: ns.zeitraum || '' });
-  }
+  if (e.art !== 'film' && ns && !ns.datum && (ns.angekuendigt || ns.staffel)) out.push({ datum: null, kind: 'staffel', staffel: ns.staffel, text: ns.zeitraum || '' });
   return out;
 }
 const nextDate = (e) => upcoming(e).map(u => u.datum).filter(Boolean).sort()[0] || null;
@@ -181,7 +224,7 @@ const nextDate = (e) => upcoming(e).map(u => u.datum).filter(Boolean).sort()[0] 
 // Vergleichsform: klein, ohne Akzente, nur Buchstaben/Ziffern ("Göhte" → "gohte", "&" → "und")
 const fold = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replace(/ß/g, 'ss').replace(/&/g, ' und ').replace(/[^a-z0-9]+/g, ' ').trim();
-const KAT = KATALOG.map((k, i) => ({ k, i, t: fold(k.t), o: k.o ? fold(k.o) : '', a: (k.a || []).map(fold) }));
+const KAT = KATALOG.map((k, i) => ({ k, i, t: fold(k.t), o: k.o ? fold(k.o) : '', a: (k.a || []).map(fold), sd: k.sd ? fold(k.sd) : '' }));
 const serienArtig = (art) => art !== 'film';
 
 // Vorschläge: Titel-Anfang > Wortanfang > irgendwo im Titel > Abkürzung/anderer Name
@@ -202,6 +245,7 @@ function katalogSuche(text, max = 8) {
     else if (words.length > 1 && words.every(w => [x.t, x.o, ...x.a].some(h => h.startsWith(w) || h.includes(' ' + w)))) r = 3.5;
     else if (x.a.some(ws)) r = 4;
     else if (x.a.some(a => a.includes(q))) r = 5;
+    else if (x.sd && (x.sd.startsWith(q) || x.sd.includes(' ' + q))) r = 6; // Sender, z. B. "rtl", "joyn"
     if (r >= 0) out.push([r, x]);
   }
   return out.sort((a, b) => a[0] - b[0] || a[1].i - b[1].i).slice(0, max).map(([, x]) => x.k);
@@ -229,7 +273,7 @@ function katalogInfo(k) {
   return normInfo({
     gefunden: true, originaltitel: k.o || null, jahr: k.j ?? null,
     staffeln: film ? null : k.s ?? null, status: film ? null : k.st ?? null,
-    startJahr: film ? null : k.j ?? null, endJahr: film ? null : k.e ?? null, quellen: [],
+    startJahr: film ? null : k.j ?? null, endJahr: film ? null : k.e ?? null, sender: k.sd || null, quellen: [],
   });
 }
 // Was angezeigt wird: gespeicherte Infos, Lücken (Status, Laufzeit, Staffeln) aus dem Katalog ergänzt.
@@ -245,9 +289,16 @@ function displayInfo(e) {
       if (!i.status && ki.status) { i.status = ki.status; if (i.endJahr == null) i.endJahr = ki.endJahr; ergaenzt = true; }
       if (i.startJahr == null && ki.startJahr != null) { i.startJahr = ki.startJahr; ergaenzt = true; }
       if (i.staffeln == null && ki.staffeln != null) { i.staffeln = ki.staffeln; ergaenzt = true; }
+      if (!i.sender && ki.sender) i.sender = ki.sender;
     } else if (i.jahr == null && ki.jahr != null) { i.jahr = ki.jahr; ergaenzt = true; }
   }
   return { info: i, quelle: e.infoQuelle || 'manuell', kat: ergaenzt ? k : null, ergaenzt };
+}
+function jahreText(i) {
+  const start = i.startJahr ?? i.jahr, end = i.endJahr;
+  if (i.status === 'laufend') return start ? `seit ${start}` : '';
+  if (start && end) return start === end ? String(start) : `${start}–${end}`;
+  return start ? `ab ${start}` : '';
 }
 const staffelnText = (n) => `${n} ${n === 1 ? 'Staffel' : 'Staffeln'}`;
 // "Abgeschlossen · 8 Staffeln · 2011–2019", "Läuft · 5 Staffeln · seit 2016", "Film · 2001"
@@ -255,11 +306,7 @@ function statusParts(art, i) {
   if (!i) return null;
   if (art === 'film') return i.jahr ? { label: 'Film', rest: [String(i.jahr)], cls: 'film' } : null;
   const st = SERIEN_STATUS.find(x => x.id === i.status);
-  const start = i.startJahr ?? i.jahr, end = i.endJahr;
-  let jahre = '';
-  if (i.status === 'laufend') jahre = start ? `seit ${start}` : '';
-  else if (start && end) jahre = start === end ? String(start) : `${start}–${end}`;
-  else if (start) jahre = `ab ${start}`;
+  const jahre = jahreText(i);
   const rest = [i.staffeln != null ? staffelnText(i.staffeln) : '', jahre].filter(Boolean);
   if (!st && !rest.length) return null;
   return { label: st?.name || '', rest, cls: st?.id || 'offen' };
@@ -291,16 +338,19 @@ function statusBox(art, d, stand) {
 }
 
 // ---------- Zustand ----------
-const items = new Map();       // id -> normalisierter Eintrag
+const items = new Map();       // id -> normalisierter Eintrag (zum Anzeigen)
+const raws = new Map();        // id -> gespeichertes Dokument, unverändert (auch unbekannte Felder)
 const rawSig = new Map();      // id -> JSON des gespeicherten Dokuments (Änderungserkennung)
+const backups = new Map();     // _sicherung_* -> Dokument
 let kategorien = [];           // [{id, name}]
 let settingsLoaded = false;    // Einstellungen gelesen (online: Antwort nicht aus dem Cache)
 let dataLoaded = false;
-const view = Object.assign({ rubrik: 'alle', status: 'alle', sort: 'neu', ansicht: 'karten', q: '' },
+const view = Object.assign({ rubrik: 'alle', status: 'alle', sort: 'neu', anbieter: 'alle', tab: 'liste', q: '' },
   (() => { try { return JSON.parse(localStorage.getItem(VIEW_KEY)) || {}; } catch { return {}; } })(), { q: '' });
-const saveView = () => { try { localStorage.setItem(VIEW_KEY, JSON.stringify({ rubrik: view.rubrik, status: view.status, sort: view.sort, ansicht: view.ansicht })); } catch { /* voll */ } };
+const saveView = () => { try { localStorage.setItem(VIEW_KEY, JSON.stringify({ rubrik: view.rubrik, status: view.status, sort: view.sort, anbieter: view.anbieter, tab: view.tab })); } catch { /* voll */ } };
 const busy = new Set();        // Titel, die gerade aktualisiert werden
-const openInfo = new Set();    // aufgeklappte Info-Bereiche
+let openId = null;             // aufgeklappter Eintrag (immer nur einer)
+const openSrc = new Set();     // aufgeklappte Quellen-Listen
 
 // ---------- Speicher ----------
 // Gemeinsame Schnittstelle: kind, set(id, data), update(id, patch), remove(id), setSettings(obj)
@@ -342,18 +392,32 @@ function makeLocalStore(onData) {
   };
 }
 
+// Schreib-Patch, der nichts verliert: `info` wird mit dem gespeicherten info-Objekt zusammengeführt
+// (unbekannte Unterfelder bleiben), alle anderen Felder schreibt update() einzeln. `v` nie verkleinern.
+function keepExtras(id, patch) {
+  const old = raws.get(id);
+  const out = { ...patch };
+  if (isObj(patch.info) && isObj(old?.info)) out.info = { ...clone(old.info), ...patch.info };
+  const ov = Number(old?.v) || 0;
+  if (ov < SCHEMA_V) out.v = SCHEMA_V;
+  return out;
+}
+
 function makeOnlineStore(db, onData, onProblem) {
   const col = db.collection(COL);
   let timer = setTimeout(() => onProblem('timeout'), LOAD_TIMEOUT);
+  let lastSettings = null;
   col.onSnapshot((snap) => {
-    const m = new Map(); let settings = null;
+    const m = new Map(), bk = new Map(); let settings = null;
     for (const d of snap.docs) {
       if (d.id === SETTINGS_ID) settings = d.data();
-      else m.set(d.id, d.data());
+      else if (d.id.startsWith(BACKUP_PREFIX)) bk.set(d.id, d.data());
+      else if (!d.id.startsWith('_')) m.set(d.id, d.data()); // "_…" = interne Dokumente, keine Einträge
     }
     const loaded = !snap.metadata?.fromCache;
+    if (loaded || settings) lastSettings = settings;
     if (loaded && timer) { clearTimeout(timer); timer = 0; onProblem(null); }
-    onData(m, settings || { kategorien: null }, { loaded });
+    onData(m, settings || { kategorien: null }, { loaded }, bk);
   }, (err) => {
     if (timer) { clearTimeout(timer); timer = 0; }
     onProblem('error', err);
@@ -372,7 +436,9 @@ function makeOnlineStore(db, onData, onProblem) {
     set: (id, data) => run(() => col.doc(id).set(clone(data))),
     update: (id, patch) => run(() => col.doc(id).update(clone(patch))),
     remove: (id) => run(() => col.doc(id).delete()),
-    setSettings: (obj) => run(() => col.doc(SETTINGS_ID).set(clone(obj))),
+    // andere (auch unbekannte) Einstellungen bleiben erhalten
+    setSettings: (obj) => run(() => col.doc(SETTINGS_ID).set({ ...clone(isObj(lastSettings) ? lastSettings : {}), ...clone(obj) })),
+    setRaw: (id, data) => run(() => col.doc(id).set(clone(data))),
   };
 }
 
@@ -386,23 +452,27 @@ function reportWriteError(e) {
   else toast('Speichern fehlgeschlagen – bitte nochmal versuchen.');
 }
 
-function onData(map, settings, meta) {
+function onData(map, settings, meta, bk) {
   if (meta.loaded) dataLoaded = true;
   // geänderte Einträge übernehmen
-  for (const id of [...items.keys()]) if (!map.has(id)) { items.delete(id); rawSig.delete(id); }
+  for (const id of [...items.keys()]) if (!map.has(id)) { items.delete(id); raws.delete(id); rawSig.delete(id); }
   for (const [id, d] of map) {
+    if (id.startsWith('_')) continue;
     const sig = JSON.stringify(d);
     if (rawSig.get(id) === sig) continue;
     rawSig.set(id, sig);
+    raws.set(id, d);
     items.set(id, normEntry(d));
   }
+  if (bk) { backups.clear(); for (const [id, d] of bk) if (isObj(d)) backups.set(id, d); }
   if (Array.isArray(settings?.kategorien)) {
     kategorien = settings.kategorien.filter(isObj).map(k => ({ id: str(k.id, 40), name: str(k.name, 40) })).filter(k => k.id && k.name);
   } else if (meta.loaded) kategorien = [];
   if (meta.loaded) settingsLoaded = true;
   if (view.rubrik.startsWith('k:') && settingsLoaded && !kategorien.some(k => 'k:' + k.id === view.rubrik)) view.rubrik = 'alle';
   render();
-  if ($('menu').open) renderKats();
+  if ($('menu').open) { renderKats(); renderBackups(); }
+  if (meta.loaded && store?.kind === 'online') { saveLocalBackup(); autoBackup(); }
 }
 
 function setWhere(kind, text) {
@@ -479,10 +549,9 @@ const SCHEMA = `{
   "beschreibung": "1–2 Sätze auf Deutsch oder null",
   "staffeln": 4,
   "folgen": 26,
-  "zuletzt": { "datum": "2026-11-02", "sender": "Sender oder Plattform" },
-  "naechste": { "datum": "2027-01-10", "sender": "Sender oder Plattform" },
   "streaming": [ { "anbieter": "Netflix", "art": "Abo" } ],
-  "neueStaffel": { "angekuendigt": true, "staffel": 5, "datum": "2027-03-01", "zeitraum": "Frühjahr 2027" },
+  "neueStaffel": { "angekuendigt": true, "staffel": 5, "datum": "2027-03-01", "zeitraum": "Frühjahr 2027", "anbieter": "Netflix" },
+  "termine": [ { "datum": "2027-03-01", "anbieter": "Netflix", "staffel": 5, "folge": 1, "titel": null, "art": "staffelstart" } ],
   "hinweis": "kurzer Hinweis oder null",
   "quellen": [ { "titel": "Seitentitel", "url": "https://…" } ]
 }`;
@@ -492,16 +561,15 @@ function buildPrompt(e) {
   const j = displayInfo(e)?.info;
   const jahr = j?.jahr || j?.startJahr ? `\nJahr: ${j.jahr || j.startJahr}` : '';
   const serie = e.art !== 'film';
-  return `Du recherchierst im Web aktuelle Infos zu einem Titel, mit Fokus auf DEUTSCHLAND. Heute ist ${todayIso()}.
+  return `Du recherchierst im Web aktuelle Infos zu einem Titel, mit Fokus auf STREAMING in DEUTSCHLAND (kein lineares Fernsehen). Heute ist ${todayIso()}.
 
 Titel: ${JSON.stringify(e.titel)}
 Art: ${art}${jahr}
 
 Finde heraus:
-1. Wann lief der Titel zuletzt im deutschen Fernsehen oder erschien neu bei einem in Deutschland verfügbaren Streamingdienst (Datum + Sender/Plattform)? → "zuletzt"
-2. Wann läuft er als nächstes im deutschen Fernsehen (nur Termine ab heute, Datum + Sender)? → "naechste"
-3. Wo ist er in Deutschland streambar (z. B. Netflix, Prime Video, Disney+, RTL+, Joyn, ARD Mediathek, ZDFmediathek, WOW, Apple TV+, Paramount+) und wie: "Abo", "Kauf", "Leihe" oder "kostenlos"? → "streaming"
-${serie ? '4. Wie viele Staffeln gibt es (und Folgen insgesamt, falls leicht zu finden)? Ist eine neue Staffel angekündigt (Staffelnummer, Starttermin oder Zeitraum)? → "staffeln", "folgen", "neueStaffel"\n' : '4. Erscheinungsjahr des Films. "staffeln", "folgen" und "neueStaffel" sind bei Filmen null.\n'}5. Originaltitel, Erscheinungsjahr, kurze Beschreibung (1–2 Sätze, Deutsch).
+1. Wo ist der Titel in Deutschland streambar (z. B. Netflix, Prime Video, Disney+, RTL+, Joyn, ARD Mediathek, ZDFmediathek, WOW, HBO Max, Apple TV+, Paramount+) und wie: "Abo", "Kauf", "Leihe" oder "kostenlos"? → "streaming"
+2. Kommende Veröffentlichungen bei einem Streamingdienst in Deutschland, nur ab heute: Starttermin einer neuen Staffel und – falls bekannt – Erscheinungstermine kommender Folgen (Staffel, Folge, Folgentitel, Anbieter). Höchstens 20 Termine. → "termine" ("art": "folge", "staffelstart", "staffelfinale" oder "film")
+${serie ? '3. Wie viele Staffeln gibt es (und Folgen insgesamt, falls leicht zu finden)? Ist eine neue Staffel angekündigt (Staffelnummer, Starttermin oder Zeitraum, Anbieter)? → "staffeln", "folgen", "neueStaffel"\n' : '3. Erscheinungsjahr des Films; falls er demnächst bei einem Streamingdienst startet, als Termin mit "art": "film". "staffeln", "folgen" und "neueStaffel" sind bei Filmen null.\n'}4. Fernsehtermine interessieren NICHT. 5. Originaltitel, Erscheinungsjahr, kurze Beschreibung (1–2 Sätze, Deutsch).
 ${serie ? '6. Stand der Serie: "abgeschlossen" (regulär beendet), "laufend" (läuft noch oder weitere Staffel bestätigt) oder "abgesetzt" (vorzeitig eingestellt); Jahr der ersten und der letzten Folge. → "status", "startJahr", "endJahr" ("endJahr": null, solange sie läuft)\n' : '6. "status", "startJahr" und "endJahr" sind bei Filmen null.\n'}
 Antworte NUR mit einem einzigen JSON-Objekt genau nach diesem Schema, ohne Text davor oder danach und ohne Markdown:
 ${SCHEMA}
@@ -510,7 +578,7 @@ Regeln:
 - Wenn unbekannt: null (bei Listen []), nichts erfinden, nicht raten.
 - Datumsangaben immer als "JJJJ-MM-TT" oder null. Nur ein Monat/Zeitraum bekannt: "datum": null und Zeitraum als Text in "zeitraum".
 - "status" ist genau "abgeschlossen", "laufend", "abgesetzt" oder null; Jahre als Zahl (z. B. 2019) oder null.
-- "zuletzt", "naechste", "neueStaffel" sind jeweils null, wenn nichts Belastbares gefunden wurde.
+- "neueStaffel" ist null und "termine" ist [], wenn nichts Belastbares gefunden wurde. Termine nie erfinden oder schätzen.
 - "gefunden": false, wenn du den Titel nicht eindeutig zuordnen kannst; nenne dann in "hinweis", was unklar ist.
 - Alle Texte auf Deutsch. "quellen": die Seiten (nur https-URLs), auf die du dich stützt.`;
 }
@@ -542,9 +610,8 @@ async function lookup(id, { quiet = false, entry = null } = {}) {
     // Feldweise zusammenführen: was die Suche nicht weiß (null/leer), bleibt wie es war.
     const merged = mergeInfo(items.get(id)?.info ?? e.info, info);
     // Nur die Info-Felder ändern – Notizen, Bewertung und Status bleiben unberührt.
-    await write(id, () => store.update(id, { info: merged, infoStand: new Date().toISOString(), infoQuelle: 'web' }));
+    await write(id, () => store.update(id, keepExtras(id, { info: merged, infoStand: new Date().toISOString(), infoQuelle: 'web' })));
     if (!quiet) toast(info.gefunden ? `„${e.titel}“ aktualisiert.` : `„${e.titel}“: nicht eindeutig gefunden.`);
-    openInfo.add(id);
     return 'ok';
   } catch (err) {
     const c = err?.code;
@@ -600,6 +667,7 @@ function matches(e) {
   else if (view.rubrik.startsWith('k:')) { if (e.liste !== view.rubrik.slice(2)) return false; }
   else if (e.art !== view.rubrik) return false;
   if (view.status !== 'alle' && e.status !== view.status) return false;
+  if (view.anbieter !== 'alle' && !(displayInfo(e)?.info?.streaming || []).some(s => shortAnbieter(s.anbieter) === view.anbieter)) return false;
   const q = view.q.trim().toLowerCase();
   if (q) {
     const kat = kategorien.find(k => k.id === e.liste)?.name || '';
@@ -630,76 +698,116 @@ function sorted(list) {
 // ---------- Darstellung ----------
 const cards = new Map(); // id -> { el, sig }
 
-function stars(n, cls = 'stars') {
-  return h('span', { class: cls, role: 'img', 'aria-label': n ? `${n} von 5 Sternen` : 'nicht bewertet' },
-    n ? '★'.repeat(n) + '☆'.repeat(5 - n) : '☆☆☆☆☆');
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function chevron() { return h('span', { class: 'c-chev', 'aria-hidden': 'true' }); }
+function badge(text, cls) { return h('span', { class: 'bd ' + (cls || ''), text }); }
+function smallStars(n) {
+  return h('span', { class: 'm-stars', role: 'img', 'aria-label': `${n} von 5 Sternen` },
+    '★'.repeat(n), h('i', { text: '★'.repeat(5 - n) }));
 }
-function badge(text, cls) { return h('span', { class: 'bd ' + (cls || '') , text }); }
-
-function upcomingLines(e) {
-  return upcoming(e).filter(u => u.kind === 'tv').map(u =>
-    h('p', { class: 'up tv' }, h('b', { text: 'Läuft ' + relDays(u.datum) }), ` · ${fmtDate(u.datum)}${u.text ? ' · ' + u.text : ''}`));
+// Anbieter kurz: "Netflix · Prime (Kauf)" – "Abo" wird weggelassen
+const shortAnbieter = (a) => a.replace(/^Amazon\s+/i, '').replace(/^Prime Video$/i, 'Prime').replace(/\s+(Mediathek)$/i, '');
+const anbieterKurz = (s) => shortAnbieter(s.anbieter) + (s.art && !/^abo/i.test(s.art) ? ` (${s.art})` : '');
+// kleine Markierung für den nächsten Termin
+function upLabel(u) {
+  const d = u.datum ? ' · ' + fmtDate(u.datum).slice(0, 6) : '';
+  if (u.kind === 'staffel') return (u.staffel ? `St. ${u.staffel}` : 'Neue St.') + (d || ' bald');
+  return terminKurz(u.t) + d;
 }
 
-function infoBlock(id, e) {
-  const i = e.info;
-  if (!i) return null;
-  const rows = [];
+function metaLine(e, d) {
+  const i = d?.info, out = [h('span', { class: 'm-art art-' + e.art, text: artName(e.art) })];
+  if (e.art === 'film') { if (i?.jahr) out.push(h('span', { text: String(i.jahr) })); }
+  else if (i?.staffeln != null) out.push(h('span', { text: staffelnText(i.staffeln) }));
+  const st = e.art !== 'film' && SERIEN_STATUS.find(x => x.id === i?.status);
+  if (st) out.push(h('span', { class: 'm-st m-' + st.id, text: st.name }));
+  if (e.bewertung) out.push(smallStars(e.bewertung));
+  const u = upcoming(e)[0];
+  if (u) out.push(h('span', { class: 'm-up ' + u.kind, title: 'Demnächst', text: upLabel(u) }));
+  return out;
+}
+
+function kvList(rows) {
   const dl = h('dl', { class: 'kvs' });
-  const kv = (k, v) => { if (v) dl.append(h('div', { class: 'kv' }, h('dt', { text: k }), h('dd', null, v))); };
-  if (!i.gefunden) rows.push(h('p', { class: 'hint warn', text: 'Nicht eindeutig gefunden.' }));
-  if (i.beschreibung) rows.push(h('p', { class: 'desc', text: i.beschreibung }));
-  kv('Original', [i.originaltitel, i.jahr].filter(Boolean).join(' · '));
-  if (e.art !== 'film') kv('Umfang', [i.staffeln != null ? staffelnText(i.staffeln) : '', i.folgen != null ? `${i.folgen} Folgen` : ''].filter(Boolean).join(', '));
-  if (i.zuletzt) kv('Zuletzt', [fmtDate(i.zuletzt.datum), i.zuletzt.sender].filter(Boolean).join(' · '));
-  if (i.naechste) kv('Nächste', [fmtDate(i.naechste.datum), i.naechste.sender].filter(Boolean).join(' · '));
-  if (i.streaming.length) kv('Streaming', h('span', { class: 'svc' }, i.streaming.map(s => h('span', { class: 'bd svc-b', text: s.art ? `${s.anbieter} (${s.art})` : s.anbieter }))));
-  else if (i.gefunden && e.infoQuelle === 'web') kv('Streaming', 'nichts gefunden');
-  if (i.neueStaffel) {
-    const ns = i.neueStaffel;
-    kv('Neue Staffel', [ns.staffel ? `Staffel ${ns.staffel}` : '', ns.angekuendigt ? 'angekündigt' : '', fmtDate(ns.datum), ns.zeitraum].filter(Boolean).join(' · '));
-  }
-  if (i.hinweis) rows.push(h('p', { class: 'hint', text: i.hinweis }));
-  const q = i.quellen.length ? h('p', { class: 'src' }, 'Quellen: ', i.quellen.map((s, n) => {
-    let host = s.url; try { host = new URL(s.url).hostname.replace(/^www\./, ''); } catch { /* bleibt */ }
-    return [n ? ', ' : '', h('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer', title: s.titel || s.url, text: host })];
-  })) : null;
-  const stand = e.infoQuelle === 'katalog' ? `Stand ${KATALOG_STAND}` : e.infoStand ? `Stand ${fmtDate(e.infoStand.slice(0, 10))}` : '';
-  const label = e.infoQuelle === 'manuell' ? 'Infos (selbst eingetragen)' : e.infoQuelle === 'katalog' ? 'Infos aus dem Katalog' : 'Infos aus dem Internet';
-  const det = h('details', { class: 'info', open: openInfo.has(id) || null },
-    h('summary', null, h('span', { text: label }), stand ? h('small', { text: stand }) : null),
-    ...rows, dl.childElementCount ? dl : null, q);
-  det.addEventListener('toggle', () => { det.open ? openInfo.add(id) : openInfo.delete(id); });
+  for (const [k, v] of rows) if (v) dl.append(h('div', { class: 'kv' }, h('dt', { text: k }), h('dd', null, v)));
+  return dl.childElementCount ? dl : null;
+}
+function hinweisEl(text) {
+  const p = h('p', { class: 'hint clamp', text });
+  if (text.length < 110) return p;
+  const b = h('button', { type: 'button', class: 'linkbtn', 'aria-expanded': 'false', text: 'Mehr' });
+  b.addEventListener('click', () => {
+    const on = p.classList.toggle('clamp');
+    b.textContent = on ? 'Mehr' : 'Weniger'; b.setAttribute('aria-expanded', String(!on));
+  });
+  return h('div', { class: 'hinweis' }, p, b);
+}
+function quellenEl(id, q) {
+  if (!q.length) return null;
+  const det = h('details', { class: 'src', open: openSrc.has(id) || null },
+    h('summary', { text: `Quellen (${q.length})` }),
+    h('ul', null, q.map(s => {
+      let host = s.url; try { host = new URL(s.url).hostname.replace(/^www\./, ''); } catch { /* bleibt */ }
+      return h('li', null, h('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer', title: s.url }, h('b', { text: host }), s.titel ? ' · ' + s.titel : ''));
+    })));
+  det.addEventListener('toggle', () => { det.open ? openSrc.add(id) : openSrc.delete(id); });
   return det;
 }
 
-function cardEl(id, e) {
+function detailsContent(id, e, d) {
+  const i = d?.info, out = [];
+  const film = e.art === 'film';
+  if (i && !i.gefunden) out.push(h('p', { class: 'hint warn', text: 'Nicht eindeutig gefunden.' }));
+  if (i?.beschreibung) out.push(h('p', { class: 'desc', text: i.beschreibung }));
+  if (i) {
+    const st = SERIEN_STATUS.find(x => x.id === i.status);
+    const termine = (i.termine || []).filter(t => t.datum >= todayIso()).slice(0, 5);
+    out.push(kvList([
+      ['Stand', !film && st ? st.name : ''],
+      ['Jahre', film ? (i.jahr ? String(i.jahr) : '') : jahreText(i)],
+      ['Umfang', film ? '' : [i.staffeln != null ? staffelnText(i.staffeln) : '', i.folgen != null ? `${i.folgen} Folgen` : ''].filter(Boolean).join(', ')],
+      ['Original', i.originaltitel || ''],
+      ['Sender', i.sender || ''],
+      ['Streaming', i.streaming.length ? h('span', { class: 'svc' }, i.streaming.map(s => h('span', { class: 'bd svc-b', text: s.art ? `${s.anbieter} · ${s.art}` : s.anbieter })))
+        : (i.gefunden && e.infoQuelle === 'web' ? 'nichts gefunden' : '')],
+      ['Neue Staffel', film ? '' : neueStaffelText(i).replace(/^Neue Staffel angekündigt:?\s*/, 'angekündigt ').trim()],
+      ['Termine', termine.length ? h('ul', { class: 'terms' }, termine.map(t => h('li', null,
+        h('b', { text: fmtDate(t.datum).slice(0, 6) }), ` ${relDays(t.datum)} · ${terminText(t)}${t.anbieter ? ' · ' + t.anbieter : ''}`))) : ''],
+    ]));
+    if (i.hinweis) out.push(hinweisEl(i.hinweis));
+  }
+  // Meine Angaben
   const kat = kategorien.find(k => k.id === e.liste);
-  const isBusy = busy.has(id);
-  const meta = [];
-  const d = displayInfo(e);
-  if (e.gesehenWann) meta.push(`gesehen ${e.gesehenWann}`);
-  if (e.art !== 'film' && e.staffelnGesehen) meta.push(`Staffel ${e.staffelnGesehen}`);
-  const li = h('li', { class: 'card', 'data-id': id, 'data-status': e.status },
-    h('div', { class: 'c-head' },
-      h('h3', { class: 'c-title' }, h('button', { type: 'button', class: 'c-open', 'data-act': 'edit', text: e.titel })),
-      stars(e.bewertung)),
-    h('div', { class: 'bds' },
-      badge(artName(e.art), 'art-' + e.art),
-      kat ? badge(kat.name, 'kat') : null,
-      badge(statusName(e.status), 'st st-' + e.status)),
-    statusBox(e.art, d, e.infoStand),
-    meta.length ? h('p', { class: 'meta', text: meta.join(' · ') }) : null,
-    ...upcomingLines(e),
+  const mine = [e.gesehenWann ? `gesehen ${e.gesehenWann}` : '', !film && e.staffelnGesehen ? `Staffel ${e.staffelnGesehen}` : ''].filter(Boolean).join(' · ');
+  out.push(h('div', { class: 'mine' },
+    h('div', { class: 'bds' }, badge(statusName(e.status), 'st st-' + e.status), kat ? badge(kat.name, 'kat') : null,
+      e.bewertung ? null : badge('nicht bewertet', '')),
+    mine ? h('p', { class: 'meta', text: mine }) : null,
     e.notizen ? h('p', { class: 'notes', text: e.notizen }) : null,
-    e.tags.length ? h('p', { class: 'tags' }, e.tags.map(t => h('span', { class: 'tag', text: '#' + t }))) : null,
-    infoBlock(id, e),
-    h('div', { class: 'c-acts' },
-      h('button', { type: 'button', class: 'btn sm', 'data-act': 'edit' }, 'Bearbeiten'),
-      d?.kat ? h('button', { type: 'button', class: 'btn sm', 'data-act': 'kat', title: `Infos aus dem eingebauten Katalog speichern (Stand ${KATALOG_STAND})` }, 'Katalog-Infos übernehmen') : null,
-      ai.ok ? h('button', { type: 'button', class: 'btn sm', 'data-act': 'web', disabled: isBusy || null, 'aria-busy': isBusy ? 'true' : null },
-        isBusy ? 'Suche …' : (e.infoStand && e.infoQuelle === 'web' ? 'Aktualisieren' : 'Infos holen')) : null));
-  if (upcoming(e).length) li.classList.add('has-up');
+    e.tags.length ? h('p', { class: 'tags' }, e.tags.map(t => h('span', { class: 'tag', text: '#' + t }))) : null));
+  if (i) out.push(quellenEl(id, i.quellen));
+  if (d) out.push(h('p', { class: 'src-q', text: 'Infos: ' + quelleText(d, e.infoStand) }));
+  const isBusy = busy.has(id);
+  out.push(h('div', { class: 'c-acts' },
+    h('button', { type: 'button', class: 'btn sm', 'data-act': 'edit' }, 'Bearbeiten'),
+    ai.ok ? h('button', { type: 'button', class: 'btn sm', 'data-act': 'web', disabled: isBusy || null, 'aria-busy': isBusy ? 'true' : null },
+      isBusy ? 'Suche …' : (e.infoStand && e.infoQuelle === 'web' ? '↻ Infos aktualisieren' : '↻ Infos holen')) : null,
+    d?.kat ? h('button', { type: 'button', class: 'btn sm', 'data-act': 'kat', title: `Infos aus dem eingebauten Katalog speichern (Stand ${KATALOG_STAND})` }, 'Katalog-Infos übernehmen') : null));
+  return out;
+}
+
+function cardEl(id, e) {
+  const d = displayInfo(e);
+  const open = openId === id;
+  const svc = d?.info?.streaming || [];
+  const li = h('li', { class: 'card' + (open ? ' open' : '') + (upcoming(e).length ? ' has-up' : ''), 'data-id': id, 'data-status': e.status },
+    h('h3', { class: 'c-h' }, h('button', { type: 'button', class: 'c-row', id: 'ct-' + id, 'aria-expanded': String(open), 'aria-controls': 'det-' + id },
+      h('span', { class: 'c-title', text: e.titel }),
+      h('span', { class: 'c-meta' }, metaLine(e, d)),
+      svc.length ? h('span', { class: 'c-svc', text: svc.map(anbieterKurz).join(' · ') }) : null,
+      chevron())),
+    h('div', { class: 'c-det', id: 'det-' + id, role: 'region', 'aria-labelledby': 'ct-' + id },
+      h('div', { class: 'c-in' }, ...detailsContent(id, e, d))));
   return li;
 }
 const cardSig = (id, e) => JSON.stringify([e, busy.has(id), ai.ok, kategorien.find(k => k.id === e.liste)?.name || '', todayIso()]);
@@ -710,14 +818,38 @@ function patchCard(id) {
   const sig = cardSig(id, e);
   if (sig === c.sig) return;
   const el = cardEl(id, e);
-  const hadFocus = c.el.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+  const f = document.activeElement;
+  const sel = c.el.contains(f) ? (f.dataset.act ? `[data-act="${f.dataset.act}"]` : f.classList.contains('c-row') ? '.c-row' : null) : null;
   c.el.replaceWith(el); c.el = el; c.sig = sig;
-  if (hadFocus) el.querySelector(`[data-act="${hadFocus}"]`)?.focus({ preventScroll: true });
+  if (sel) el.querySelector(sel)?.focus({ preventScroll: true });
+}
+
+// Auf- und Zuklappen: immer nur ein Eintrag offen
+function setOpen(id, on, instant = false) {
+  const el = cards.get(id)?.el; if (!el) return;
+  if (instant) el.classList.add('no-anim');
+  el.classList.toggle('open', on);
+  el.querySelector('.c-row')?.setAttribute('aria-expanded', String(on));
+  if (instant) { void el.offsetHeight; requestAnimationFrame(() => el.classList.remove('no-anim')); }
+}
+function toggleCard(id, force) {
+  const want = force ?? openId !== id;
+  const prev = openId;
+  if (prev && prev !== id && cards.get(prev)) {
+    // Ein offener Eintrag darüber klappt sofort zu, damit der angetippte nicht wegrutscht
+    const el = cards.get(id)?.el, pe = cards.get(prev).el;
+    const above = el && pe.getBoundingClientRect().top < el.getBoundingClientRect().top;
+    const before = el?.getBoundingClientRect().top;
+    setOpen(prev, false, above);
+    if (above && el) window.scrollBy(0, el.getBoundingClientRect().top - before);
+  }
+  openId = want ? id : null;
+  setOpen(id, want);
 }
 
 function render() {
-  document.body.classList.toggle('view-liste', view.ansicht === 'liste');
   renderChips();
+  renderTabs();
   const all = [...items.entries()];
   const shown = sorted(all.filter(([, e]) => matches(e)));
   const list = $('list');
@@ -747,7 +879,8 @@ function render() {
   }
   empty.hidden = !empty.childElementCount;
   renderSoon(all);
-  const nf = (view.status !== 'alle' ? 1 : 0);
+  if (view.tab === 'kalender') renderCal();
+  const nf = (view.status !== 'alle' ? 1 : 0) + (view.anbieter !== 'alle' ? 1 : 0);
   $('filter-n').hidden = !nf; $('filter-n').textContent = nf ? String(nf) : '';
 }
 
@@ -767,24 +900,286 @@ function renderChips() {
 }
 
 function renderSoon(all) {
+  // je Titel nur der nächste Termin, als kleine Chips in einer Zeile
   const rows = [];
-  for (const [id, e] of all) for (const u of upcoming(e)) rows.push({ id, e, u });
+  for (const [id, e] of all) { const u = upcoming(e)[0]; if (u) rows.push({ id, e, u }); }
   rows.sort((a, b) => (a.u.datum || '9999') < (b.u.datum || '9999') ? -1 : (a.u.datum || '9999') > (b.u.datum || '9999') ? 1 : collator.compare(a.e.titel, b.e.titel));
   const sec = $('soon');
-  sec.hidden = !rows.length;
-  const sig = JSON.stringify(rows.map(r => [r.id, r.e.titel, r.u]));
+  sec.hidden = !rows.length || view.tab === 'kalender';
+  const sig = JSON.stringify([rows.map(r => [r.id, r.e.titel, r.u]), todayIso()]);
   if (sec.dataset.sig === sig) return;
   sec.dataset.sig = sig;
-  $('soon-list').replaceChildren(...rows.slice(0, 12).map(({ id, e, u }) => {
-    const what = u.kind === 'tv' ? (u.text ? `im TV · ${u.text}` : 'im TV') : `${u.staffel ? 'Staffel ' + u.staffel : 'Neue Staffel'}${u.text && !u.datum ? ' · ' + u.text : ''}`;
-    return h('li', null, h('button', { type: 'button', class: 'soon-it ' + u.kind, 'data-goto': id },
-      h('span', { class: 'when', text: u.datum ? `${fmtDate(u.datum).slice(0, 6)} · ${relDays(u.datum)}` : 'bald' }),
+  $('soon-list').replaceChildren(...rows.slice(0, 15).map(({ id, e, u }) => {
+    const what = u.kind === 'staffel' ? (u.staffel ? `Staffel ${u.staffel}` : 'Neue Staffel') : terminKurz(u.t);
+    return h('li', null, h('button', { type: 'button', class: 'soon-it ' + u.kind, 'data-goto': id, title: `${e.titel} · ${what}` },
+      h('span', { class: 'when', text: u.datum ? fmtDate(u.datum).slice(0, 6) : (u.text || 'bald') }),
       h('b', { text: e.titel }), h('span', { class: 'what', text: what })));
   }));
 }
 
+
+// ---------- Kalender (Streaming-Termine der eigenen Einträge) ----------
+const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const WTAGE = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const PALETTE = ['#ff8fb0', '#4fd8ff', '#ffc65c', '#3edc97', '#b18cff', '#ff8a7a', '#9fe9ff', '#ffdc9a'];
+const colorOf = (id) => { let x = 0; for (const c of String(id)) x = (x * 31 + c.charCodeAt(0)) >>> 0; return PALETTE[x % PALETTE.length]; };
+const cal = { y: 0, m: 0, sel: '' };
+const isoOf = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
+function calEvents() {
+  const ev = [], undated = [];
+  for (const [id, e] of items) {
+    for (const t of termineOf(e)) ev.push({ id, e, t });
+    const ns = e.info?.neueStaffel;
+    if (e.art !== 'film' && ns && !ns.datum && (ns.angekuendigt || ns.staffel)) undated.push({ id, e, ns });
+  }
+  ev.sort((a, b) => a.t.datum < b.t.datum ? -1 : a.t.datum > b.t.datum ? 1 : collator.compare(a.e.titel, b.e.titel));
+  undated.sort((a, b) => collator.compare(a.e.titel, b.e.titel));
+  return { ev, undated };
+}
+function evItem({ id, e, t }, withDate = false) {
+  return h('li', null, h('button', { type: 'button', class: 'ev', 'data-goto': id },
+    h('span', { class: 'ev-dot', style: `background:${colorOf(id)}` }),
+    withDate ? h('span', { class: 'ev-when', text: `${WTAGE[(new Date(t.datum + 'T12:00:00').getDay() + 6) % 7]} ${fmtDate(t.datum).slice(0, 6)}` }) : null,
+    h('span', { class: 'ev-tx' }, h('b', { text: e.titel }),
+      h('small', { text: [terminText(t), t.anbieter].filter(Boolean).join(' · ') }))));
+}
+function renderCal() {
+  const box = $('cal');
+  const today = todayIso();
+  if (!cal.y) { const d = new Date(); cal.y = d.getFullYear(); cal.m = d.getMonth(); }
+  const { ev, undated } = calEvents();
+  const byDay = new Map();
+  for (const x of ev) { if (!byDay.has(x.t.datum)) byDay.set(x.t.datum, []); byDay.get(x.t.datum).push(x); }
+  const sig = JSON.stringify([ev.map(x => [x.id, x.e.titel, x.t]), undated.map(x => [x.id, x.ns]), cal, today]);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  $('cal-title').textContent = `${MONATE[cal.m]} ${cal.y}`;
+  // Raster Mo–So
+  const first = new Date(cal.y, cal.m, 1), days = new Date(cal.y, cal.m + 1, 0).getDate();
+  const lead = (first.getDay() + 6) % 7;
+  const cells = WTAGE.map(w => h('span', { class: 'cal-wd', 'aria-hidden': 'true', text: w }));
+  for (let i = 0; i < lead; i++) cells.push(h('span', { class: 'cal-pad' }));
+  for (let d = 1; d <= days; d++) {
+    const iso = isoOf(cal.y, cal.m, d), list = byDay.get(iso) || [];
+    const ids = [...new Set(list.map(x => x.id))];
+    cells.push(h('button', {
+      type: 'button', class: 'cal-d' + (iso === today ? ' today' : '') + (iso === cal.sel ? ' sel' : '') + (list.length ? ' has' : '') + (iso < today ? ' past' : ''),
+      'data-day': iso, 'aria-pressed': String(iso === cal.sel),
+      'aria-label': `${d}. ${MONATE[cal.m]}${list.length ? `, ${list.length} ${list.length === 1 ? 'Termin' : 'Termine'}` : ''}`,
+    }, h('span', { class: 'n', text: String(d) }),
+    ids.length ? h('span', { class: 'dots', 'aria-hidden': 'true' }, ids.slice(0, 3).map(id => h('i', { style: `background:${colorOf(id)}` })), ids.length > 3 ? h('b', { text: '+' }) : null) : null));
+  }
+  $('cal-grid').replaceChildren(...cells);
+  // gewählter Tag
+  const dayBox = $('cal-day');
+  if (cal.sel) {
+    const list = byDay.get(cal.sel) || [];
+    const d = new Date(cal.sel + 'T12:00:00');
+    dayBox.replaceChildren(h('h3', { text: `${WTAGE[(d.getDay() + 6) % 7]}, ${fmtDate(cal.sel)} · ${relDays(cal.sel)}` }),
+      list.length ? h('ul', { class: 'evs' }, list.map(x => evItem(x))) : h('p', { class: 'hint', text: 'An diesem Tag ist nichts geplant.' }));
+    dayBox.hidden = false;
+  } else dayBox.hidden = true;
+  // Agenda: nächste 60 Tage
+  const end = (() => { const d = new Date(today + 'T12:00:00'); d.setDate(d.getDate() + 60); return d.toISOString().slice(0, 10); })();
+  const ag = ev.filter(x => x.t.datum >= today && x.t.datum <= end);
+  $('cal-agenda').replaceChildren(h('h3', { text: 'Nächste 60 Tage' }),
+    ag.length ? h('ul', { class: 'evs' }, ag.map(x => evItem(x, true))) : h('p', { class: 'hint', text: 'In den nächsten 60 Tagen ist nichts bekannt.' }));
+  const un = $('cal-undated');
+  un.hidden = !undated.length;
+  un.replaceChildren(h('h3', { text: 'Ohne genaues Datum' }), h('ul', { class: 'evs' }, undated.map(({ id, e, ns }) =>
+    h('li', null, h('button', { type: 'button', class: 'ev', 'data-goto': id }, h('span', { class: 'ev-dot', style: `background:${colorOf(id)}` }),
+      h('span', { class: 'ev-tx' }, h('b', { text: e.titel }), h('small', { text: [ns.staffel ? `Staffel ${ns.staffel}` : 'Neue Staffel', ns.zeitraum || 'angekündigt', ns.anbieter].filter(Boolean).join(' · ') })))))));
+  $('cal-empty').hidden = ev.length > 0 || undated.length > 0;
+  $('cal-ics').hidden = !ev.some(x => x.t.datum >= today);
+}
+function calMove(delta) {
+  if (delta === 0) { const d = new Date(); cal.y = d.getFullYear(); cal.m = d.getMonth(); cal.sel = todayIso(); }
+  else { const d = new Date(cal.y, cal.m + delta, 1); cal.y = d.getFullYear(); cal.m = d.getMonth(); }
+  renderCal();
+}
+// .ics-Datei mit allen kommenden Terminen (ganztägig)
+function exportIcs() {
+  const today = todayIso();
+  const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/[,;]/g, (c) => '\\' + c).replace(/\r?\n/g, '\\n');
+  const ymd = (iso) => iso.replace(/-/g, '');
+  const next = (iso) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + 1); return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`; };
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Serien und Filme//DE', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Serien & Filme'];
+  let n = 0;
+  for (const { id, e, t } of calEvents().ev) {
+    if (t.datum < today) continue;
+    lines.push('BEGIN:VEVENT', `UID:${id}-${ymd(t.datum)}-${t.art}-${t.staffel ?? ''}-${t.folge ?? ''}@medien`, `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${ymd(t.datum)}`, `DTEND;VALUE=DATE:${next(t.datum)}`,
+      `SUMMARY:${esc(`${e.titel} – ${terminText(t)}${t.anbieter ? ` (${t.anbieter})` : ''}`)}`, 'TRANSP:TRANSPARENT', 'END:VEVENT');
+    n++;
+  }
+  lines.push('END:VCALENDAR');
+  const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/calendar' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: `serien-termine-${today}.ics` });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast(`${n} Termine als Kalender-Datei gespeichert.`);
+}
+function renderTabs() {
+  const kal = view.tab === 'kalender';
+  for (const b of document.querySelectorAll('#tabs .tab')) b.setAttribute('aria-selected', String(b.dataset.tab === view.tab));
+  $('cal').hidden = !kal;
+  $('list').hidden = kal; $('summary').hidden = kal;
+  document.body.classList.toggle('tab-kal', kal);
+}
+function goto(id) {
+  if (view.tab !== 'liste') { view.tab = 'liste'; saveView(); }
+  if (!matches(items.get(id) || {}) || !cards.get(id)) { view.rubrik = 'alle'; view.status = 'alle'; view.anbieter = 'alle'; view.q = ''; $('q').value = ''; }
+  render();
+  const el = cards.get(id)?.el;
+  if (!el) return;
+  toggleCard(id, true);
+  el.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+}
+
+// ---------- Sicherungen ----------
+// Vergleich ohne Quellen/Hinweis (die fehlen in großen Sicherungen absichtlich)
+const coreOf = (e) => JSON.stringify({ ...e, info: e.info ? { ...e.info, quellen: null, hinweis: null } : null });
+const sameEntry = (a, b) => coreOf(a) === coreOf(b);
+const localDay = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+function whenText(iso) {
+  const d = new Date(iso); if (isNaN(d)) return '';
+  const day = localDay(iso), r = relDays(day);
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return (r === 'heute' || r === 'gestern' ? r : fmtDate(day)) + ' ' + hm;
+}
+function backupList() {
+  return [...backups.entries()].filter(([id]) => new RegExp('^' + BACKUP_PREFIX + '\\d+$').test(id)).map(([id, d]) => ({
+    id, erstellt: str(d.erstellt, 40), anzahl: intOrNull(d.anzahl, 0, 1e6) ?? 0, teile: intOrNull(d.teile, 1, 100) ?? 1, ohneQuellen: d.ohneQuellen === true,
+  })).filter(b => b.erstellt && !isNaN(new Date(b.erstellt))).sort((a, b) => b.erstellt.localeCompare(a.erstellt));
+}
+function backupDocs(entries) {
+  const erstellt = new Date().toISOString();
+  const size = (x) => JSON.stringify(x).length;
+  let list = entries.map(([id, d]) => ({ ...clone(d), id }));
+  let ohneQuellen = false;
+  if (size(list) > BACKUP_MAX) {
+    ohneQuellen = true;
+    list = list.map(e => { if (!isObj(e.info)) return e; const { quellen: _q, hinweis: _h, ...info } = e.info; return { ...e, info }; });
+  }
+  const chunks = []; let cur = [], curSize = 0;
+  for (const e of list) {
+    const s = size(e) + 1;
+    if (cur.length && curSize + s > BACKUP_MAX) { chunks.push(cur); cur = []; curSize = 0; }
+    cur.push(e); curSize += s;
+  }
+  chunks.push(cur);
+  return chunks.map((c, i) => i ? { erstellt, teil: i + 1, eintraege: c }
+    : { v: SCHEMA_V, erstellt, anzahl: list.length, teile: chunks.length, ohneQuellen, kategorien: clone(kategorien), eintraege: c });
+}
+let backupBusy = false, backupDay = '';
+async function autoBackup() {
+  if (store?.kind !== 'online' || !store.setRaw || !dataLoaded || backupBusy) return;
+  const today = todayIso();
+  if (backupDay === today) return;
+  const list = backupList();
+  if (list.some(b => localDay(b.erstellt) === today)) { backupDay = today; return; }
+  const entries = [...raws.entries()];
+  if (!entries.length) return; // leere Liste ersetzt nie eine Sicherung
+  backupDay = today; backupBusy = true;
+  try {
+    const slots = Array.from({ length: BACKUP_SLOTS }, (_, i) => BACKUP_PREFIX + (i + 1));
+    let slot = slots.find(s => !list.some(b => b.id === s));
+    if (!slot) {
+      // ältesten Platz nehmen – aber die einzige Sicherung mit den meisten Einträgen nie durch eine kleinere ersetzen
+      const byAge = list.filter(b => slots.includes(b.id)).sort((a, b) => a.erstellt.localeCompare(b.erstellt));
+      const max = Math.max(...byAge.map(b => b.anzahl));
+      const keepBig = entries.length < max && byAge.filter(b => b.anzahl === max).length === 1;
+      slot = (byAge.find(b => !(keepBig && b.anzahl === max)) || byAge[0]).id;
+    }
+    const docs = backupDocs(entries);
+    // Teile zuerst, das Hauptdokument zuletzt: erst dann gilt die Sicherung
+    for (let i = docs.length - 1; i >= 0; i--) await store.setRaw(i ? `${slot}_t${i + 1}` : slot, docs[i]);
+  } catch (e) { console.warn('Sicherung nicht möglich:', e?.code || e?.message || e); }
+  finally { backupBusy = false; }
+}
+let localBackupTimer = 0, localBackupFirst = true;
+function saveLocalBackup() {
+  clearTimeout(localBackupTimer);
+  localBackupTimer = setTimeout(() => {
+    localBackupFirst = false;
+    if (store?.kind !== 'online' || !dataLoaded || !raws.size) return;
+    const data = { format: 'medien-liste', version: 1, erstellt: new Date().toISOString(), anzahl: raws.size, kategorien, eintraege: [...raws].map(([id, d]) => ({ ...d, id })) };
+    try { localStorage.setItem(LOCAL_BACKUP_KEY, JSON.stringify(data)); }
+    catch {
+      try {
+        data.eintraege = data.eintraege.map(e => { if (!isObj(e.info)) return e; const { quellen: _q, hinweis: _h, ...info } = e.info; return { ...e, info }; });
+        localStorage.setItem(LOCAL_BACKUP_KEY, JSON.stringify(data));
+      } catch (e) { console.warn('Gerätekopie nicht möglich:', e?.name || e); }
+    }
+    if ($('menu').open) renderBackups();
+  }, localBackupFirst ? 0 : 1500);
+}
+function readLocalBackup() {
+  try { const o = JSON.parse(localStorage.getItem(LOCAL_BACKUP_KEY)); return isObj(o) && Array.isArray(o.eintraege) ? o : null; } catch { return null; }
+}
+function backupEntries(id) {
+  const main = backups.get(id);
+  if (!main) return null;
+  const out = [...(Array.isArray(main.eintraege) ? main.eintraege : [])];
+  const n = intOrNull(main.teile, 1, 100) ?? 1;
+  for (let t = 2; t <= n; t++) {
+    const p = backups.get(`${id}_t${t}`);
+    if (!p || p.erstellt !== main.erstellt || !Array.isArray(p.eintraege)) return null;
+    out.push(...p.eintraege);
+  }
+  return { eintraege: out, kategorien: main.kategorien };
+}
+async function restoreFrom(data, label) {
+  if (!store) return;
+  if (store.kind === 'online' && !dataLoaded) return toast('Liste wird noch geladen – bitte kurz warten.');
+  if (!data) return toast('Diese Sicherung ist unvollständig und kann nicht genutzt werden.');
+  const missing = [], changed = [];
+  for (const raw of data.eintraege) {
+    if (!isObj(raw) || typeof raw.id !== 'string' || !/^[A-Za-z0-9-][A-Za-z0-9_-]{0,59}$/.test(raw.id)) continue;
+    const { id, ...fields } = raw;
+    const cur = items.get(id);
+    if (!cur) missing.push([id, fields]);
+    else if (!sameEntry(cur, normEntry(fields))) changed.push([id, fields]);
+  }
+  // fehlende eigene Listen zurückholen
+  const kats = (Array.isArray(data.kategorien) ? data.kategorien : []).filter(isObj).map(k => ({ id: str(k.id, 40), name: str(k.name, 40) })).filter(k => k.id && k.name && !kategorien.some(x => x.id === k.id));
+  if (!missing.length && !changed.length && !kats.length) return toast('Deine Liste enthält schon alles aus dieser Sicherung.');
+  let n = 0, m = 0;
+  if (missing.length || kats.length) {
+    if (!await confirmBox(`${missing.length} ${missing.length === 1 ? 'fehlender Eintrag' : 'fehlende Einträge'} aus der Sicherung (${label}) zurückholen? Vorhandene Einträge bleiben, wie sie sind.`, 'Wiederherstellen')) return;
+    if (kats.length) await saveKats([...kategorien, ...kats]);
+    for (const [id, d] of missing) {
+      try { await write(id, () => store.set(id, { ...clone(d), v: Math.max(Number(d.v) || 0, SCHEMA_V) })); n++; } catch { break; }
+    }
+  }
+  if (changed.length && await confirmBox(`${changed.length} ${changed.length === 1 ? 'Eintrag wurde' : 'Einträge wurden'} seit der Sicherung geändert. Auch ${changed.length === 1 ? 'diesen' : 'diese'} auf den Stand der Sicherung zurücksetzen? Einträge, die neuer als die Sicherung sind, werden nie gelöscht.`, 'Zurücksetzen', true)) {
+    for (const [id, d] of changed) {
+      try { await write(id, () => store.update(id, keepExtras(id, clone(d)))); m++; } catch { break; }
+    }
+  }
+  toast(`${n} zurückgeholt${m ? `, ${m} zurückgesetzt` : ''}.`);
+  renderBackups();
+}
+function renderBackups() {
+  const ul = $('mn-bk'), list = backupList(), loc = readLocalBackup();
+  const rows = list.map(b => h('li', { class: 'bk-row' },
+    h('span', null, h('b', { text: whenText(b.erstellt) }), h('small', { text: ` · ${b.anzahl} ${b.anzahl === 1 ? 'Eintrag' : 'Einträge'}${b.ohneQuellen ? ' · ohne Quellen' : ''}` })),
+    h('button', { type: 'button', class: 'btn sm', onclick: () => restoreFrom(backupEntries(b.id), whenText(b.erstellt)) }, 'Wiederherstellen')));
+  if (loc) rows.push(h('li', { class: 'bk-row' },
+    h('span', null, h('b', { text: 'Kopie auf diesem Gerät' }), h('small', { text: ` · ${whenText(loc.erstellt)} · ${loc.eintraege.length} Einträge` })),
+    h('button', { type: 'button', class: 'btn sm', onclick: () => restoreFrom(loc, 'Gerät') }, 'Wiederherstellen')));
+  ul.replaceChildren(...rows);
+  ul.hidden = !rows.length;
+  const last = list[0]?.erstellt || '';
+  $('mn-bk-last').textContent = store?.kind === 'online'
+    ? (last ? `Letzte Sicherung: ${whenText(last)}` : (dataLoaded ? 'Die erste Sicherung wird gleich angelegt.' : 'Lade …'))
+    : 'Auf diesem Gerät gibt es keine automatische Sicherung – lade ab und zu eine Datei herunter.';
+}
+
 function resetFilters() {
-  view.rubrik = 'alle'; view.status = 'alle'; view.q = ''; $('q').value = '';
+  view.rubrik = 'alle'; view.status = 'alle'; view.anbieter = 'alle'; view.q = ''; $('q').value = '';
   saveView(); render(); renderFilterSheet();
 }
 
@@ -797,7 +1192,7 @@ function confirmBox(msg, yes = 'OK', danger = false) {
   return new Promise((resolve) => {
     const done = (v) => { y.onclick = n.onclick = null; d.onclose = null; if (d.open) d.close(); resolve(v); };
     y.onclick = () => done(true); n.onclick = () => done(false);
-    d.onclose = () => done(false);
+    d.onclose = () => { if (!d.open) done(false); }; // späte close-Meldung einer vorigen Rückfrage ignorieren
     d.showModal(); n.focus();
   });
 }
@@ -831,7 +1226,7 @@ function renderKats() {
       h('button', { type: 'button', class: 'btn sm danger', onclick: async () => {
         if (!await confirmBox(`Liste „${k.name}“ löschen? ${n ? `Die ${n} Einträge darin bleiben erhalten, nur ohne Liste.` : ''}`, 'Löschen', true)) return;
         if (!await saveKats(kategorien.filter(x => x.id !== k.id))) return;
-        for (const [id, e] of items) if (e.liste === k.id) await write(id, () => store.update(id, { liste: '' })).catch(() => {});
+        for (const [id, e] of items) if (e.liste === k.id) await write(id, () => store.update(id, keepExtras(id, { liste: '' }))).catch(() => {});
         toast('Liste gelöscht.');
       } }, 'Löschen'));
   }));
@@ -887,8 +1282,6 @@ function openEditor(id = null) {
   const i = e?.info;
   const setv = (k, v) => { $(k).value = v ?? ''; };
   setv('i-jahr', i?.jahr); setv('i-orig', i?.originaltitel); setv('i-staffeln', i?.staffeln); setv('i-folgen', i?.folgen);
-  setv('i-z-datum', i?.zuletzt?.datum); setv('i-z-sender', i?.zuletzt?.sender);
-  setv('i-n-datum', i?.naechste?.datum); setv('i-n-sender', i?.naechste?.sender);
   setv('i-stream', i?.streaming.map(s => s.art ? `${s.anbieter} (${s.art})` : s.anbieter).join(', '));
   setv('i-ns-nr', i?.neueStaffel?.staffel); setv('i-ns-datum', i?.neueStaffel?.datum); setv('i-ns-zeit', i?.neueStaffel?.zeitraum);
   setv('i-status', i?.status); setv('i-start', i?.startJahr); setv('i-end', i?.endJahr);
@@ -904,7 +1297,7 @@ function openEditor(id = null) {
   if (!e) $('f-titel').focus();
   else $('ed-h').closest('dialog').querySelector('.sh-body').scrollTop = 0;
 }
-const INFO_FIELDS = ['i-jahr', 'i-orig', 'i-staffeln', 'i-folgen', 'i-status', 'i-start', 'i-end', 'i-z-datum', 'i-z-sender', 'i-n-datum', 'i-n-sender', 'i-stream', 'i-ns-nr', 'i-ns-datum', 'i-ns-zeit'];
+const INFO_FIELDS = ['i-jahr', 'i-orig', 'i-staffeln', 'i-folgen', 'i-status', 'i-start', 'i-end', 'i-stream', 'i-ns-nr', 'i-ns-datum', 'i-ns-zeit'];
 function showEditorStatus(art, d, stand) {
   const box = $('f-stat');
   const el = art ? statusBox(art, d, stand) : null;
@@ -942,8 +1335,7 @@ function infoFromForm() {
   return normInfo({
     jahr: num('i-jahr'), originaltitel: v('i-orig'), staffeln: num('i-staffeln'), folgen: num('i-folgen'),
     status: v('i-status') || null, startJahr: num('i-start'), endJahr: num('i-end'),
-    zuletzt: { datum: v('i-z-datum'), sender: v('i-z-sender') }, naechste: { datum: v('i-n-datum'), sender: v('i-n-sender') },
-    streaming, neueStaffel: nsNr || nsD || nsZ ? { angekuendigt: true, staffel: nsNr, datum: nsD, zeitraum: nsZ } : null,
+    streaming, neueStaffel: nsNr || nsD || nsZ ? { angekuendigt: true, staffel: nsNr, datum: nsD, zeitraum: nsZ, anbieter: editing?.id ? items.get(editing.id)?.info?.neueStaffel?.anbieter : null } : null,
   });
 }
 
@@ -974,7 +1366,9 @@ async function saveEditor() {
   const old = id ? items.get(id) : null;
   const infoPatch = () => {
     const neu = infoFromForm();
-    if (old?.info) { neu.beschreibung = old.info.beschreibung; neu.hinweis = old.info.hinweis; neu.quellen = old.info.quellen; neu.gefunden = old.info.gefunden; }
+    if (old?.info) { neu.beschreibung = old.info.beschreibung; neu.hinweis = old.info.hinweis; neu.quellen = old.info.quellen; neu.gefunden = old.info.gefunden; neu.sender = old.info.sender;
+      neu.termine = old.info.termine; neu.zuletzt = old.info.zuletzt; neu.naechste = old.info.naechste; }
+    if (!neu.sender && editing?.kat?.sd) neu.sender = str(editing.kat.sd, 60);
     if (vomKatalog && old?.infoQuelle === 'web') return { info: neu }; // Lücken aus dem Katalog gefüllt, Quelle bleibt
     return { info: neu, infoStand: new Date().toISOString(), infoQuelle: vomKatalog ? 'katalog' : 'manuell' };
   };
@@ -984,11 +1378,11 @@ async function saveEditor() {
     if (id) {
       const patch = { ...user };
       if (infoChanged) Object.assign(patch, infoPatch());
-      await write(id, () => store.update(id, patch));
+      await write(id, () => store.update(id, keepExtras(id, patch)));
       toast('Gespeichert.');
     } else {
       const nid = newId();
-      const doc = { ...user, hinzugefuegt: new Date().toISOString(), info: null, infoStand: '', infoQuelle: '' };
+      const doc = { v: SCHEMA_V, ...user, hinzugefuegt: new Date().toISOString(), info: null, infoStand: '', infoQuelle: '' };
       if (infoChanged) Object.assign(doc, infoPatch());
       await write(nid, () => store.set(nid, doc));
       toast(`„${titel}“ hinzugefügt.`);
@@ -1022,17 +1416,28 @@ async function importData(obj, label = 'Datei') {
   if (!list) { toast(`${label} enthält keine Liste von Serien & Filmen.`); return; }
   const kats = (Array.isArray(obj.kategorien) ? obj.kategorien : []).filter(isObj).map(k => ({ id: str(k.id, 40), name: str(k.name, 40) })).filter(k => k.id && k.name);
   const neu = kats.filter(k => !kategorien.some(x => x.id === k.id));
-  if (!await confirmBox(`${list.length} Einträge${neu.length ? ` und ${neu.length} Listen` : ''} übernehmen? Einträge mit gleicher Kennung werden ersetzt.`, 'Übernehmen')) return false;
+  if (!await confirmBox(`${list.length} Einträge${neu.length ? ` und ${neu.length} Listen` : ''} übernehmen? Gleiche Einträge werden ersetzt – außer sie sind hier neuer.`, 'Übernehmen')) return false;
   if (neu.length && !await saveKats([...kategorien, ...neu])) return false;
-  let n = 0;
+  let n = 0, skip = 0;
   for (const raw of list) {
     if (!isObj(raw)) continue;
-    const id = /^[A-Za-z0-9_-]{1,60}$/.test(raw.id || '') && raw.id !== SETTINGS_ID ? raw.id : newId();
-    const doc = normEntry(raw);
+    const id = /^[A-Za-z0-9-][A-Za-z0-9_-]{0,59}$/.test(raw.id || '') ? raw.id : newId();
+    const { id: _x, ...fields } = raw;
+    const doc = normEntry(fields);
     if (!doc.hinzugefuegt) doc.hinzugefuegt = new Date().toISOString();
-    try { await write(id, () => store.set(id, doc)); n++; } catch { break; }
+    const cur = items.get(id);
+    if (cur) {
+      const stamp = (e) => e.geaendert || e.hinzugefuegt || '';
+      if (stamp(cur) > stamp(doc) || sameEntry(cur, doc)) { skip++; continue; } // hier neuer oder gleich: bleibt
+    }
+    // unbekannte Felder aus Datei und vorhandenem Dokument bleiben erhalten
+    const full = { ...clone(raws.get(id) || {}), ...clone(fields), ...doc };
+    if (isObj(raws.get(id)?.info) && isObj(doc.info)) full.info = { ...clone(raws.get(id).info), ...clone(isObj(fields.info) ? fields.info : {}), ...doc.info };
+    else if (isObj(fields.info) && isObj(doc.info)) full.info = { ...clone(fields.info), ...doc.info };
+    full.v = Math.max(Number(full.v) || 0, SCHEMA_V);
+    try { await write(id, () => store.set(id, full)); n++; } catch { break; }
   }
-  toast(`${n} Einträge übernommen.`);
+  toast(`${n} Einträge übernommen${skip ? `, ${skip} waren hier schon aktuell` : ''}.`);
   return true;
 }
 
@@ -1044,20 +1449,30 @@ $('chips').addEventListener('click', (e) => {
   view.rubrik = b.dataset.rubrik; saveView(); render();
 });
 $('list').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-act]'); if (!b) return;
-  const id = b.closest('.card')?.dataset.id;
+  const id = e.target.closest('.card')?.dataset.id;
+  if (!id) return;
+  const b = e.target.closest('[data-act]');
+  if (!b) { if (e.target.closest('.c-row')) toggleCard(id); return; }
   if (b.dataset.act === 'edit') openEditor(id);
   else if (b.dataset.act === 'web') lookup(id);
   else if (b.dataset.act === 'kat') takeKatalog(id);
 });
-$('soon-list').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-goto]'); if (!b) return;
-  let el = cards.get(b.dataset.goto)?.el;
-  if (!el) { view.rubrik = 'alle'; view.status = 'alle'; view.q = ''; $('q').value = ''; render(); el = cards.get(b.dataset.goto)?.el; }
-  if (!el) return;
-  el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
-  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+for (const box of [$('soon-list'), $('cal')]) box.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-goto]'); if (b) goto(b.dataset.goto);
 });
+$('tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('.tab'); if (!b || b.dataset.tab === view.tab) return;
+  view.tab = b.dataset.tab; saveView(); render();
+  scrollTo({ top: 0 });
+});
+$('cal-grid').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-day]'); if (!b) return;
+  cal.sel = cal.sel === b.dataset.day ? '' : b.dataset.day; renderCal();
+});
+$('cal-prev').addEventListener('click', () => calMove(-1));
+$('cal-next').addEventListener('click', () => calMove(1));
+$('cal-today').addEventListener('click', () => calMove(0));
+$('cal-ics').addEventListener('click', exportIcs);
 $('add-btn').addEventListener('click', () => openEditor());
 for (const d of document.querySelectorAll('dialog')) {
   d.addEventListener('click', (e) => {
@@ -1085,7 +1500,7 @@ async function takeKatalog(id) {
   const d = e && displayInfo(e);
   if (!d?.kat) return;
   const patch = e.info ? { info: d.info } : { info: d.info, infoStand: new Date().toISOString(), infoQuelle: 'katalog' };
-  try { await write(id, () => store.update(id, patch)); toast(`„${e.titel}“: Katalog-Infos gespeichert.`); } catch { /* gemeldet */ }
+  try { await write(id, () => store.update(id, keepExtras(id, patch))); toast(`„${e.titel}“: Katalog-Infos gespeichert.`); } catch { /* gemeldet */ }
 }
 
 // ---------- Vorschläge beim Tippen (Combobox) ----------
@@ -1096,6 +1511,7 @@ function acMeta(k) {
   const p = statusParts(k.k, katalogInfo(k));
   const parts = [];
   if (k.o && fold(k.o) !== fold(k.t)) parts.push(k.o);
+  if (k.sd) parts.push(k.sd);
   if (film) { if (k.j) parts.push(String(k.j)); }
   else if (p) parts.push([...p.rest, p.label ? p.label.toLowerCase() : ''].filter(Boolean).join(' · '));
   return parts.join(' · ');
@@ -1198,13 +1614,15 @@ window.visualViewport?.addEventListener('resize', () => { if (ac.open) acFit(); 
 function renderFilterSheet() {
   segButtons($('fi-status'), [{ id: 'alle', name: 'Alle' }, ...STATUS], 'st', view.status, (v) => { view.status = v; saveView(); render(); });
   segButtons($('fi-sort'), SORTS, 'so', view.sort, (v) => { view.sort = v; saveView(); render(); });
-  segButtons($('fi-view'), VIEWS, 'vi', view.ansicht, (v) => { view.ansicht = v; saveView(); render(); });
+  const anb = [...new Set([...items.values()].flatMap(e => (displayInfo(e)?.info?.streaming || []).map(s => shortAnbieter(s.anbieter))))].sort(collator.compare);
+  $('fi-anb-wrap').hidden = !anb.length;
+  segButtons($('fi-anb'), [{ id: 'alle', name: 'Alle' }, ...anb.map(a => ({ id: a, name: a }))], 'an', view.anbieter, (v) => { view.anbieter = v; saveView(); render(); });
 }
 $('filter-btn').addEventListener('click', () => { renderFilterSheet(); $('filters').showModal(); });
-$('fi-reset').addEventListener('click', () => { view.status = 'alle'; view.sort = 'neu'; saveView(); render(); renderFilterSheet(); });
+$('fi-reset').addEventListener('click', () => { view.status = 'alle'; view.sort = 'neu'; view.anbieter = 'alle'; saveView(); render(); renderFilterSheet(); });
 
 // Menü
-function openMenu() { renderKats(); updateMigrate(); if (!$('menu').open) $('menu').showModal(); }
+function openMenu() { renderKats(); updateMigrate(); renderBackups(); if (!$('menu').open) $('menu').showModal(); }
 $('menu-btn').addEventListener('click', openMenu);
 $('mn-kat-add').addEventListener('submit', async (e) => {
   e.preventDefault();
