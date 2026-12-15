@@ -29,6 +29,7 @@ const ICONS = {
   radar: `<circle class="f" cx="24" cy="24" r="18"/><circle cx="24" cy="24" r="11"/><circle cx="24" cy="24" r="4"/><path d="M24 24 36 12"/><path d="M33 29h.01M15 18h.01"/>`,
   anchor: `<circle cx="24" cy="9" r="3.5"/><path d="M24 12.5V42M16 20h16"/><path d="M7 28c1 8 8 14 17 14s16-6 17-14M7 28l-2 3M7 28l3 2M41 28l2 3M41 28l-3 2"/>`,
   gear: `<path class="f" d="M19.7 10.1 20.8 5.3h6.4l1.1 4.8 2.5 1.1 4.2-2.7 4.5 4.5-2.7 4.2 1.1 2.5 4.8 1.1v6.4l-4.8 1.1-1.1 2.5 2.7 4.2-4.5 4.5-4.2-2.7-2.5 1.1-1.1 4.8h-6.4l-1.1-4.8-2.5-1.1-4.2 2.7-4.5-4.5 2.7-4.2-1.1-2.5-4.8-1.1v-6.4l4.8-1.1 1.1-2.5-2.7-4.2 4.5-4.5 4.2 2.7z"/><circle cx="24" cy="24" r="6"/>`,
+  tv: `<path d="M17 5l7 7 7-7"/><rect class="f" x="5" y="12" width="38" height="26" rx="4"/><path d="M20.5 19.5v11l9-5.5z"/><path d="M16 43h16"/>`,
   // Bedienelemente (Fensterknöpfe, Leisten)
   back: `<path d="M29 10 15 24l14 14"/>`,
   info: `<circle cx="24" cy="24" r="18"/><path d="M24 22v11M24 15h.01"/>`,

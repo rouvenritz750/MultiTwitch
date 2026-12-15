@@ -1,0 +1,944 @@
+// Serien & Filme: persönliche Liste mit Bewertung, Notizen und Infos aus dem Internet (Deutschland).
+// Speicher: online über claude.use("db") (Sammlung "medien", ein Dokument pro Titel, Einstellungen in
+// "medien/_einstellungen"), sonst localStorage. Internet-Infos über claude.use("sample") mit Websuche –
+// nur auf Klick, nie automatisch. Alles aus Speicher oder Web wird nur als Text eingesetzt.
+
+try { if (window.self !== window.top) document.body.classList.add('embedded'); } catch { document.body.classList.add('embedded'); }
+
+// ---------- Konstanten ----------
+const COL = 'medien';
+const SETTINGS_ID = '_einstellungen';
+const LOCAL_KEY = 'medien.daten.v1';
+const VIEW_KEY = 'medien.ansicht.v1';
+const LOAD_TIMEOUT = 10000;
+
+const ARTEN = [
+  { id: 'serie', name: 'Serie', plural: 'Serien' },
+  { id: 'film', name: 'Film', plural: 'Filme' },
+  { id: 'reality', name: 'Reality', plural: 'Reality' },
+];
+const STATUS = [
+  { id: 'gesehen', name: 'Gesehen' },
+  { id: 'schaue', name: 'Am Schauen' },
+  { id: 'nochmal', name: 'Nochmal schauen' },
+  { id: 'abgebrochen', name: 'Abgebrochen' },
+  { id: 'merkliste', name: 'Merkliste' },
+];
+const SORTS = [
+  { id: 'neu', name: 'Zuletzt hinzugefügt' },
+  { id: 'titel', name: 'Titel A–Z' },
+  { id: 'bewertung', name: 'Bewertung' },
+  { id: 'naechste', name: 'Nächste Ausstrahlung' },
+  { id: 'status', name: 'Status' },
+];
+const VIEWS = [{ id: 'karten', name: 'Karten' }, { id: 'liste', name: 'Liste' }];
+const artName = (id) => ARTEN.find(a => a.id === id)?.name || 'Serie';
+const statusName = (id) => STATUS.find(s => s.id === id)?.name || '';
+
+// ---------- Hilfen ----------
+const $ = (id) => document.getElementById(id);
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : String(v));
+  }
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c instanceof Node ? c : String(c));
+  return el;
+}
+const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const strOrNull = (v, max = 200) => { const s = str(v, max); return s && !/^(null|unbekannt|n\/a)$/i.test(s) ? s : null; };
+const intOrNull = (v, min, max) => {
+  const n = typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v) : v;
+  return Number.isInteger(n) && n >= min && n <= max ? n : null;
+};
+function dateOrNull(v) {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const d = new Date(v + 'T12:00:00');
+  return isNaN(d) || d.toISOString().slice(0, 10) !== v ? null : v;
+}
+function httpsUrl(v) {
+  if (typeof v !== 'string' || !/^https:\/\//i.test(v.trim())) return null;
+  try { const u = new URL(v.trim()); return u.protocol === 'https:' ? u.href : null; } catch { return null; }
+}
+const pad = (n) => String(n).padStart(2, '0');
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+function fmtDate(iso) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[3]}.${m[2]}.${m[1]}` : ''; }
+function relDays(iso) {
+  const a = new Date(todayIso() + 'T12:00:00'), b = new Date(iso + 'T12:00:00');
+  const d = Math.round((b - a) / 864e5);
+  if (d === 0) return 'heute';
+  if (d === 1) return 'morgen';
+  if (d === -1) return 'gestern';
+  return d > 0 ? `in ${d} Tagen` : `vor ${-d} Tagen`;
+}
+const newId = (p = 'm') => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const clone = (o) => (o == null ? o : JSON.parse(JSON.stringify(o)));
+const isObj = (o) => o && typeof o === 'object' && !Array.isArray(o);
+function deepMerge(base, patch) {
+  const out = { ...base };
+  for (const [k, v] of Object.entries(patch)) out[k] = isObj(v) && isObj(out[k]) ? deepMerge(out[k], v) : clone(v);
+  return out;
+}
+const collator = new Intl.Collator('de', { sensitivity: 'base', numeric: true });
+
+let toastTimer = 0;
+function toast(msg, ms = 3800) {
+  const t = $('toast');
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+}
+
+// ---------- Datenmodell ----------
+// Einträge aus dem Speicher sind nicht vertrauenswürdig: hier auf erwartete Typen gebracht.
+function normEntry(d) {
+  d = isObj(d) ? d : {};
+  return {
+    titel: str(d.titel, 160) || '(ohne Titel)',
+    art: ARTEN.some(a => a.id === d.art) ? d.art : 'serie',
+    liste: str(d.liste, 40),
+    status: STATUS.some(s => s.id === d.status) ? d.status : 'gesehen',
+    bewertung: intOrNull(d.bewertung, 0, 5) ?? 0,
+    gesehenWann: str(d.gesehenWann, 60),
+    staffelnGesehen: str(d.staffelnGesehen, 40),
+    notizen: str(d.notizen, 4000),
+    tags: Array.isArray(d.tags) ? d.tags.map(t => str(t, 40)).filter(Boolean).slice(0, 20) : [],
+    hinzugefuegt: str(d.hinzugefuegt, 40) || '',
+    geaendert: str(d.geaendert, 40) || '',
+    info: normInfo(d.info),
+    infoStand: str(d.infoStand, 40) || '',
+    infoQuelle: d.infoQuelle === 'web' ? 'web' : d.infoQuelle === 'manuell' ? 'manuell' : '',
+  };
+}
+function normAusstr(o) {
+  if (!isObj(o)) return null;
+  const datum = dateOrNull(o.datum), sender = strOrNull(o.sender, 60);
+  return datum || sender ? { datum, sender } : null;
+}
+function normInfo(o) {
+  if (!isObj(o)) return null;
+  const ns = isObj(o.neueStaffel) ? {
+    angekuendigt: o.neueStaffel.angekuendigt === true,
+    staffel: intOrNull(o.neueStaffel.staffel, 1, 500),
+    datum: dateOrNull(o.neueStaffel.datum),
+    zeitraum: strOrNull(o.neueStaffel.zeitraum, 60),
+  } : null;
+  const seen = new Set();
+  const quellen = (Array.isArray(o.quellen) ? o.quellen : []).map(q => {
+    const url = httpsUrl(isObj(q) ? q.url : q);
+    return url ? { url, titel: str(isObj(q) ? (q.titel ?? q.title) : '', 120) } : null;
+  }).filter(q => q && !seen.has(q.url) && seen.add(q.url)).slice(0, 10);
+  return {
+    gefunden: o.gefunden !== false,
+    originaltitel: strOrNull(o.originaltitel, 160),
+    jahr: intOrNull(o.jahr, 1880, 2100),
+    beschreibung: strOrNull(o.beschreibung, 700),
+    staffeln: intOrNull(o.staffeln, 0, 500),
+    folgen: intOrNull(o.folgen, 0, 20000),
+    zuletzt: normAusstr(o.zuletzt),
+    naechste: normAusstr(o.naechste),
+    streaming: (Array.isArray(o.streaming) ? o.streaming : []).map(s => isObj(s) ? {
+      anbieter: strOrNull(s.anbieter, 60), art: strOrNull(s.art, 30),
+    } : null).filter(s => s && s.anbieter).slice(0, 12),
+    neueStaffel: ns && (ns.angekuendigt || ns.staffel || ns.datum || ns.zeitraum) ? ns : null,
+    hinweis: strOrNull(o.hinweis, 300),
+    quellen,
+  };
+}
+// Nächster Termin (Ausstrahlung oder neue Staffel), nur heute oder später
+function upcoming(e) {
+  const t = todayIso(), out = [];
+  const n = e.info?.naechste;
+  if (n?.datum && n.datum >= t) out.push({ datum: n.datum, kind: 'tv', text: n.sender || '' });
+  const ns = e.info?.neueStaffel;
+  if (ns && (ns.angekuendigt || ns.datum)) {
+    if (!ns.datum || ns.datum >= t) out.push({ datum: ns.datum, kind: 'staffel', staffel: ns.staffel, text: ns.zeitraum || '' });
+  }
+  return out;
+}
+const nextDate = (e) => upcoming(e).map(u => u.datum).filter(Boolean).sort()[0] || null;
+
+// ---------- Zustand ----------
+const items = new Map();       // id -> normalisierter Eintrag
+const rawSig = new Map();      // id -> JSON des gespeicherten Dokuments (Änderungserkennung)
+let kategorien = [];           // [{id, name}]
+let settingsLoaded = false;    // Einstellungen gelesen (online: Antwort nicht aus dem Cache)
+let dataLoaded = false;
+const view = Object.assign({ rubrik: 'alle', status: 'alle', sort: 'neu', ansicht: 'karten', q: '' },
+  (() => { try { return JSON.parse(localStorage.getItem(VIEW_KEY)) || {}; } catch { return {}; } })(), { q: '' });
+const saveView = () => { try { localStorage.setItem(VIEW_KEY, JSON.stringify({ rubrik: view.rubrik, status: view.status, sort: view.sort, ansicht: view.ansicht })); } catch { /* voll */ } };
+const busy = new Set();        // Titel, die gerade aktualisiert werden
+const openInfo = new Set();    // aufgeklappte Info-Bereiche
+
+// ---------- Speicher ----------
+// Gemeinsame Schnittstelle: kind, set(id, data), update(id, patch), remove(id), setSettings(obj)
+const queues = new Map();      // eine Schreibaktion pro Dokument gleichzeitig
+function enqueue(key, fn) {
+  const prev = queues.get(key) || Promise.resolve();
+  const next = prev.catch(() => {}).then(fn);
+  queues.set(key, next);
+  next.finally(() => { if (queues.get(key) === next) queues.delete(key); }).catch(() => {});
+  return next;
+}
+
+function readLocal() {
+  try {
+    const o = JSON.parse(localStorage.getItem(LOCAL_KEY));
+    return isObj(o) ? { eintraege: isObj(o.eintraege) ? o.eintraege : {}, kategorien: Array.isArray(o.kategorien) ? o.kategorien : [] } : null;
+  } catch { return null; }
+}
+
+function makeLocalStore(onData) {
+  let state = readLocal() || { eintraege: {}, kategorien: [] };
+  const emit = () => onData(new Map(Object.entries(state.eintraege)), { kategorien: state.kategorien }, { loaded: true });
+  const save = () => {
+    try { localStorage.setItem(LOCAL_KEY, JSON.stringify(state)); }
+    catch { throw { code: 'quota_exceeded', message: 'Speicher des Browsers ist voll.' }; }
+    emit();
+  };
+  addEventListener('storage', (e) => { if (e.key === LOCAL_KEY) { state = readLocal() || state; emit(); } });
+  queueMicrotask(emit);
+  return {
+    kind: 'lokal',
+    set: async (id, data) => { state.eintraege[id] = clone(data); save(); },
+    update: async (id, patch) => {
+      if (!state.eintraege[id]) throw { code: 'invalid_argument', message: 'Eintrag gibt es nicht mehr.' };
+      state.eintraege[id] = deepMerge(state.eintraege[id], patch); save();
+    },
+    remove: async (id) => { delete state.eintraege[id]; save(); },
+    setSettings: async (obj) => { state.kategorien = clone(obj.kategorien); save(); },
+  };
+}
+
+function makeOnlineStore(db, onData, onProblem) {
+  const col = db.collection(COL);
+  let timer = setTimeout(() => onProblem('timeout'), LOAD_TIMEOUT);
+  col.onSnapshot((snap) => {
+    const m = new Map(); let settings = null;
+    for (const d of snap.docs) {
+      if (d.id === SETTINGS_ID) settings = d.data();
+      else m.set(d.id, d.data());
+    }
+    const loaded = !snap.metadata?.fromCache;
+    if (loaded && timer) { clearTimeout(timer); timer = 0; onProblem(null); }
+    onData(m, settings || { kategorien: null }, { loaded });
+  }, (err) => {
+    if (timer) { clearTimeout(timer); timer = 0; }
+    onProblem('error', err);
+  });
+  // Ein Versuch, bei "unavailable" einmal kurz später wiederholen
+  const run = async (fn) => {
+    try { return await fn(); }
+    catch (e) {
+      if (e?.code !== 'unavailable') throw e;
+      await new Promise(r => setTimeout(r, 600 + Math.random() * 900));
+      return fn();
+    }
+  };
+  return {
+    kind: 'online',
+    set: (id, data) => run(() => col.doc(id).set(clone(data))),
+    update: (id, patch) => run(() => col.doc(id).update(clone(patch))),
+    remove: (id) => run(() => col.doc(id).delete()),
+    setSettings: (obj) => run(() => col.doc(SETTINGS_ID).set(clone(obj))),
+  };
+}
+
+let store = null;
+const write = (id, fn) => enqueue(id, fn).catch((e) => { reportWriteError(e); throw e; });
+function reportWriteError(e) {
+  const c = e?.code;
+  if (c === 'quota_exceeded') toast('Speicher ist voll – bitte alte Einträge löschen.');
+  else if (c === 'invalid_argument') toast('Konnte nicht speichern (keine Schreibrechte oder Eintrag fehlt).');
+  else if (c === 'revoked' || c === 'not_granted') toast('Kein Zugriff mehr auf den Online-Speicher.');
+  else toast('Speichern fehlgeschlagen – bitte nochmal versuchen.');
+}
+
+function onData(map, settings, meta) {
+  if (meta.loaded) dataLoaded = true;
+  // geänderte Einträge übernehmen
+  for (const id of [...items.keys()]) if (!map.has(id)) { items.delete(id); rawSig.delete(id); }
+  for (const [id, d] of map) {
+    const sig = JSON.stringify(d);
+    if (rawSig.get(id) === sig) continue;
+    rawSig.set(id, sig);
+    items.set(id, normEntry(d));
+  }
+  if (Array.isArray(settings?.kategorien)) {
+    kategorien = settings.kategorien.filter(isObj).map(k => ({ id: str(k.id, 40), name: str(k.name, 40) })).filter(k => k.id && k.name);
+  } else if (meta.loaded) kategorien = [];
+  if (meta.loaded) settingsLoaded = true;
+  if (view.rubrik.startsWith('k:') && settingsLoaded && !kategorien.some(k => 'k:' + k.id === view.rubrik)) view.rubrik = 'alle';
+  render();
+  if ($('menu').open) renderKats();
+}
+
+function setWhere(kind, text) {
+  const w = $('where');
+  w.dataset.kind = kind;
+  w.textContent = text;
+}
+function showNotice(text) { const n = $('notice'); n.textContent = text || ''; n.hidden = !text; }
+
+function startLocal(reason) {
+  store = makeLocalStore(onData);
+  setWhere('lokal', 'Nur auf diesem Gerät');
+  $('mn-where').textContent = reason || 'Deine Liste liegt nur im Browser dieses Geräts. Mit Export/Import kannst du sie auf ein anderes Gerät oder in den Online-Speicher bringen.';
+}
+function startOnline(db) {
+  items.clear(); rawSig.clear(); kategorien = []; settingsLoaded = false; dataLoaded = false;
+  render();
+  store = makeOnlineStore(db, onData, (p, err) => {
+    if (p === 'timeout') showNotice(items.size ? 'Online-Speicher antwortet gerade nicht – die Liste ist eventuell nicht aktuell.' : 'Online-Speicher antwortet gerade nicht. Deine Einträge erscheinen, sobald er erreichbar ist.');
+    else if (p === 'error') { showNotice('Online-Speicher ist nicht verfügbar. Änderungen können gerade nicht gespeichert werden.'); console.warn('db', err?.code); }
+    else showNotice('');
+  });
+  setWhere('online', 'Online gespeichert');
+  $('mn-where').textContent = 'Deine Liste ist online gespeichert und auf allen Geräten gleich, auf denen du diese Seite öffnest.';
+  updateMigrate();
+}
+function updateMigrate() {
+  const b = $('mn-migrate');
+  const loc = store?.kind === 'online' ? readLocal() : null;
+  const n = loc ? Object.keys(loc.eintraege).length : 0;
+  b.hidden = !n;
+  b.textContent = `${n} ${n === 1 ? 'Eintrag' : 'Einträge'} von diesem Gerät online übernehmen`;
+}
+
+const withTimeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r('__timeout'), ms))]);
+const use = (name) => (window.claude?.use ? Promise.resolve().then(() => window.claude.use(name)).catch(() => null) : Promise.resolve(null));
+
+async function initStore() {
+  if (!window.claude?.use) return startLocal();
+  setWhere('verbinde', 'Verbinde …');
+  const dbP = use('db');
+  const db = await withTimeout(dbP, LOAD_TIMEOUT);
+  if (db === '__timeout') {
+    startLocal('Der Online-Speicher hat nicht geantwortet. Bis er erreichbar ist, wird nur auf diesem Gerät gespeichert.');
+    toast('Online-Speicher antwortet nicht – speichere vorerst nur auf diesem Gerät.');
+    dbP.then(late => { if (late) { startOnline(late); toast('Online-Speicher verbunden.'); } });
+    return;
+  }
+  if (!db) return startLocal();
+  startOnline(db);
+}
+
+// ---------- Internet-Infos (claude.use("sample")) ----------
+const ai = { sample: null, ok: false, pauseUntil: 0, stopAll: false, running: false };
+async function initSample() {
+  const s = await use('sample');
+  if (!s) return;
+  let lim = null;
+  try { lim = await s.limits?.(); } catch { lim = null; }
+  if (!lim?.webSearch) return;
+  ai.sample = s; ai.ok = true;
+  render();
+  $('mn-web-sec').hidden = false;
+  $('f-web-wrap').hidden = !editing || !!editing.id;
+}
+
+const SCHEMA = `{
+  "gefunden": true,
+  "originaltitel": "Originaltitel oder null",
+  "jahr": 2017,
+  "beschreibung": "1–2 Sätze auf Deutsch oder null",
+  "staffeln": 4,
+  "folgen": 26,
+  "zuletzt": { "datum": "2026-11-02", "sender": "Sender oder Plattform" },
+  "naechste": { "datum": "2027-01-10", "sender": "Sender oder Plattform" },
+  "streaming": [ { "anbieter": "Netflix", "art": "Abo" } ],
+  "neueStaffel": { "angekuendigt": true, "staffel": 5, "datum": "2027-03-01", "zeitraum": "Frühjahr 2027" },
+  "hinweis": "kurzer Hinweis oder null",
+  "quellen": [ { "titel": "Seitentitel", "url": "https://…" } ]
+}`;
+
+function buildPrompt(e) {
+  const art = artName(e.art);
+  const jahr = e.info?.jahr ? `\nJahr: ${e.info.jahr}` : '';
+  const serie = e.art !== 'film';
+  return `Du recherchierst im Web aktuelle Infos zu einem Titel, mit Fokus auf DEUTSCHLAND. Heute ist ${todayIso()}.
+
+Titel: ${JSON.stringify(e.titel)}
+Art: ${art}${jahr}
+
+Finde heraus:
+1. Wann lief der Titel zuletzt im deutschen Fernsehen oder erschien neu bei einem in Deutschland verfügbaren Streamingdienst (Datum + Sender/Plattform)? → "zuletzt"
+2. Wann läuft er als nächstes im deutschen Fernsehen (nur Termine ab heute, Datum + Sender)? → "naechste"
+3. Wo ist er in Deutschland streambar (z. B. Netflix, Prime Video, Disney+, RTL+, Joyn, ARD Mediathek, ZDFmediathek, WOW, Apple TV+, Paramount+) und wie: "Abo", "Kauf", "Leihe" oder "kostenlos"? → "streaming"
+${serie ? '4. Wie viele Staffeln gibt es (und Folgen insgesamt, falls leicht zu finden)? Ist eine neue Staffel angekündigt (Staffelnummer, Starttermin oder Zeitraum)? → "staffeln", "folgen", "neueStaffel"\n' : '4. Erscheinungsjahr des Films. "staffeln", "folgen" und "neueStaffel" sind bei Filmen null.\n'}5. Originaltitel, Erscheinungsjahr, kurze Beschreibung (1–2 Sätze, Deutsch).
+
+Antworte NUR mit einem einzigen JSON-Objekt genau nach diesem Schema, ohne Text davor oder danach und ohne Markdown:
+${SCHEMA}
+
+Regeln:
+- Wenn unbekannt: null (bei Listen []), nichts erfinden, nicht raten.
+- Datumsangaben immer als "JJJJ-MM-TT" oder null. Nur ein Monat/Zeitraum bekannt: "datum": null und Zeitraum als Text in "zeitraum".
+- "zuletzt", "naechste", "neueStaffel" sind jeweils null, wenn nichts Belastbares gefunden wurde.
+- "gefunden": false, wenn du den Titel nicht eindeutig zuordnen kannst; nenne dann in "hinweis", was unklar ist.
+- Alle Texte auf Deutsch. "quellen": die Seiten (nur https-URLs), auf die du dich stützt.`;
+}
+
+// Antwort robust lesen: Code-Zäune entfernen, erstes {...} herausschneiden, Typen prüfen
+function parseAnswer(text, sources) {
+  if (typeof text !== 'string') return null;
+  let t = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a < 0 || b <= a) return null;
+  let obj;
+  try { obj = JSON.parse(t.slice(a, b + 1)); } catch { return null; }
+  if (!isObj(obj)) return null;
+  const extra = (Array.isArray(sources) ? sources : []).filter(isObj).map(s => ({ url: s.url, titel: s.title }));
+  obj.quellen = [...(Array.isArray(obj.quellen) ? obj.quellen : []), ...extra];
+  return normInfo(obj);
+}
+
+async function lookup(id, { quiet = false, entry = null } = {}) {
+  // entry: frisch angelegter Titel, der evtl. noch nicht im Snapshot angekommen ist
+  const e = items.get(id) || (entry && normEntry(entry));
+  if (!e || !ai.ok || busy.has(id)) return 'skip';
+  if (Date.now() < ai.pauseUntil) { toast('Zu viele Anfragen – bitte in einer Minute nochmal versuchen.'); return 'rate'; }
+  busy.add(id); patchCard(id);
+  try {
+    const res = await ai.sample(buildPrompt(e), { webSearch: true, modelTier: 'default' });
+    const info = parseAnswer(res?.text, res?.sources);
+    if (!info) { toast(`„${e.titel}“: Antwort war nicht lesbar – bitte später nochmal versuchen.`); return 'parse'; }
+    const old = items.get(id)?.info;
+    if (old) { info.jahr ??= old.jahr; info.originaltitel ??= old.originaltitel; }
+    // Nur die Info-Felder ändern – Notizen, Bewertung und Status bleiben unberührt.
+    await write(id, () => store.update(id, { info, infoStand: new Date().toISOString(), infoQuelle: 'web' }));
+    if (!quiet) toast(info.gefunden ? `„${e.titel}“ aktualisiert.` : `„${e.titel}“: nicht eindeutig gefunden.`);
+    openInfo.add(id);
+    return 'ok';
+  } catch (err) {
+    const c = err?.code;
+    if (c === 'not_granted' || c === 'capability_disabled' || c === 'capability_removed') {
+      ai.ok = false; $('mn-web-sec').hidden = true; $('f-web-wrap').hidden = true;
+      toast('Infos aus dem Internet sind hier nicht verfügbar.');
+      render();
+      return 'off';
+    }
+    if (c === 'rate_limited') { ai.pauseUntil = Date.now() + 60000; toast('Zu viele Anfragen – bitte in einer Minute nochmal versuchen.'); return 'rate'; }
+    if (c) toast(`„${e.titel}“: Abruf fehlgeschlagen.`);
+    return 'error';
+  } finally { busy.delete(id); patchCard(id); }
+}
+
+async function lookupAll() {
+  if (ai.running || !ai.ok) return;
+  const ids = [...items.keys()];
+  if (!ids.length) return toast('Noch keine Einträge.');
+  if (!await confirmBox(`Infos für alle ${ids.length} Titel aus dem Internet holen? Das dauert etwas (ein Titel nach dem anderen).`, 'Alle aktualisieren')) return;
+  ai.running = true; ai.stopAll = false;
+  $('mn-all').disabled = true; $('mn-stop').hidden = false;
+  const prog = $('mn-progress');
+  let ok = 0, done = 0;
+  for (const id of ids) {
+    if (ai.stopAll) break;
+    prog.textContent = `Aktualisiere ${done + 1} von ${ids.length} …`;
+    const r = await lookup(id, { quiet: true });
+    done++;
+    if (r === 'ok') ok++;
+    if (r === 'rate' || r === 'off') break;
+  }
+  prog.textContent = `${ok} von ${ids.length} aktualisiert${ai.stopAll ? ' (abgebrochen)' : ''}.`;
+  ai.running = false; $('mn-all').disabled = false; $('mn-stop').hidden = true;
+}
+
+// ---------- Filtern & Sortieren ----------
+function matches(e) {
+  if (view.rubrik === 'alle') { /* alle */ }
+  else if (view.rubrik.startsWith('k:')) { if (e.liste !== view.rubrik.slice(2)) return false; }
+  else if (e.art !== view.rubrik) return false;
+  if (view.status !== 'alle' && e.status !== view.status) return false;
+  const q = view.q.trim().toLowerCase();
+  if (q) {
+    const kat = kategorien.find(k => k.id === e.liste)?.name || '';
+    const hay = [e.titel, e.notizen, e.tags.join(' '), e.info?.originaltitel || '', kat].join('\n').toLowerCase();
+    if (!q.split(/\s+/).every(w => hay.includes(w))) return false;
+  }
+  return true;
+}
+function sorted(list) {
+  const byTitle = (a, b) => collator.compare(a[1].titel, b[1].titel);
+  const s = view.sort;
+  return list.sort((a, b) => {
+    if (s === 'titel') return byTitle(a, b);
+    if (s === 'bewertung') return (b[1].bewertung - a[1].bewertung) || byTitle(a, b);
+    if (s === 'status') return (STATUS.findIndex(x => x.id === a[1].status) - STATUS.findIndex(x => x.id === b[1].status)) || byTitle(a, b);
+    if (s === 'naechste') {
+      const da = nextDate(a[1]), db = nextDate(b[1]);
+      const ua = upcoming(a[1]).length > 0, ub = upcoming(b[1]).length > 0;
+      if (da && db) return da < db ? -1 : da > db ? 1 : byTitle(a, b);
+      if (da || db) return da ? -1 : 1;
+      if (ua !== ub) return ua ? -1 : 1;
+      return byTitle(a, b);
+    }
+    return (b[1].hinzugefuegt || '').localeCompare(a[1].hinzugefuegt || '') || byTitle(a, b);
+  });
+}
+
+// ---------- Darstellung ----------
+const cards = new Map(); // id -> { el, sig }
+
+function stars(n, cls = 'stars') {
+  return h('span', { class: cls, role: 'img', 'aria-label': n ? `${n} von 5 Sternen` : 'nicht bewertet' },
+    n ? '★'.repeat(n) + '☆'.repeat(5 - n) : '☆☆☆☆☆');
+}
+function badge(text, cls) { return h('span', { class: 'bd ' + (cls || '') , text }); }
+
+function upcomingLines(e) {
+  return upcoming(e).map(u => {
+    if (u.kind === 'tv') return h('p', { class: 'up tv' }, h('b', { text: 'Läuft ' + relDays(u.datum) }), ` · ${fmtDate(u.datum)}${u.text ? ' · ' + u.text : ''}`);
+    const nr = u.staffel ? `Staffel ${u.staffel}` : 'Neue Staffel';
+    const wann = u.datum ? `${fmtDate(u.datum)} (${relDays(u.datum)})` : (u.text || 'Termin noch offen');
+    return h('p', { class: 'up st' }, h('b', { text: `${nr} angekündigt` }), ` · ${wann}`);
+  });
+}
+
+function infoBlock(id, e) {
+  const i = e.info;
+  if (!i) return null;
+  const rows = [];
+  const dl = h('dl', { class: 'kvs' });
+  const kv = (k, v) => { if (v) dl.append(h('div', { class: 'kv' }, h('dt', { text: k }), h('dd', null, v))); };
+  if (!i.gefunden) rows.push(h('p', { class: 'hint warn', text: 'Nicht eindeutig gefunden.' }));
+  if (i.beschreibung) rows.push(h('p', { class: 'desc', text: i.beschreibung }));
+  kv('Original', [i.originaltitel, i.jahr].filter(Boolean).join(' · '));
+  if (e.art !== 'film') kv('Umfang', [i.staffeln != null ? `${i.staffeln} ${i.staffeln === 1 ? 'Staffel' : 'Staffeln'}` : '', i.folgen != null ? `${i.folgen} Folgen` : ''].filter(Boolean).join(', '));
+  if (i.zuletzt) kv('Zuletzt', [fmtDate(i.zuletzt.datum), i.zuletzt.sender].filter(Boolean).join(' · '));
+  if (i.naechste) kv('Nächste', [fmtDate(i.naechste.datum), i.naechste.sender].filter(Boolean).join(' · '));
+  if (i.streaming.length) kv('Streaming', h('span', { class: 'svc' }, i.streaming.map(s => h('span', { class: 'bd svc-b', text: s.art ? `${s.anbieter} (${s.art})` : s.anbieter }))));
+  else if (i.gefunden && e.infoQuelle === 'web') kv('Streaming', 'nichts gefunden');
+  if (i.neueStaffel) {
+    const ns = i.neueStaffel;
+    kv('Neue Staffel', [ns.staffel ? `Staffel ${ns.staffel}` : '', ns.angekuendigt ? 'angekündigt' : '', fmtDate(ns.datum), ns.zeitraum].filter(Boolean).join(' · '));
+  }
+  if (i.hinweis) rows.push(h('p', { class: 'hint', text: i.hinweis }));
+  const q = i.quellen.length ? h('p', { class: 'src' }, 'Quellen: ', i.quellen.map((s, n) => {
+    let host = s.url; try { host = new URL(s.url).hostname.replace(/^www\./, ''); } catch { /* bleibt */ }
+    return [n ? ', ' : '', h('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer', title: s.titel || s.url, text: host })];
+  })) : null;
+  const stand = e.infoStand ? `Stand ${fmtDate(e.infoStand.slice(0, 10))}` : '';
+  const label = e.infoQuelle === 'manuell' ? 'Infos (selbst eingetragen)' : 'Infos aus dem Internet';
+  const det = h('details', { class: 'info', open: openInfo.has(id) || null },
+    h('summary', null, h('span', { text: label }), stand ? h('small', { text: stand }) : null),
+    ...rows, dl.childElementCount ? dl : null, q);
+  det.addEventListener('toggle', () => { det.open ? openInfo.add(id) : openInfo.delete(id); });
+  return det;
+}
+
+function cardEl(id, e) {
+  const kat = kategorien.find(k => k.id === e.liste);
+  const isBusy = busy.has(id);
+  const meta = [];
+  if (e.gesehenWann) meta.push(`gesehen ${e.gesehenWann}`);
+  if (e.art !== 'film' && e.staffelnGesehen) meta.push(`Staffel ${e.staffelnGesehen}`);
+  const li = h('li', { class: 'card', 'data-id': id, 'data-status': e.status },
+    h('div', { class: 'c-head' },
+      h('h3', { class: 'c-title' }, h('button', { type: 'button', class: 'c-open', 'data-act': 'edit', text: e.titel })),
+      stars(e.bewertung)),
+    h('div', { class: 'bds' },
+      badge(artName(e.art), 'art-' + e.art),
+      kat ? badge(kat.name, 'kat') : null,
+      badge(statusName(e.status), 'st st-' + e.status),
+      e.info?.jahr ? badge(String(e.info.jahr), 'yr') : null),
+    meta.length ? h('p', { class: 'meta', text: meta.join(' · ') }) : null,
+    ...upcomingLines(e),
+    e.notizen ? h('p', { class: 'notes', text: e.notizen }) : null,
+    e.tags.length ? h('p', { class: 'tags' }, e.tags.map(t => h('span', { class: 'tag', text: '#' + t }))) : null,
+    infoBlock(id, e),
+    h('div', { class: 'c-acts' },
+      h('button', { type: 'button', class: 'btn sm', 'data-act': 'edit' }, 'Bearbeiten'),
+      ai.ok ? h('button', { type: 'button', class: 'btn sm', 'data-act': 'web', disabled: isBusy || null, 'aria-busy': isBusy ? 'true' : null },
+        isBusy ? 'Suche …' : (e.infoStand && e.infoQuelle === 'web' ? 'Aktualisieren' : 'Infos holen')) : null));
+  if (upcoming(e).length) li.classList.add('has-up');
+  return li;
+}
+const cardSig = (id, e) => JSON.stringify([e, busy.has(id), ai.ok, kategorien.find(k => k.id === e.liste)?.name || '', todayIso()]);
+
+function patchCard(id) {
+  const c = cards.get(id), e = items.get(id);
+  if (!c || !e) return;
+  const sig = cardSig(id, e);
+  if (sig === c.sig) return;
+  const el = cardEl(id, e);
+  const hadFocus = c.el.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+  c.el.replaceWith(el); c.el = el; c.sig = sig;
+  if (hadFocus) el.querySelector(`[data-act="${hadFocus}"]`)?.focus({ preventScroll: true });
+}
+
+function render() {
+  document.body.classList.toggle('view-liste', view.ansicht === 'liste');
+  renderChips();
+  const all = [...items.entries()];
+  const shown = sorted(all.filter(([, e]) => matches(e)));
+  const list = $('list');
+  const keep = new Set(shown.map(([id]) => id));
+  for (const [id, c] of cards) if (!keep.has(id)) { c.el.remove(); cards.delete(id); }
+  let prev = null;
+  for (const [id, e] of shown) {
+    let c = cards.get(id);
+    if (c) patchCard(id);
+    else { c = { el: cardEl(id, e), sig: cardSig(id, e) }; cards.set(id, c); }
+    const want = prev ? prev.nextSibling : list.firstChild;
+    if (want !== c.el) list.insertBefore(c.el, want);
+    prev = c.el;
+  }
+  // Zusammenfassung / Leerzustand
+  const sortName = SORTS.find(s => s.id === view.sort)?.name || '';
+  $('summary').textContent = all.length ? `${shown.length} von ${all.length} · ${sortName}` : '';
+  const empty = $('empty');
+  empty.replaceChildren();
+  if (!all.length) {
+    if (store?.kind === 'online' && !dataLoaded) empty.append(h('p', { text: 'Lade deine Liste …' }));
+    else empty.append(h('p', null, h('b', { text: 'Noch nichts eingetragen.' })),
+      h('p', { text: 'Tippe unten auf „Neu“ und gib einen Titel ein – Serie, Film oder Reality.' }));
+  } else if (!shown.length) {
+    empty.append(h('p', { text: 'Keine Treffer für diese Auswahl.' }),
+      h('button', { type: 'button', class: 'btn', onclick: resetFilters }, 'Filter zurücksetzen'));
+  }
+  empty.hidden = !empty.childElementCount;
+  renderSoon(all);
+  const nf = (view.status !== 'alle' ? 1 : 0);
+  $('filter-n').hidden = !nf; $('filter-n').textContent = nf ? String(nf) : '';
+}
+
+function renderChips() {
+  const box = $('chips');
+  const count = (pred) => [...items.values()].filter(pred).length;
+  const defs = [{ id: 'alle', name: 'Alle', n: items.size },
+    ...ARTEN.map(a => ({ id: a.id, name: a.plural, n: count(e => e.art === a.id) })),
+    ...kategorien.map(k => ({ id: 'k:' + k.id, name: k.name, n: count(e => e.liste === k.id) }))];
+  const sig = JSON.stringify([defs, view.rubrik]);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.replaceChildren(...defs.map(d => h('button', {
+    type: 'button', class: 'chip', role: 'tab', 'aria-selected': String(view.rubrik === d.id), 'data-rubrik': d.id,
+  }, h('span', { text: d.name }), h('small', { text: String(d.n) }))),
+  h('button', { type: 'button', class: 'chip add', 'data-act': 'kats', 'aria-label': 'Eigene Listen verwalten' }, '+ Liste'));
+}
+
+function renderSoon(all) {
+  const rows = [];
+  for (const [id, e] of all) for (const u of upcoming(e)) rows.push({ id, e, u });
+  rows.sort((a, b) => (a.u.datum || '9999') < (b.u.datum || '9999') ? -1 : (a.u.datum || '9999') > (b.u.datum || '9999') ? 1 : collator.compare(a.e.titel, b.e.titel));
+  const sec = $('soon');
+  sec.hidden = !rows.length;
+  const sig = JSON.stringify(rows.map(r => [r.id, r.e.titel, r.u]));
+  if (sec.dataset.sig === sig) return;
+  sec.dataset.sig = sig;
+  $('soon-list').replaceChildren(...rows.slice(0, 12).map(({ id, e, u }) => {
+    const what = u.kind === 'tv' ? (u.text ? `im TV · ${u.text}` : 'im TV') : `${u.staffel ? 'Staffel ' + u.staffel : 'Neue Staffel'}${u.text && !u.datum ? ' · ' + u.text : ''}`;
+    return h('li', null, h('button', { type: 'button', class: 'soon-it ' + u.kind, 'data-goto': id },
+      h('span', { class: 'when', text: u.datum ? `${fmtDate(u.datum).slice(0, 6)} · ${relDays(u.datum)}` : 'bald' }),
+      h('b', { text: e.titel }), h('span', { class: 'what', text: what })));
+  }));
+}
+
+function resetFilters() {
+  view.rubrik = 'alle'; view.status = 'alle'; view.q = ''; $('q').value = '';
+  saveView(); render(); renderFilterSheet();
+}
+
+// ---------- Rückfrage ----------
+function confirmBox(msg, yes = 'OK', danger = false) {
+  const d = $('confirm');
+  $('cf-msg').textContent = msg;
+  const y = $('cf-yes'), n = $('cf-no');
+  y.textContent = yes; y.classList.toggle('danger', danger); y.classList.toggle('pri', !danger);
+  return new Promise((resolve) => {
+    const done = (v) => { y.onclick = n.onclick = null; d.onclose = null; if (d.open) d.close(); resolve(v); };
+    y.onclick = () => done(true); n.onclick = () => done(false);
+    d.onclose = () => done(false);
+    d.showModal(); n.focus();
+  });
+}
+
+// ---------- Kategorien ----------
+async function saveKats(next) {
+  if (!settingsLoaded) { toast('Einstellungen sind noch nicht geladen – bitte kurz warten.'); return false; }
+  try { await write(SETTINGS_ID, () => store.setSettings({ kategorien: next })); kategorien = next; render(); renderKats(); return true; }
+  catch { return false; }
+}
+async function addKat(name) {
+  name = str(name, 40);
+  if (!name) return null;
+  const ex = kategorien.find(k => k.name.toLowerCase() === name.toLowerCase());
+  if (ex) return ex.id;
+  const k = { id: newId('k'), name };
+  return (await saveKats([...kategorien, k])) ? k.id : null;
+}
+function renderKats() {
+  const ul = $('mn-kats');
+  if (!kategorien.length) { ul.replaceChildren(h('li', { class: 'hint', text: settingsLoaded ? 'Noch keine eigenen Listen.' : 'Lade …' })); return; }
+  ul.replaceChildren(...kategorien.map(k => {
+    const n = [...items.values()].filter(e => e.liste === k.id).length;
+    const inp = h('input', { type: 'text', value: k.name, maxlength: 40, 'aria-label': `Name der Liste ${k.name}` });
+    return h('li', { class: 'kat-row' }, inp, h('small', { text: String(n) }),
+      h('button', { type: 'button', class: 'btn sm', onclick: async () => {
+        const name = str(inp.value, 40);
+        if (!name || name === k.name) return;
+        if (await saveKats(kategorien.map(x => x.id === k.id ? { ...x, name } : x))) toast('Umbenannt.');
+      } }, 'Umbenennen'),
+      h('button', { type: 'button', class: 'btn sm danger', onclick: async () => {
+        if (!await confirmBox(`Liste „${k.name}“ löschen? ${n ? `Die ${n} Einträge darin bleiben erhalten, nur ohne Liste.` : ''}`, 'Löschen', true)) return;
+        if (!await saveKats(kategorien.filter(x => x.id !== k.id))) return;
+        for (const [id, e] of items) if (e.liste === k.id) await write(id, () => store.update(id, { liste: '' })).catch(() => {});
+        toast('Liste gelöscht.');
+      } }, 'Löschen'));
+  }));
+}
+
+// ---------- Editor ----------
+let editing = null; // { id|null }
+function segButtons(box, defs, name, current, onPick) {
+  box.replaceChildren(...defs.map(d => h('button', { type: 'button', class: 'sg', 'data-v': d.id, 'aria-pressed': String(d.id === current) }, d.name)));
+  box.onclick = (ev) => {
+    const b = ev.target.closest('.sg'); if (!b) return;
+    for (const x of box.querySelectorAll('.sg')) x.setAttribute('aria-pressed', String(x === b));
+    onPick?.(b.dataset.v);
+  };
+}
+const segValue = (box) => box.querySelector('.sg[aria-pressed="true"]')?.dataset.v;
+function setStars(n) {
+  const box = $('f-stars');
+  box.dataset.v = String(n);
+  box.querySelectorAll('button').forEach((b, i) => { b.setAttribute('aria-pressed', String(i < n)); b.textContent = i < n ? '★' : '☆'; });
+  box.querySelector('.st-lbl').textContent = n ? `${n} von 5` : 'keine';
+}
+function fillListe(sel, current) {
+  sel.replaceChildren(h('option', { value: '' }, '– keine –'),
+    ...kategorien.map(k => h('option', { value: k.id, selected: k.id === current || null }, k.name)),
+    h('option', { value: '__neu' }, '＋ Neue Liste …'));
+  sel.value = kategorien.some(k => k.id === current) ? current : '';
+}
+
+function openEditor(id = null) {
+  const e = id ? items.get(id) : null;
+  if (id && !e) return;
+  editing = { id };
+  $('ed-h').textContent = e ? 'Bearbeiten' : 'Neuer Titel';
+  $('ed-del').hidden = !e;
+  $('f-titel').value = e?.titel || '';
+  $('f-dupe').hidden = true;
+  const defArt = !e && ARTEN.some(a => a.id === view.rubrik) ? view.rubrik : 'serie';
+  segButtons($('f-art'), ARTEN, 'art', e?.art || defArt, (v) => { $('f-stg-wrap').hidden = v === 'film'; });
+  $('f-stg-wrap').hidden = (e?.art || defArt) === 'film';
+  segButtons($('f-status'), STATUS, 'status', e?.status || (view.status !== 'alle' ? view.status : 'gesehen'));
+  setStars(e?.bewertung || 0);
+  fillListe($('f-liste'), e?.liste || (view.rubrik.startsWith('k:') ? view.rubrik.slice(2) : ''));
+  $('f-neu-wrap').hidden = true; $('f-neu').value = '';
+  $('f-notizen').value = e?.notizen || '';
+  $('f-wann').value = e?.gesehenWann || '';
+  $('f-stg').value = e?.staffelnGesehen || '';
+  $('f-tags').value = e?.tags.join(', ') || '';
+  $('f-more').open = !!(e && (e.notizen || e.gesehenWann || e.staffelnGesehen || e.tags.length));
+  const i = e?.info;
+  const setv = (k, v) => { $(k).value = v ?? ''; };
+  setv('i-jahr', i?.jahr); setv('i-orig', i?.originaltitel); setv('i-staffeln', i?.staffeln); setv('i-folgen', i?.folgen);
+  setv('i-z-datum', i?.zuletzt?.datum); setv('i-z-sender', i?.zuletzt?.sender);
+  setv('i-n-datum', i?.naechste?.datum); setv('i-n-sender', i?.naechste?.sender);
+  setv('i-stream', i?.streaming.map(s => s.art ? `${s.anbieter} (${s.art})` : s.anbieter).join(', '));
+  setv('i-ns-nr', i?.neueStaffel?.staffel); setv('i-ns-datum', i?.neueStaffel?.datum); setv('i-ns-zeit', i?.neueStaffel?.zeitraum);
+  $('f-info').open = false;
+  $('f-info').dataset.sig = infoFormSig();
+  $('f-web-wrap').hidden = !ai.ok || !!e;
+  $('f-web').checked = true;
+  $('editor').showModal();
+  if (!e) $('f-titel').focus();
+  else $('ed-h').closest('dialog').querySelector('.sh-body').scrollTop = 0;
+}
+const INFO_FIELDS = ['i-jahr', 'i-orig', 'i-staffeln', 'i-folgen', 'i-z-datum', 'i-z-sender', 'i-n-datum', 'i-n-sender', 'i-stream', 'i-ns-nr', 'i-ns-datum', 'i-ns-zeit'];
+const infoFormSig = () => INFO_FIELDS.map(k => $(k).value).join('\u0001');
+function infoFromForm() {
+  const v = (k) => $(k).value.trim();
+  const num = (k) => (v(k) ? Number(v(k)) : null);
+  const streaming = v('i-stream').split(',').map(s => s.trim()).filter(Boolean).map(s => {
+    const m = /^(.*?)\s*\(([^)]*)\)\s*$/.exec(s);
+    return m ? { anbieter: m[1], art: m[2] } : { anbieter: s, art: null };
+  });
+  const nsNr = num('i-ns-nr'), nsD = v('i-ns-datum'), nsZ = v('i-ns-zeit');
+  return normInfo({
+    jahr: num('i-jahr'), originaltitel: v('i-orig'), staffeln: num('i-staffeln'), folgen: num('i-folgen'),
+    zuletzt: { datum: v('i-z-datum'), sender: v('i-z-sender') }, naechste: { datum: v('i-n-datum'), sender: v('i-n-sender') },
+    streaming, neueStaffel: nsNr || nsD || nsZ ? { angekuendigt: true, staffel: nsNr, datum: nsD, zeitraum: nsZ } : null,
+  });
+}
+
+async function saveEditor() {
+  const titel = str($('f-titel').value, 160);
+  if (!titel) { $('f-titel').focus(); toast('Bitte einen Titel eingeben.'); return; }
+  if (!store) { toast('Speicher ist noch nicht bereit.'); return; }
+  let liste = $('f-liste').value;
+  if (liste === '__neu') {
+    liste = (await addKat($('f-neu').value)) || '';
+  }
+  const art = segValue($('f-art')) || 'serie';
+  const user = {
+    titel, art, liste,
+    status: segValue($('f-status')) || 'gesehen',
+    bewertung: Number($('f-stars').dataset.v) || 0,
+    gesehenWann: str($('f-wann').value, 60),
+    staffelnGesehen: art === 'film' ? '' : str($('f-stg').value, 40),
+    notizen: str($('f-notizen').value, 4000),
+    tags: [...new Set($('f-tags').value.split(',').map(t => t.trim().replace(/^#/, '')).filter(Boolean))].slice(0, 20),
+    geaendert: new Date().toISOString(),
+  };
+  const infoChanged = $('f-info').dataset.sig !== infoFormSig();
+  const id = editing?.id;
+  const web = !id && ai.ok && $('f-web').checked;
+  $('editor').close();
+  try {
+    if (id) {
+      const patch = { ...user };
+      if (infoChanged) Object.assign(patch, { info: infoFromForm(), infoStand: new Date().toISOString(), infoQuelle: 'manuell' });
+      await write(id, () => store.update(id, patch));
+      toast('Gespeichert.');
+    } else {
+      const nid = newId();
+      const doc = { ...user, hinzugefuegt: new Date().toISOString(), info: null, infoStand: '', infoQuelle: '' };
+      if (infoChanged) Object.assign(doc, { info: infoFromForm(), infoStand: new Date().toISOString(), infoQuelle: 'manuell' });
+      await write(nid, () => store.set(nid, doc));
+      toast(`„${titel}“ hinzugefügt.`);
+      if (web) lookup(nid, { entry: doc });
+    }
+  } catch { /* Meldung kam schon */ }
+}
+
+async function deleteEntry(id) {
+  const e = items.get(id);
+  if (!e) return;
+  if (!await confirmBox(`„${e.titel}“ wirklich löschen? Notizen und Bewertung gehen verloren.`, 'Löschen', true)) return;
+  $('editor').close();
+  try { await write(id, () => store.remove(id)); toast('Gelöscht.'); } catch { /* gemeldet */ }
+}
+
+// ---------- Export / Import ----------
+function exportJson() {
+  const data = {
+    format: 'medien-liste', version: 1, exportiert: new Date().toISOString(),
+    kategorien, eintraege: [...items.entries()].map(([id, e]) => ({ id, ...e })),
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: `serien-filme-${todayIso()}.json` });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast(`${items.size} Einträge exportiert.`);
+}
+async function importData(obj, label = 'Datei') {
+  const list = Array.isArray(obj?.eintraege) ? obj.eintraege : isObj(obj?.eintraege) ? Object.entries(obj.eintraege).map(([id, e]) => ({ id, ...e })) : null;
+  if (!list) { toast(`${label} enthält keine Liste von Serien & Filmen.`); return; }
+  const kats = (Array.isArray(obj.kategorien) ? obj.kategorien : []).filter(isObj).map(k => ({ id: str(k.id, 40), name: str(k.name, 40) })).filter(k => k.id && k.name);
+  const neu = kats.filter(k => !kategorien.some(x => x.id === k.id));
+  if (!await confirmBox(`${list.length} Einträge${neu.length ? ` und ${neu.length} Listen` : ''} übernehmen? Einträge mit gleicher Kennung werden ersetzt.`, 'Übernehmen')) return false;
+  if (neu.length && !await saveKats([...kategorien, ...neu])) return false;
+  let n = 0;
+  for (const raw of list) {
+    if (!isObj(raw)) continue;
+    const id = /^[A-Za-z0-9_-]{1,60}$/.test(raw.id || '') && raw.id !== SETTINGS_ID ? raw.id : newId();
+    const doc = normEntry(raw);
+    if (!doc.hinzugefuegt) doc.hinzugefuegt = new Date().toISOString();
+    try { await write(id, () => store.set(id, doc)); n++; } catch { break; }
+  }
+  toast(`${n} Einträge übernommen.`);
+  return true;
+}
+
+// ---------- Ereignisse ----------
+$('q').addEventListener('input', (e) => { view.q = e.target.value; render(); });
+$('chips').addEventListener('click', (e) => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  if (b.dataset.act === 'kats') { openMenu(); $('mn-kat-name').focus(); return; }
+  view.rubrik = b.dataset.rubrik; saveView(); render();
+});
+$('list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const id = b.closest('.card')?.dataset.id;
+  if (b.dataset.act === 'edit') openEditor(id);
+  else if (b.dataset.act === 'web') lookup(id);
+});
+$('soon-list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-goto]'); if (!b) return;
+  let el = cards.get(b.dataset.goto)?.el;
+  if (!el) { view.rubrik = 'alle'; view.status = 'alle'; view.q = ''; $('q').value = ''; render(); el = cards.get(b.dataset.goto)?.el; }
+  if (!el) return;
+  el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+});
+$('add-btn').addEventListener('click', () => openEditor());
+for (const d of document.querySelectorAll('dialog')) {
+  d.addEventListener('click', (e) => {
+    if (e.target.closest('[data-close]') || e.target === d) d.close(); // Tipp auf den Hintergrund schließt
+  });
+}
+$('ed-form').addEventListener('submit', (e) => { e.preventDefault(); saveEditor(); });
+$('ed-del').addEventListener('click', () => editing?.id && deleteEntry(editing.id));
+$('f-liste').addEventListener('change', (e) => {
+  const neu = e.target.value === '__neu';
+  $('f-neu-wrap').hidden = !neu;
+  if (neu) { if (!settingsLoaded) { toast('Einstellungen werden noch geladen.'); e.target.value = ''; $('f-neu-wrap').hidden = true; } else $('f-neu').focus(); }
+});
+$('f-titel').addEventListener('input', () => {
+  const t = $('f-titel').value.trim().toLowerCase();
+  const dupe = t && [...items.entries()].find(([id, e]) => id !== editing?.id && e.titel.toLowerCase() === t);
+  $('f-dupe').hidden = !dupe;
+  if (dupe) $('f-dupe').textContent = `„${dupe[1].titel}“ steht schon in der Liste (${statusName(dupe[1].status)}).`;
+});
+// Sterne-Eingabe: nochmal auf denselben Stern tippen = keine Bewertung
+(() => {
+  const box = $('f-stars');
+  for (let i = 1; i <= 5; i++) box.append(h('button', { type: 'button', class: 'star', 'aria-label': `${i} ${i === 1 ? 'Stern' : 'Sterne'}`, 'data-n': i }, '☆'));
+  box.append(h('span', { class: 'st-lbl' }));
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('.star'); if (!b) return;
+    const n = Number(b.dataset.n);
+    setStars(Number(box.dataset.v) === n ? 0 : n);
+  });
+})();
+
+// Filter-Sheet
+function renderFilterSheet() {
+  segButtons($('fi-status'), [{ id: 'alle', name: 'Alle' }, ...STATUS], 'st', view.status, (v) => { view.status = v; saveView(); render(); });
+  segButtons($('fi-sort'), SORTS, 'so', view.sort, (v) => { view.sort = v; saveView(); render(); });
+  segButtons($('fi-view'), VIEWS, 'vi', view.ansicht, (v) => { view.ansicht = v; saveView(); render(); });
+}
+$('filter-btn').addEventListener('click', () => { renderFilterSheet(); $('filters').showModal(); });
+$('fi-reset').addEventListener('click', () => { view.status = 'alle'; view.sort = 'neu'; saveView(); render(); renderFilterSheet(); });
+
+// Menü
+function openMenu() { renderKats(); updateMigrate(); if (!$('menu').open) $('menu').showModal(); }
+$('menu-btn').addEventListener('click', openMenu);
+$('mn-kat-add').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const inp = $('mn-kat-name');
+  if (!str(inp.value, 40)) return;
+  if (await addKat(inp.value)) { inp.value = ''; toast('Liste angelegt.'); }
+});
+$('mn-all').addEventListener('click', lookupAll);
+$('mn-stop').addEventListener('click', () => { ai.stopAll = true; });
+$('mn-export').addEventListener('click', exportJson);
+$('mn-import').addEventListener('click', () => $('mn-file').click());
+$('mn-file').addEventListener('change', async (e) => {
+  const f = e.target.files?.[0]; e.target.value = '';
+  if (!f) return;
+  if (f.size > 5e6) return toast('Datei ist zu groß.');
+  let obj;
+  try { obj = JSON.parse(await f.text()); } catch { return toast('Datei ist kein gültiges JSON.'); }
+  await importData(obj);
+});
+$('mn-migrate').addEventListener('click', async () => {
+  const loc = readLocal();
+  if (!loc || store?.kind !== 'online') return;
+  if (!dataLoaded) return toast('Online-Liste wird noch geladen – bitte kurz warten.');
+  if (await importData(loc, 'Der Gerätespeicher')) {
+    if (await confirmBox('Übernommen. Die Kopie auf diesem Gerät jetzt entfernen?', 'Entfernen')) { localStorage.removeItem(LOCAL_KEY); updateMigrate(); }
+  }
+});
+
+// ---------- Start ----------
+render();
+initStore();
+initSample();
