@@ -8,7 +8,7 @@ export const MODULE = {
   zentrale: {
     name: 'Kommandozentrale', pfade: ['index.html', 'hub/', 'versionen.js'],
     verlauf: [
-      { v: '1.8', datum: '2026-12-15', text: 'Neues Spiel „Schach“ unter Spiele, neue Rubrik „Rezepte“' },
+      { v: '1.8', datum: '2026-12-15', text: 'Neues Spiel „Schach“ unter Spiele, neue Rubriken „Rezepte“ und „Spanisch lernen“' },
       { v: '1.7', commit: 'ae4b055', datum: '2026-12-15', text: 'Neues Spiel „Snake“ unter Spiele' },
       { v: '1.6', commit: '909f925', datum: '2026-12-15', text: '3D-Druck öffnet als ganze Seite (für Aufträge an Claude)' },
       { v: '1.5', commit: '3a7c562', datum: '2026-12-15', text: 'Neues Spiel „Mäh-Imperium“ unter Spiele' },
@@ -78,6 +78,12 @@ export const MODULE = {
     name: 'Rezepte', pfade: ['rezepte/'],
     verlauf: [
       { v: '1.0', datum: '2026-12-15', text: 'Rezepte nach Kategorien mit Suche, Portionen-Rechner, Kochmodus und Einkaufsliste; Rezepte über Claude speichern' },
+    ],
+  },
+  spanisch: {
+    name: 'Spanisch lernen', pfade: ['spanisch/'],
+    verlauf: [
+      { v: '1.0', datum: '2026-12-15', text: 'Spanisch für Anfänger: Einheiten mit Alltagszielen, Dialoge, Grammatik einfach erklärt, viele Übungstypen, Aussprache, Wiederholung, Tagesziel und Serie' },
     ],
   },
   druck: {

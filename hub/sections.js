@@ -50,4 +50,8 @@ export const SECTIONS = [
     id: 'rezepte', title: 'Rezepte', icon: 'pot', color: '#ffa36b', href: 'rezepte/index.html', open: 'page', // ganze Seite: Online-Speicher
     info: 'Meine Rezepte nach Kategorien, mit Portionen-Rechner, Kochmodus und Einkaufsliste. Rezepte einfach Claude schicken.',
   },
+  {
+    id: 'spanisch', title: 'Spanisch lernen', icon: 'speech', color: '#ffcc33', href: 'spanisch/index.html', open: 'page', // ganze Seite: Fortschritt im Online-Speicher
+    info: 'Spanisch von null an: kurze Lektionen mit Alltagssätzen, Aussprache, Grammatik einfach erklärt und Wiederholung.',
+  },
 ];
