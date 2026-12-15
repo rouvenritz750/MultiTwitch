@@ -56,7 +56,7 @@ export const MODULE = {
   druck: {
     name: '3D-Druck', pfade: ['druck/', 'vendor/three/addons/'],
     verlauf: [
-      { v: '1.2', datum: '2026-12-15', text: 'Projekt Rohradapter v3 A: Original und stützenfreie Variante mit 45°-Fase' },
+      { v: '1.2', commit: 'c1404d8', datum: '2026-12-15', text: 'Projekt Rohradapter v3 A: Original und stützenfreie Variante mit 45°-Fase' },
       { v: '1.1', commit: 'd230e5c', datum: '2026-12-15', text: 'Creality K1C (220 × 220 × 250 mm), Bauraum-Prüfung, Stützen-Tipps' },
       { v: '1.0', commit: 'e413c5c', datum: '2026-12-15', text: 'Projekte, Dateiliste, 3D-Ansicht (Zusammenbau, Druckplatte, Einzelteil)' },
     ],
