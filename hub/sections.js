@@ -35,7 +35,7 @@ export const SECTIONS = [
     ],
   },
   {
-    id: 'druck', title: '3D-Druck', icon: 'printer', color: '#9d7cff', href: 'druck/index.html', open: 'window',
+    id: 'druck', title: '3D-Druck', icon: 'printer', color: '#9d7cff', href: 'druck/index.html', open: 'page', // ganze Seite: nur dort gibt es den Online-Speicher für Aufträge an Claude
     info: 'Druckprojekte mit allen Dateien und einer 3D-Ansicht jedes Teils.',
   },
   {
