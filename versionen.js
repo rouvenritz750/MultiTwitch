@@ -21,7 +21,7 @@ export const MODULE = {
   snake: {
     name: 'Snake', pfade: ['snake/'],
     verlauf: [
-      { v: '1.2', datum: '2026-12-15', text: 'Neuer Look nach deinem Bild: Pixel-Kopf als Schlangenkopf, Körper in Steingrau mit marineblauen Flecken, Kristalle als Futter, Pixel-Stil für Spielfeld und Knöpfe' },
+      { v: '1.2', commit: 'b84d31b', datum: '2026-12-15', text: 'Neuer Look nach deinem Bild: Pixel-Kopf als Schlangenkopf, Körper in Steingrau mit marineblauen Flecken, Kristalle als Futter, Pixel-Stil für Spielfeld und Knöpfe' },
       { v: '1.1', commit: '4afe32c', datum: '2026-12-15', text: 'Flüssige Bewegung: Schlange gleitet weich von Feld zu Feld statt zu springen, Hintergrund vorgezeichnet, Pause hält exakt an' },
       { v: '1.0', commit: 'ae4b055', datum: '2026-12-15', text: 'Snake fürs Handy: Lenken durch Wischen (auch Pfeiltasten/WASD), 3 Tempostufen, Wände wahlweise tödlich, Bonus-Sterne, Rekorde' },
     ],
@@ -35,6 +35,7 @@ export const MODULE = {
   piraten: {
     name: 'Piraten-Imperium', pfade: ['piraten/', 'shared/'],
     verlauf: [
+      { v: '2.3', commit: '0f6474d', datum: '2026-12-15', text: 'Überarbeitung nach Prüfliste: Krabbe, Skelettpirat, Werkzeuge, Laterne, Fische, Lagerfeuer, Steinbruch, Busch, Gras, Felsen, Fackel, Ruderboot' },
       { v: '2.2', commit: '5599d41', datum: '2026-12-15', text: 'Schönere Natur: neue Bäume, Palmen, Felsen, Erze und Wiese nach echten Vorbildern' },
       { v: '2.1', commit: '083907e', datum: '2026-12-15', text: 'Handy- und Tablet-Steuerung: Joystick, Touch-Knöpfe, Wischen/Pinch für Kamera, Fenster fürs Handy' },
       { v: '2.0', commit: '7e090fa', datum: '2026-12-15', text: 'Survival-Umbau: Figur steuern, sammeln, Werkzeuge craften, bauen, Tag/Nacht, Hunger' },
@@ -49,6 +50,7 @@ export const MODULE = {
   testraum: {
     name: '3D-Testraum', pfade: ['testraum/'],
     verlauf: [
+      { v: '1.4', commit: '70737e2', datum: '2026-12-15', text: 'Kein Fliegen mehr: Teil über die Liste wählen, allein im Studio ansehen, mit „Drehen“ frei um 360° drehen, Zoom, Auto-Drehung, ◀ ▶' },
       { v: '1.3', commit: 'e5e13c6', datum: '2026-12-15', text: 'Piraten-2.x-Modelle im Testraum, Prüfliste mit NEU/GEÄNDERT, Teleport, ✓/✗ mit Kommentar' },
       { v: '1.2', commit: 'f267d97', datum: '2026-12-13', text: 'Physik-Spielplatz und Pixel-Effekte' },
       { v: '1.1', commit: 'c26ae31', datum: '2026-12-13', text: 'Themenreihen, Objekte anklicken und Notizen für Claude' },

@@ -16,6 +16,25 @@
 //
 // Die Urteile liegen in der db-Sammlung „pruefung“ (bzw. localStorage), ein Dokument je Teil und stand.
 export const AENDERUNGEN = [
+  // ---------- piraten 2.3: Überarbeitung nach Prüfliste ----------
+  { id: 'p2-figur-krabbe', art: 'geändert', stand: 'piraten 2.3', text: 'Gelenkketten mit Kugelgelenken: Beine und Scheren ohne Lücken am Panzer, auch beim Laufen und Kneifen' },
+  { id: 'p2-figur-skelett', art: 'geändert', stand: 'piraten 2.3', text: 'Klar als Pirat: Dreispitz mit Totenkopf, Augenklappe, Weste über zerrissenem Hemd, Gürtel, Holzbein, Haken, rostiger Säbel' },
+  { id: 'p2-werkzeug-fackel', art: 'geändert', stand: 'piraten 2.3', text: 'Jetzt eine richtige Handlaterne: Tragebügel, Messingdach, Eisenrahmen, leuchtende Glasscheiben, Kerze mit Flamme' },
+  { id: 'p2-werkzeug-steinaxt', art: 'geändert', stand: 'piraten 2.3', text: 'Steinklinge als Keil, vorne spitz zur Schneide zulaufend, mit Schnur- und Kreuzbindung' },
+  { id: 'p2-werkzeug-steinhacke', art: 'geändert', stand: 'piraten 2.3', text: 'Mehr Details: lange gebogene Spitze, Lederkreuzbindung, Holzkeil, Maserung, Griffwicklung' },
+  { id: 'p2-werkzeug-angel', art: 'geändert', stand: 'piraten 2.3', text: 'Deutlich kleiner; Korkgriff, Rolle mit Kurbel, Ringe, Schnur, rot-weiße Pose, Haken' },
+  { id: 'p2-werkzeug-eisenaxt', art: 'geändert', stand: 'piraten 2.3', text: 'Geschwungenes, spitz zulaufendes Axtblatt mit scharfer Schneide, Horn und Bart, Metallglanz' },
+  { id: 'p2-werkzeug-eisenhacke', art: 'geändert', stand: 'piraten 2.3', text: 'Mehr Details: vierkantige gebogene Spitze, Breitseite, Tülle mit Ringen, Griffwicklung' },
+  { id: 'p2-werkzeug-saebel', art: 'geändert', stand: 'piraten 2.3', text: 'Echter Säbel: gebogene einschneidige Klinge mit Hohlkehle und scharfer Spitze, Korbgefäß, umwickelter Griff' },
+  { id: 'p2-knoten-fisch', art: 'geändert', stand: 'piraten 2.3', text: 'Echte kleine Fische statt Dreiecke: Körper, Flossen, Gabelschwanz, Augen, Schwanzschlag' },
+  { id: 'p2-bau-feuer', art: 'geändert', stand: 'piraten 2.3', text: 'Richtiges Feuer: Steinring, gekreuzte Scheite, bewegte Flammenzungen, Glut, Funken, Bratspieß' },
+  { id: 'p2-bau-steinbruch', art: 'geändert', stand: 'piraten 2.3', text: 'Richtige Steine: kantige Felswand mit Bruchflächen, gesägte Quader, Geröll, Holzkran' },
+  { id: 'bush', art: 'geändert', stand: 'piraten 2.3', text: 'Mehr Details: viele Laubbüschel, Zweige und Einzelblätter' },
+  { id: 'flowers', art: 'geändert', stand: 'piraten 2.3', text: 'Mehr Details: Laubbusch mit rund 50 kleinen Blüten in Dolden und Knospen' },
+  { id: 'grass', art: 'geändert', stand: 'piraten 2.3', text: 'Richtiges Gras: schmale gebogene Halme in mehreren Grüntönen, mit Rispen' },
+  { id: 'rock', art: 'geändert', stand: 'piraten 2.3', text: 'Richtige Felsen: Bruchflächen, helle Kanten, Schichtung, Moos, Nachbarbrocken' },
+  { id: 'torch', art: 'geändert', stand: 'piraten 2.3', text: 'Richtiges Feuer: bewegte Flammenzungen, Glut, Funken, gewickeltes Tuch' },
+  { id: 'rowboat', art: 'geändert', stand: 'piraten 2.3', text: 'Kein Wasser mehr im Boot: Holzboden über der Wasserlinie, Planken, Spanten, Ruderbänke' },
   // ---------- piraten 2.2: schönere Natur ----------
   { id: 'p2-knoten-palme', art: 'geändert', stand: 'piraten 2.2', text: 'Kokospalme neu: gebogener Stamm mit Ringnarben, 12–14 hängende gefiederte Wedel, trockene Wedel, Kokosnüsse, Wind' },
   { id: 'p2-knoten-baum', art: 'geändert', stand: 'piraten 2.2', text: 'Laubbaum neu: Wurzelanläufe, verzweigte Äste, Schirmkrone aus Blattballen (hell oben, dunkel innen); Varianten Flammenbaum, Mango' },
