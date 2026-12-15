@@ -2,6 +2,9 @@
 // Speicher: online über claude.use("db") (Sammlung "medien", ein Dokument pro Titel, Einstellungen in
 // "medien/_einstellungen"), sonst localStorage. Internet-Infos über claude.use("sample") mit Websuche –
 // nur auf Klick, nie automatisch. Alles aus Speicher oder Web wird nur als Text eingesetzt.
+// Eingebauter Katalog (katalog.js): Vorschläge beim Tippen und Grund-Infos (Staffeln, Status, Laufzeit).
+
+import { KATALOG, KATALOG_STAND } from './katalog.js';
 
 try { if (window.self !== window.top) document.body.classList.add('embedded'); } catch { document.body.classList.add('embedded'); }
 
@@ -32,6 +35,12 @@ const SORTS = [
   { id: 'status', name: 'Status' },
 ];
 const VIEWS = [{ id: 'karten', name: 'Karten' }, { id: 'liste', name: 'Liste' }];
+const SERIEN_STATUS = [
+  { id: 'laufend', name: 'Läuft' },
+  { id: 'abgeschlossen', name: 'Abgeschlossen' },
+  { id: 'abgesetzt', name: 'Abgesetzt' },
+];
+const QUELLEN = ['web', 'manuell', 'katalog'];
 const artName = (id) => ARTEN.find(a => a.id === id)?.name || 'Serie';
 const statusName = (id) => STATUS.find(s => s.id === id)?.name || '';
 
@@ -110,7 +119,7 @@ function normEntry(d) {
     geaendert: str(d.geaendert, 40) || '',
     info: normInfo(d.info),
     infoStand: str(d.infoStand, 40) || '',
-    infoQuelle: d.infoQuelle === 'web' ? 'web' : d.infoQuelle === 'manuell' ? 'manuell' : '',
+    infoQuelle: QUELLEN.includes(d.infoQuelle) ? d.infoQuelle : '',
   };
 }
 function normAusstr(o) {
@@ -131,10 +140,17 @@ function normInfo(o) {
     const url = httpsUrl(isObj(q) ? q.url : q);
     return url ? { url, titel: str(isObj(q) ? (q.titel ?? q.title) : '', 120) } : null;
   }).filter(q => q && !seen.has(q.url) && seen.add(q.url)).slice(0, 10);
+  const status = typeof o.status === 'string' ? o.status.trim().toLowerCase() : null;
+  const startJahr = intOrNull(o.startJahr, 1880, 2100);
+  let endJahr = intOrNull(o.endJahr, 1880, 2100);
+  if (startJahr && endJahr && endJahr < startJahr) endJahr = null;
   return {
     gefunden: o.gefunden !== false,
     originaltitel: strOrNull(o.originaltitel, 160),
     jahr: intOrNull(o.jahr, 1880, 2100),
+    status: SERIEN_STATUS.some(x => x.id === status) ? status : null,
+    startJahr,
+    endJahr,
     beschreibung: strOrNull(o.beschreibung, 700),
     staffeln: intOrNull(o.staffeln, 0, 500),
     folgen: intOrNull(o.folgen, 0, 20000),
@@ -160,6 +176,119 @@ function upcoming(e) {
   return out;
 }
 const nextDate = (e) => upcoming(e).map(u => u.datum).filter(Boolean).sort()[0] || null;
+
+// ---------- Katalog ----------
+// Vergleichsform: klein, ohne Akzente, nur Buchstaben/Ziffern ("Göhte" → "gohte", "&" → "und")
+const fold = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/ß/g, 'ss').replace(/&/g, ' und ').replace(/[^a-z0-9]+/g, ' ').trim();
+const KAT = KATALOG.map((k, i) => ({ k, i, t: fold(k.t), o: k.o ? fold(k.o) : '', a: (k.a || []).map(fold) }));
+const serienArtig = (art) => art !== 'film';
+
+// Vorschläge: Titel-Anfang > Wortanfang > irgendwo im Titel > Abkürzung/anderer Name
+function katalogSuche(text, max = 8) {
+  const q = fold(text);
+  if (!q) return [];
+  const words = q.split(' ');
+  const ws = (hay) => hay.startsWith(q) || hay.includes(' ' + q);
+  const out = [];
+  for (const x of KAT) {
+    let r = -1;
+    if (x.t === q || x.o === q || x.a.includes(q)) r = 0;
+    else if (x.t.startsWith(q)) r = 1;
+    else if (x.o.startsWith(q)) r = 1.5;
+    else if (q.length < 2) r = -1;
+    else if (ws(x.t) || ws(x.o)) r = 2;
+    else if (x.t.includes(q) || x.o.includes(q)) r = 3;
+    else if (words.length > 1 && words.every(w => [x.t, x.o, ...x.a].some(h => h.startsWith(w) || h.includes(' ' + w)))) r = 3.5;
+    else if (x.a.some(ws)) r = 4;
+    else if (x.a.some(a => a.includes(q))) r = 5;
+    if (r >= 0) out.push([r, x]);
+  }
+  return out.sort((a, b) => a[0] - b[0] || a[1].i - b[1].i).slice(0, max).map(([, x]) => x.k);
+}
+
+// Passender Katalog-Eintrag zu einem gespeicherten Titel (genauer Name, Originaltitel oder Abkürzung)
+const katCache = new Map();
+function katalogFind(titel, art) {
+  const key = art + '|' + titel;
+  if (katCache.has(key)) return katCache.get(key);
+  const f = fold(titel);
+  let best = null, bestScore = -1;
+  if (f) for (const x of KAT) {
+    const viaT = x.t === f;
+    if (!viaT && x.o !== f && !x.a.includes(f)) continue;
+    if (serienArtig(art) !== serienArtig(x.k.k)) continue;
+    const score = (viaT ? 2 : 0) + (x.k.k === art ? 1 : 0);
+    if (score > bestScore) { best = x.k; bestScore = score; }
+  }
+  katCache.set(key, best);
+  return best;
+}
+function katalogInfo(k) {
+  const film = k.k === 'film';
+  return normInfo({
+    gefunden: true, originaltitel: k.o || null, jahr: k.j ?? null,
+    staffeln: film ? null : k.s ?? null, status: film ? null : k.st ?? null,
+    startJahr: film ? null : k.j ?? null, endJahr: film ? null : k.e ?? null, quellen: [],
+  });
+}
+// Was angezeigt wird: gespeicherte Infos, Lücken (Status, Laufzeit, Staffeln) aus dem Katalog ergänzt.
+// Ohne gespeicherte Infos: nur Katalog. Geschrieben wird dabei nichts.
+function displayInfo(e) {
+  const k = katalogFind(e.titel, e.art);
+  if (!e.info) return k ? { info: katalogInfo(k), quelle: 'katalog', kat: k, ergaenzt: false } : null;
+  const i = { ...e.info };
+  let ergaenzt = false;
+  if (k) {
+    const ki = katalogInfo(k);
+    if (serienArtig(e.art)) {
+      if (!i.status && ki.status) { i.status = ki.status; if (i.endJahr == null) i.endJahr = ki.endJahr; ergaenzt = true; }
+      if (i.startJahr == null && ki.startJahr != null) { i.startJahr = ki.startJahr; ergaenzt = true; }
+      if (i.staffeln == null && ki.staffeln != null) { i.staffeln = ki.staffeln; ergaenzt = true; }
+    } else if (i.jahr == null && ki.jahr != null) { i.jahr = ki.jahr; ergaenzt = true; }
+  }
+  return { info: i, quelle: e.infoQuelle || 'manuell', kat: ergaenzt ? k : null, ergaenzt };
+}
+const staffelnText = (n) => `${n} ${n === 1 ? 'Staffel' : 'Staffeln'}`;
+// "Abgeschlossen · 8 Staffeln · 2011–2019", "Läuft · 5 Staffeln · seit 2016", "Film · 2001"
+function statusParts(art, i) {
+  if (!i) return null;
+  if (art === 'film') return i.jahr ? { label: 'Film', rest: [String(i.jahr)], cls: 'film' } : null;
+  const st = SERIEN_STATUS.find(x => x.id === i.status);
+  const start = i.startJahr ?? i.jahr, end = i.endJahr;
+  let jahre = '';
+  if (i.status === 'laufend') jahre = start ? `seit ${start}` : '';
+  else if (start && end) jahre = start === end ? String(start) : `${start}–${end}`;
+  else if (start) jahre = `ab ${start}`;
+  const rest = [i.staffeln != null ? staffelnText(i.staffeln) : '', jahre].filter(Boolean);
+  if (!st && !rest.length) return null;
+  return { label: st?.name || '', rest, cls: st?.id || 'offen' };
+}
+function neueStaffelText(i) {
+  const ns = i?.neueStaffel;
+  if (!ns || !(ns.angekuendigt || ns.staffel)) return '';
+  if (ns.datum && ns.datum < todayIso()) return '';
+  const wann = ns.datum ? fmtDate(ns.datum) : ns.zeitraum || '';
+  return `Neue Staffel angekündigt${ns.staffel ? ': Staffel ' + ns.staffel : ''}${wann ? ` (${wann})` : ''}`;
+}
+function quelleText(d, stand) {
+  if (d.quelle === 'katalog') return `Katalog · Stand ${KATALOG_STAND}`;
+  const base = d.quelle === 'web' ? `Internet${stand ? ' · Stand ' + fmtDate(stand.slice(0, 10)) : ''}` : 'selbst eingetragen';
+  return d.ergaenzt ? `${base} · ergänzt aus Katalog` : base;
+}
+// Status-Zeile für Karte und Editor
+function statusBox(art, d, stand) {
+  if (!d) return null;
+  const p = statusParts(art, d.info);
+  const ns = art === 'film' ? '' : neueStaffelText(d.info);
+  if (!p && !ns) return null;
+  return h('div', { class: 'sstat' },
+    p ? h('p', { class: 'sst sst-' + p.cls },
+      p.label ? h('b', { text: p.label }) : null,
+      (p.label && p.rest.length ? ' · ' : '') + p.rest.join(' · '),
+      h('small', { class: 'sst-q', text: quelleText(d, stand) })) : null,
+    ns ? h('p', { class: 'up st', text: ns }) : null);
+}
 
 // ---------- Zustand ----------
 const items = new Map();       // id -> normalisierter Eintrag
@@ -344,6 +473,9 @@ const SCHEMA = `{
   "gefunden": true,
   "originaltitel": "Originaltitel oder null",
   "jahr": 2017,
+  "status": "abgeschlossen",
+  "startJahr": 2017,
+  "endJahr": 2020,
   "beschreibung": "1–2 Sätze auf Deutsch oder null",
   "staffeln": 4,
   "folgen": 26,
@@ -357,7 +489,8 @@ const SCHEMA = `{
 
 function buildPrompt(e) {
   const art = artName(e.art);
-  const jahr = e.info?.jahr ? `\nJahr: ${e.info.jahr}` : '';
+  const j = displayInfo(e)?.info;
+  const jahr = j?.jahr || j?.startJahr ? `\nJahr: ${j.jahr || j.startJahr}` : '';
   const serie = e.art !== 'film';
   return `Du recherchierst im Web aktuelle Infos zu einem Titel, mit Fokus auf DEUTSCHLAND. Heute ist ${todayIso()}.
 
@@ -369,13 +502,14 @@ Finde heraus:
 2. Wann läuft er als nächstes im deutschen Fernsehen (nur Termine ab heute, Datum + Sender)? → "naechste"
 3. Wo ist er in Deutschland streambar (z. B. Netflix, Prime Video, Disney+, RTL+, Joyn, ARD Mediathek, ZDFmediathek, WOW, Apple TV+, Paramount+) und wie: "Abo", "Kauf", "Leihe" oder "kostenlos"? → "streaming"
 ${serie ? '4. Wie viele Staffeln gibt es (und Folgen insgesamt, falls leicht zu finden)? Ist eine neue Staffel angekündigt (Staffelnummer, Starttermin oder Zeitraum)? → "staffeln", "folgen", "neueStaffel"\n' : '4. Erscheinungsjahr des Films. "staffeln", "folgen" und "neueStaffel" sind bei Filmen null.\n'}5. Originaltitel, Erscheinungsjahr, kurze Beschreibung (1–2 Sätze, Deutsch).
-
+${serie ? '6. Stand der Serie: "abgeschlossen" (regulär beendet), "laufend" (läuft noch oder weitere Staffel bestätigt) oder "abgesetzt" (vorzeitig eingestellt); Jahr der ersten und der letzten Folge. → "status", "startJahr", "endJahr" ("endJahr": null, solange sie läuft)\n' : '6. "status", "startJahr" und "endJahr" sind bei Filmen null.\n'}
 Antworte NUR mit einem einzigen JSON-Objekt genau nach diesem Schema, ohne Text davor oder danach und ohne Markdown:
 ${SCHEMA}
 
 Regeln:
 - Wenn unbekannt: null (bei Listen []), nichts erfinden, nicht raten.
 - Datumsangaben immer als "JJJJ-MM-TT" oder null. Nur ein Monat/Zeitraum bekannt: "datum": null und Zeitraum als Text in "zeitraum".
+- "status" ist genau "abgeschlossen", "laufend", "abgesetzt" oder null; Jahre als Zahl (z. B. 2019) oder null.
 - "zuletzt", "naechste", "neueStaffel" sind jeweils null, wenn nichts Belastbares gefunden wurde.
 - "gefunden": false, wenn du den Titel nicht eindeutig zuordnen kannst; nenne dann in "hinweis", was unklar ist.
 - Alle Texte auf Deutsch. "quellen": die Seiten (nur https-URLs), auf die du dich stützt.`;
@@ -405,10 +539,10 @@ async function lookup(id, { quiet = false, entry = null } = {}) {
     const res = await ai.sample(buildPrompt(e), { webSearch: true, modelTier: 'default' });
     const info = parseAnswer(res?.text, res?.sources);
     if (!info) { toast(`„${e.titel}“: Antwort war nicht lesbar – bitte später nochmal versuchen.`); return 'parse'; }
-    const old = items.get(id)?.info;
-    if (old) { info.jahr ??= old.jahr; info.originaltitel ??= old.originaltitel; }
+    // Feldweise zusammenführen: was die Suche nicht weiß (null/leer), bleibt wie es war.
+    const merged = mergeInfo(items.get(id)?.info ?? e.info, info);
     // Nur die Info-Felder ändern – Notizen, Bewertung und Status bleiben unberührt.
-    await write(id, () => store.update(id, { info, infoStand: new Date().toISOString(), infoQuelle: 'web' }));
+    await write(id, () => store.update(id, { info: merged, infoStand: new Date().toISOString(), infoQuelle: 'web' }));
     if (!quiet) toast(info.gefunden ? `„${e.titel}“ aktualisiert.` : `„${e.titel}“: nicht eindeutig gefunden.`);
     openInfo.add(id);
     return 'ok';
@@ -424,6 +558,19 @@ async function lookup(id, { quiet = false, entry = null } = {}) {
     if (c) toast(`„${e.titel}“: Abruf fehlgeschlagen.`);
     return 'error';
   } finally { busy.delete(id); patchCard(id); }
+}
+
+function mergeInfo(old, neu) {
+  if (!old) return neu;
+  const out = { ...old };
+  for (const [k, v] of Object.entries(neu)) {
+    if (v == null || (Array.isArray(v) && !v.length)) continue;
+    out[k] = v;
+  }
+  out.gefunden = neu.gefunden;
+  // Läuft laut Suche wieder/noch: altes Endjahr passt nicht mehr
+  if (neu.status && neu.status === 'laufend') out.endJahr = neu.endJahr;
+  return normInfo(out);
 }
 
 async function lookupAll() {
@@ -490,12 +637,8 @@ function stars(n, cls = 'stars') {
 function badge(text, cls) { return h('span', { class: 'bd ' + (cls || '') , text }); }
 
 function upcomingLines(e) {
-  return upcoming(e).map(u => {
-    if (u.kind === 'tv') return h('p', { class: 'up tv' }, h('b', { text: 'Läuft ' + relDays(u.datum) }), ` · ${fmtDate(u.datum)}${u.text ? ' · ' + u.text : ''}`);
-    const nr = u.staffel ? `Staffel ${u.staffel}` : 'Neue Staffel';
-    const wann = u.datum ? `${fmtDate(u.datum)} (${relDays(u.datum)})` : (u.text || 'Termin noch offen');
-    return h('p', { class: 'up st' }, h('b', { text: `${nr} angekündigt` }), ` · ${wann}`);
-  });
+  return upcoming(e).filter(u => u.kind === 'tv').map(u =>
+    h('p', { class: 'up tv' }, h('b', { text: 'Läuft ' + relDays(u.datum) }), ` · ${fmtDate(u.datum)}${u.text ? ' · ' + u.text : ''}`));
 }
 
 function infoBlock(id, e) {
@@ -507,7 +650,7 @@ function infoBlock(id, e) {
   if (!i.gefunden) rows.push(h('p', { class: 'hint warn', text: 'Nicht eindeutig gefunden.' }));
   if (i.beschreibung) rows.push(h('p', { class: 'desc', text: i.beschreibung }));
   kv('Original', [i.originaltitel, i.jahr].filter(Boolean).join(' · '));
-  if (e.art !== 'film') kv('Umfang', [i.staffeln != null ? `${i.staffeln} ${i.staffeln === 1 ? 'Staffel' : 'Staffeln'}` : '', i.folgen != null ? `${i.folgen} Folgen` : ''].filter(Boolean).join(', '));
+  if (e.art !== 'film') kv('Umfang', [i.staffeln != null ? staffelnText(i.staffeln) : '', i.folgen != null ? `${i.folgen} Folgen` : ''].filter(Boolean).join(', '));
   if (i.zuletzt) kv('Zuletzt', [fmtDate(i.zuletzt.datum), i.zuletzt.sender].filter(Boolean).join(' · '));
   if (i.naechste) kv('Nächste', [fmtDate(i.naechste.datum), i.naechste.sender].filter(Boolean).join(' · '));
   if (i.streaming.length) kv('Streaming', h('span', { class: 'svc' }, i.streaming.map(s => h('span', { class: 'bd svc-b', text: s.art ? `${s.anbieter} (${s.art})` : s.anbieter }))));
@@ -521,8 +664,8 @@ function infoBlock(id, e) {
     let host = s.url; try { host = new URL(s.url).hostname.replace(/^www\./, ''); } catch { /* bleibt */ }
     return [n ? ', ' : '', h('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer', title: s.titel || s.url, text: host })];
   })) : null;
-  const stand = e.infoStand ? `Stand ${fmtDate(e.infoStand.slice(0, 10))}` : '';
-  const label = e.infoQuelle === 'manuell' ? 'Infos (selbst eingetragen)' : 'Infos aus dem Internet';
+  const stand = e.infoQuelle === 'katalog' ? `Stand ${KATALOG_STAND}` : e.infoStand ? `Stand ${fmtDate(e.infoStand.slice(0, 10))}` : '';
+  const label = e.infoQuelle === 'manuell' ? 'Infos (selbst eingetragen)' : e.infoQuelle === 'katalog' ? 'Infos aus dem Katalog' : 'Infos aus dem Internet';
   const det = h('details', { class: 'info', open: openInfo.has(id) || null },
     h('summary', null, h('span', { text: label }), stand ? h('small', { text: stand }) : null),
     ...rows, dl.childElementCount ? dl : null, q);
@@ -534,6 +677,7 @@ function cardEl(id, e) {
   const kat = kategorien.find(k => k.id === e.liste);
   const isBusy = busy.has(id);
   const meta = [];
+  const d = displayInfo(e);
   if (e.gesehenWann) meta.push(`gesehen ${e.gesehenWann}`);
   if (e.art !== 'film' && e.staffelnGesehen) meta.push(`Staffel ${e.staffelnGesehen}`);
   const li = h('li', { class: 'card', 'data-id': id, 'data-status': e.status },
@@ -543,8 +687,8 @@ function cardEl(id, e) {
     h('div', { class: 'bds' },
       badge(artName(e.art), 'art-' + e.art),
       kat ? badge(kat.name, 'kat') : null,
-      badge(statusName(e.status), 'st st-' + e.status),
-      e.info?.jahr ? badge(String(e.info.jahr), 'yr') : null),
+      badge(statusName(e.status), 'st st-' + e.status)),
+    statusBox(e.art, d, e.infoStand),
     meta.length ? h('p', { class: 'meta', text: meta.join(' · ') }) : null,
     ...upcomingLines(e),
     e.notizen ? h('p', { class: 'notes', text: e.notizen }) : null,
@@ -552,6 +696,7 @@ function cardEl(id, e) {
     infoBlock(id, e),
     h('div', { class: 'c-acts' },
       h('button', { type: 'button', class: 'btn sm', 'data-act': 'edit' }, 'Bearbeiten'),
+      d?.kat ? h('button', { type: 'button', class: 'btn sm', 'data-act': 'kat', title: `Infos aus dem eingebauten Katalog speichern (Stand ${KATALOG_STAND})` }, 'Katalog-Infos übernehmen') : null,
       ai.ok ? h('button', { type: 'button', class: 'btn sm', 'data-act': 'web', disabled: isBusy || null, 'aria-busy': isBusy ? 'true' : null },
         isBusy ? 'Suche …' : (e.infoStand && e.infoQuelle === 'web' ? 'Aktualisieren' : 'Infos holen')) : null));
   if (upcoming(e).length) li.classList.add('has-up');
@@ -703,6 +848,8 @@ function segButtons(box, defs, name, current, onPick) {
   };
 }
 const segValue = (box) => box.querySelector('.sg[aria-pressed="true"]')?.dataset.v;
+function setSeg(box, v) { for (const x of box.querySelectorAll('.sg')) x.setAttribute('aria-pressed', String(x.dataset.v === v)); }
+function artChanged(v) { $('f-stg-wrap').hidden = v === 'film'; $('i-serie').hidden = v === 'film'; }
 function setStars(n) {
   const box = $('f-stars');
   box.dataset.v = String(n);
@@ -719,14 +866,15 @@ function fillListe(sel, current) {
 function openEditor(id = null) {
   const e = id ? items.get(id) : null;
   if (id && !e) return;
-  editing = { id };
+  editing = { id, kat: null, katSig: null, katFilled: new Map() };
+  acClose();
   $('ed-h').textContent = e ? 'Bearbeiten' : 'Neuer Titel';
   $('ed-del').hidden = !e;
   $('f-titel').value = e?.titel || '';
   $('f-dupe').hidden = true;
   const defArt = !e && ARTEN.some(a => a.id === view.rubrik) ? view.rubrik : 'serie';
-  segButtons($('f-art'), ARTEN, 'art', e?.art || defArt, (v) => { $('f-stg-wrap').hidden = v === 'film'; });
-  $('f-stg-wrap').hidden = (e?.art || defArt) === 'film';
+  segButtons($('f-art'), ARTEN, 'art', e?.art || defArt, artChanged);
+  artChanged(e?.art || defArt);
   segButtons($('f-status'), STATUS, 'status', e?.status || (view.status !== 'alle' ? view.status : 'gesehen'));
   setStars(e?.bewertung || 0);
   fillListe($('f-liste'), e?.liste || (view.rubrik.startsWith('k:') ? view.rubrik.slice(2) : ''));
@@ -743,15 +891,45 @@ function openEditor(id = null) {
   setv('i-n-datum', i?.naechste?.datum); setv('i-n-sender', i?.naechste?.sender);
   setv('i-stream', i?.streaming.map(s => s.art ? `${s.anbieter} (${s.art})` : s.anbieter).join(', '));
   setv('i-ns-nr', i?.neueStaffel?.staffel); setv('i-ns-datum', i?.neueStaffel?.datum); setv('i-ns-zeit', i?.neueStaffel?.zeitraum);
+  setv('i-status', i?.status); setv('i-start', i?.startJahr); setv('i-end', i?.endJahr);
   $('f-info').open = false;
+  // Ohne gespeicherte Infos: Katalog-Werte vorbelegen (gespeichert wird nur, wenn du etwas änderst)
+  const d = e ? displayInfo(e) : null;
+  if (e && !i && d?.kat) fillFromKatalog(d.kat, { onlyEmpty: true });
   $('f-info').dataset.sig = infoFormSig();
+  showEditorStatus(e ? e.art : null, d, e?.infoStand);
   $('f-web-wrap').hidden = !ai.ok || !!e;
   $('f-web').checked = true;
   $('editor').showModal();
   if (!e) $('f-titel').focus();
   else $('ed-h').closest('dialog').querySelector('.sh-body').scrollTop = 0;
 }
-const INFO_FIELDS = ['i-jahr', 'i-orig', 'i-staffeln', 'i-folgen', 'i-z-datum', 'i-z-sender', 'i-n-datum', 'i-n-sender', 'i-stream', 'i-ns-nr', 'i-ns-datum', 'i-ns-zeit'];
+const INFO_FIELDS = ['i-jahr', 'i-orig', 'i-staffeln', 'i-folgen', 'i-status', 'i-start', 'i-end', 'i-z-datum', 'i-z-sender', 'i-n-datum', 'i-n-sender', 'i-stream', 'i-ns-nr', 'i-ns-datum', 'i-ns-zeit'];
+function showEditorStatus(art, d, stand) {
+  const box = $('f-stat');
+  const el = art ? statusBox(art, d, stand) : null;
+  box.replaceChildren(...(el ? [el] : []));
+  box.hidden = !el;
+}
+// Katalog-Werte ins Formular "Infos selbst eintragen": leere Felder (und Felder, die eine frühere
+// Auswahl gefüllt hat und die seitdem unverändert sind) werden gesetzt, eigene Eingaben bleiben.
+function fillFromKatalog(k, { onlyEmpty = false } = {}) {
+  const ki = katalogInfo(k);
+  const film = k.k === 'film';
+  const vals = { 'i-jahr': ki.jahr, 'i-orig': ki.originaltitel, 'i-staffeln': film ? null : ki.staffeln,
+    'i-status': film ? null : ki.status, 'i-start': film ? null : ki.startJahr, 'i-end': film ? null : ki.endJahr };
+  const filled = editing.katFilled;
+  for (const [f, v] of Object.entries(vals)) {
+    const el = $(f), cur = el.value;
+    const mine = filled.has(f) && filled.get(f) === cur;
+    if (cur && !mine) continue;
+    if (onlyEmpty && cur) continue;
+    el.value = v ?? '';
+    if (el.value) filled.set(f, el.value); else filled.delete(f);
+  }
+  editing.kat = k;
+  editing.katSig = infoFormSig();
+}
 const infoFormSig = () => INFO_FIELDS.map(k => $(k).value).join('\u0001');
 function infoFromForm() {
   const v = (k) => $(k).value.trim();
@@ -763,6 +941,7 @@ function infoFromForm() {
   const nsNr = num('i-ns-nr'), nsD = v('i-ns-datum'), nsZ = v('i-ns-zeit');
   return normInfo({
     jahr: num('i-jahr'), originaltitel: v('i-orig'), staffeln: num('i-staffeln'), folgen: num('i-folgen'),
+    status: v('i-status') || null, startJahr: num('i-start'), endJahr: num('i-end'),
     zuletzt: { datum: v('i-z-datum'), sender: v('i-z-sender') }, naechste: { datum: v('i-n-datum'), sender: v('i-n-sender') },
     streaming, neueStaffel: nsNr || nsD || nsZ ? { angekuendigt: true, staffel: nsNr, datum: nsD, zeitraum: nsZ } : null,
   });
@@ -787,20 +966,30 @@ async function saveEditor() {
     tags: [...new Set($('f-tags').value.split(',').map(t => t.trim().replace(/^#/, '')).filter(Boolean))].slice(0, 20),
     geaendert: new Date().toISOString(),
   };
-  const infoChanged = $('f-info').dataset.sig !== infoFormSig();
+  const sigNow = infoFormSig();
+  const infoChanged = $('f-info').dataset.sig !== sigNow;
+  // Nur per Katalog-Auswahl gefüllt (danach nichts selbst geändert) → Quelle "Katalog"
+  const vomKatalog = !!editing?.kat && editing.katSig === sigNow;
   const id = editing?.id;
+  const old = id ? items.get(id) : null;
+  const infoPatch = () => {
+    const neu = infoFromForm();
+    if (old?.info) { neu.beschreibung = old.info.beschreibung; neu.hinweis = old.info.hinweis; neu.quellen = old.info.quellen; neu.gefunden = old.info.gefunden; }
+    if (vomKatalog && old?.infoQuelle === 'web') return { info: neu }; // Lücken aus dem Katalog gefüllt, Quelle bleibt
+    return { info: neu, infoStand: new Date().toISOString(), infoQuelle: vomKatalog ? 'katalog' : 'manuell' };
+  };
   const web = !id && ai.ok && $('f-web').checked;
   $('editor').close();
   try {
     if (id) {
       const patch = { ...user };
-      if (infoChanged) Object.assign(patch, { info: infoFromForm(), infoStand: new Date().toISOString(), infoQuelle: 'manuell' });
+      if (infoChanged) Object.assign(patch, infoPatch());
       await write(id, () => store.update(id, patch));
       toast('Gespeichert.');
     } else {
       const nid = newId();
       const doc = { ...user, hinzugefuegt: new Date().toISOString(), info: null, infoStand: '', infoQuelle: '' };
-      if (infoChanged) Object.assign(doc, { info: infoFromForm(), infoStand: new Date().toISOString(), infoQuelle: 'manuell' });
+      if (infoChanged) Object.assign(doc, infoPatch());
       await write(nid, () => store.set(nid, doc));
       toast(`„${titel}“ hinzugefügt.`);
       if (web) lookup(nid, { entry: doc });
@@ -859,6 +1048,7 @@ $('list').addEventListener('click', (e) => {
   const id = b.closest('.card')?.dataset.id;
   if (b.dataset.act === 'edit') openEditor(id);
   else if (b.dataset.act === 'web') lookup(id);
+  else if (b.dataset.act === 'kat') takeKatalog(id);
 });
 $('soon-list').addEventListener('click', (e) => {
   const b = e.target.closest('[data-goto]'); if (!b) return;
@@ -881,12 +1071,117 @@ $('f-liste').addEventListener('change', (e) => {
   $('f-neu-wrap').hidden = !neu;
   if (neu) { if (!settingsLoaded) { toast('Einstellungen werden noch geladen.'); e.target.value = ''; $('f-neu-wrap').hidden = true; } else $('f-neu').focus(); }
 });
-$('f-titel').addEventListener('input', () => {
+function checkDupe() {
   const t = $('f-titel').value.trim().toLowerCase();
   const dupe = t && [...items.entries()].find(([id, e]) => id !== editing?.id && e.titel.toLowerCase() === t);
   $('f-dupe').hidden = !dupe;
   if (dupe) $('f-dupe').textContent = `„${dupe[1].titel}“ steht schon in der Liste (${statusName(dupe[1].status)}).`;
+}
+$('f-titel').addEventListener('input', () => { checkDupe(); acUpdate(); });
+
+// "Katalog-Infos übernehmen" auf der Karte: speichert, was gerade aus dem Katalog angezeigt wird
+async function takeKatalog(id) {
+  const e = items.get(id);
+  const d = e && displayInfo(e);
+  if (!d?.kat) return;
+  const patch = e.info ? { info: d.info } : { info: d.info, infoStand: new Date().toISOString(), infoQuelle: 'katalog' };
+  try { await write(id, () => store.update(id, patch)); toast(`„${e.titel}“: Katalog-Infos gespeichert.`); } catch { /* gemeldet */ }
+}
+
+// ---------- Vorschläge beim Tippen (Combobox) ----------
+const ac = { list: [], active: -1, open: false, touchAt: 0 };
+const acInput = $('f-titel'), acBox = $('f-ac');
+function acMeta(k) {
+  const film = k.k === 'film';
+  const p = statusParts(k.k, katalogInfo(k));
+  const parts = [];
+  if (k.o && fold(k.o) !== fold(k.t)) parts.push(k.o);
+  if (film) { if (k.j) parts.push(String(k.j)); }
+  else if (p) parts.push([...p.rest, p.label ? p.label.toLowerCase() : ''].filter(Boolean).join(' · '));
+  return parts.join(' · ');
+}
+function acRender() {
+  const have = new Set([...items.values()].map(e => fold(e.titel)));
+  acBox.replaceChildren(...ac.list.map((k, n) => h('li', {
+    id: 'ac-' + n, role: 'option', class: 'ac-o', 'aria-selected': String(n === ac.active), 'data-n': n,
+  },
+  h('span', { class: 'bd art-' + k.k, text: artName(k.k) }),
+  h('span', { class: 'ac-tx' }, h('b', { text: k.t }), h('small', { text: acMeta(k) })),
+  have.has(fold(k.t)) ? h('span', { class: 'ac-have', text: 'in Liste' }) : null)));
+  acInput.setAttribute('aria-activedescendant', ac.active >= 0 ? 'ac-' + ac.active : '');
+  if (ac.active < 0) acInput.removeAttribute('aria-activedescendant');
+  acBox.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+}
+function acFit() {
+  // Liste direkt unter dem Feld; Höhe an den sichtbaren Bereich (Bildschirmtastatur) anpassen
+  const vv = window.visualViewport;
+  const bottom = vv ? vv.offsetTop + vv.height : innerHeight;
+  let top = acBox.getBoundingClientRect().top;
+  if (bottom - top < 180) {
+    const body = acInput.closest('.sh-body');
+    if (body) { body.scrollTop += acInput.getBoundingClientRect().top - body.getBoundingClientRect().top - 8; top = acBox.getBoundingClientRect().top; }
+  }
+  acBox.style.maxHeight = Math.max(150, Math.min(bottom - top - 8, 8 * 58)) + 'px';
+}
+function acUpdate() {
+  const v = acInput.value;
+  ac.list = fold(v) ? katalogSuche(v, 8) : [];
+  // genau der schon gewählte Titel: keine Liste mehr nötig
+  if (ac.list.length === 1 && editing?.kat === ac.list[0] && ac.list[0].t === v) ac.list = [];
+  ac.active = -1;
+  if (!ac.list.length) { acClose(); return; }
+  ac.open = true; acBox.hidden = false;
+  acInput.setAttribute('aria-expanded', 'true');
+  acRender();
+  acFit();
+  $('f-ac-n').textContent = `${ac.list.length} ${ac.list.length === 1 ? 'Vorschlag' : 'Vorschläge'}`;
+}
+function acClose() {
+  if (!acBox) return;
+  ac.open = false; ac.active = -1; ac.list = [];
+  acBox.hidden = true; acBox.replaceChildren();
+  acInput.setAttribute('aria-expanded', 'false');
+  acInput.removeAttribute('aria-activedescendant');
+}
+function acPick(n, viaTouch = false) {
+  const k = ac.list[n];
+  if (!k || !editing) return;
+  acInput.value = k.t;
+  setSeg($('f-art'), k.k); artChanged(k.k);
+  fillFromKatalog(k);
+  showEditorStatus(k.k, { info: katalogInfo(k), quelle: 'katalog', ergaenzt: false });
+  acClose();
+  checkDupe();
+  $('f-ac-n').textContent = `${k.t} übernommen`;
+  if (viaTouch) acInput.blur(); else acInput.focus();
+}
+acInput.addEventListener('keydown', (ev) => {
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+    if (!ac.open) { acUpdate(); if (!ac.open) return; }
+    ev.preventDefault();
+    const n = ac.list.length, d = ev.key === 'ArrowDown' ? 1 : -1;
+    ac.active = ac.active < 0 ? (d > 0 ? 0 : n - 1) : (ac.active + d + n) % n;
+    acRender();
+  } else if (ev.key === 'Enter' && ac.open && ac.active >= 0) {
+    ev.preventDefault(); acPick(ac.active);
+  } else if (ev.key === 'Escape' && ac.open) {
+    ev.preventDefault(); ev.stopPropagation(); acClose();
+  }
 });
+acInput.addEventListener('focus', () => { if (acInput.value && !ac.open && !editing?.kat) acUpdate(); });
+acInput.addEventListener('blur', () => {
+  setTimeout(() => { if (document.activeElement !== acInput && Date.now() - ac.touchAt > 700) acClose(); }, 120);
+});
+acBox.addEventListener('pointerdown', (ev) => { ac.touchAt = Date.now(); if (ev.pointerType === 'mouse') ev.preventDefault(); });
+acBox.addEventListener('mousedown', (ev) => ev.preventDefault()); // Fokus bleibt im Feld
+acBox.addEventListener('click', (ev) => {
+  const li = ev.target.closest('.ac-o'); if (!li) return;
+  acPick(Number(li.dataset.n), Date.now() - ac.touchAt < 1500 && matchMedia('(pointer: coarse)').matches);
+});
+$('editor').addEventListener('pointerdown', (ev) => { if (ac.open && !$('f-ac-wrap').contains(ev.target)) acClose(); });
+$('editor').addEventListener('cancel', (ev) => { if (ac.open) { ev.preventDefault(); acClose(); } });
+$('editor').addEventListener('close', acClose);
+window.visualViewport?.addEventListener('resize', () => { if (ac.open) acFit(); });
 // Sterne-Eingabe: nochmal auf denselben Stern tippen = keine Bewertung
 (() => {
   const box = $('f-stars');

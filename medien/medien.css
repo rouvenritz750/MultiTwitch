@@ -146,6 +146,21 @@ body.embedded #back { display: none; }
 .hint { color: var(--dim); font-size: 14px; margin: 4px 0; }
 .hint.warn { color: var(--warn); }
 .c-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+
+/* Serien-Stand: "Abgeschlossen · 8 Staffeln · 2011–2019" */
+.sstat { display: flex; flex-direction: column; gap: 4px; }
+.sst { margin: 0; font-size: 15px; padding: 5px 10px; border-radius: 10px; background: #ffffff0a; color: var(--ink); border-left: 3px solid var(--faint); overflow-wrap: anywhere; }
+.sst b { font-weight: 700; }
+.sst-q { display: block; font-size: 12.5px; color: var(--faint); font-weight: 500; }
+.sst-abgeschlossen { border-left-color: var(--ok); }
+.sst-abgeschlossen b { color: #a6f0cd; }
+.sst-laufend { border-left-color: var(--tv); }
+.sst-laufend b { color: #9fe9ff; }
+.sst-abgesetzt { border-left-color: var(--warn); }
+.sst-abgesetzt b { color: #ffb0a6; }
+.sst-film { border-left-color: #b18cff; }
+.sst-film b { color: #d2c0ff; }
+.sstat-box { margin-top: -4px; }
 .c-acts .btn[aria-busy="true"] { border-color: var(--accent); }
 
 /* Listenansicht: kompakt */
@@ -154,6 +169,9 @@ body.view-liste .card { padding: 8px 12px; gap: 4px; flex-direction: row; flex-w
 body.view-liste .c-head { flex: 1 1 100%; }
 body.view-liste .notes, body.view-liste .tags, body.view-liste .info, body.view-liste .meta, body.view-liste .c-acts { display: none; }
 body.view-liste .up { padding: 2px 8px; font-size: 14px; }
+body.view-liste .sstat { flex: 1 1 100%; }
+body.view-liste .sst { padding: 2px 8px; font-size: 14px; }
+body.view-liste .sst-q { display: none; }
 
 /* Neu-Knopf */
 .fab { position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 30; height: 56px; padding: 0 20px 0 16px; border-radius: 28px; border: 0;
@@ -195,7 +213,22 @@ dialog.small { max-width: 460px; }
 .more { border: 1px solid var(--line2); border-radius: 14px; padding: 0 12px; }
 .more[open] { padding-bottom: 12px; }
 .more > summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--dim); }
-.more > .fld, .more > .two, .more > .hint { margin-top: 10px; }
+.more > .fld, .more > .two, .more > .hint, .more > #i-serie { margin-top: 10px; }
+#i-serie { display: flex; flex-direction: column; gap: 10px; }
+
+/* Vorschläge unter dem Titelfeld (im Fluss, damit das Sheet sie nicht abschneidet) */
+.ac { display: flex; flex-direction: column; }
+.ac-list { list-style: none; margin: 6px 0 0; padding: 4px; border: 1px solid var(--accent); border-radius: 12px; background: var(--bg);
+  overflow-y: auto; overscroll-behavior: contain; max-height: 464px; box-shadow: 0 12px 30px #0008; }
+.ac-o { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 10px; border-radius: 9px; cursor: pointer; touch-action: manipulation; }
+.ac-o + .ac-o { border-top: 1px solid var(--line2); }
+.ac-o:hover { background: #ffffff0d; }
+.ac-o[aria-selected="true"] { background: #ff5d8f26; outline: 1px solid var(--accent); }
+.ac-o > .bd { flex: none; min-width: 58px; text-align: center; }
+.ac-tx { flex: 1; display: flex; flex-direction: column; line-height: 1.25; }
+.ac-tx b { font-weight: 600; overflow-wrap: anywhere; }
+.ac-tx small { color: var(--dim); font-size: 13.5px; overflow-wrap: anywhere; }
+.ac-have { flex: none; font-size: 12px; color: var(--new); border: 1px solid #ffc65c55; border-radius: 8px; padding: 1px 6px; }
 
 /* Menü */
 .msec h3 { margin: 0 0 4px; font: 700 14px var(--head); letter-spacing: .12em; text-transform: uppercase; color: var(--accent-ink); }
