@@ -91,4 +91,25 @@ export const PROJEKTE = [
       },
     ],
   },
+  {
+    id: 'rohradapter',
+    title: 'Rohradapter v3 A',
+    description: 'Reduzierstück von Ø 40 mm Muffe (innen) auf Ø 11 mm Stutzen. Original „kantig“ und eine stützenfreie Variante mit 45°-Fase (erzeugt von tools/rohradapter_fase.py).',
+    files: [
+      {
+        file: 'projekte/rohradapter/rohradapter_v3_A_fase.stl', name: 'Adapter – 45°-Fase (empfohlen)', material: 'PETG', color: '#3ee0c1', count: 1,
+        note: 'Aufrecht drucken, Muffe unten – ganz ohne Stützen. Muffe und Stutzen wie im Original.',
+        assembly: { pos: [0, 0, 0], rot: [0, 0, 0] },
+      },
+      {
+        file: 'projekte/rohradapter/rohradapter_v3_A_kantig.stl', name: 'Adapter – kantig (Original)', material: 'PETG', color: '#ffb23e', count: 1,
+        note: 'Waagerechte Decke über der Muffe: aufrecht nur mit Stützen INNEN. Besser umgedreht drucken (Stutzen unten, Brim).',
+        assembly: { pos: [60, 0, 0], rot: [0, 0, 0] },
+      },
+      {
+        file: 'projekte/rohradapter/hinweise.txt', name: 'Druckhinweise',
+        note: 'Unterschied der Varianten, Druckrichtung, Slicer-Einstellungen für den K1C.',
+      },
+    ],
+  },
 ];

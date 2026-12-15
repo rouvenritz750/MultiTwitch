@@ -1,0 +1,29 @@
+Rohradapter v3 A – Druckhinweise (Creality K1C)
+================================================
+
+Maße (beide Varianten gleich)
+- Muffe: innen Ø 40 mm, außen Ø 46 mm, 50 mm tief (offene Seite unten)
+- Stutzen: außen Ø 11 mm, innen Ø 6 mm
+- Gesamthöhe: 124 mm
+
+Variante „kantig“ (deine Originaldatei)
+- Über der Muffe sitzt eine 4 mm dicke, waagerechte Decke (Ø 40 mm, nur das Ø-6-mm-Loch in der Mitte).
+- Aufrecht gedruckt (Muffe unten) hängt diese Decke frei in der Luft: Der Slicer baut Stützen
+  INNEN in die Muffe – genau die Stützen, die beim letzten Testdruck nicht mehr herausgingen.
+- Wenn du sie trotzdem druckst: umgedreht (Stutzen unten, Muffe oben). Dann ist die Muffe innen frei,
+  aber die Schulter (Ø 11 → Ø 46 mm) braucht Stützen AUSSEN rundherum (gut zu entfernen).
+  Der dünne Stutzen steht dabei auf nur Ø 11 mm – Brim (5–8 mm) einschalten.
+
+Variante „45°-Fase“ (empfohlen, neu erzeugt)
+- Gleiche Muffe und gleicher Stutzen, aber Decke und Schulter sind 45°-Kegel statt waagerechter Flächen.
+- Aufrecht drucken (Muffe unten, so wie die Datei liegt) – KOMPLETT OHNE STÜTZEN, innen und außen.
+- Die Muffe bleibt 50 mm tief. Dafür ist der gerade Teil des Stutzens kürzer:
+  der Stutzen ist ab 68,5 mm Höhe gerade (vorher ab 54 mm) – also 55,5 statt 70 mm gerade Länge.
+  Falls du den langen geraden Stutzen brauchst: Bescheid sagen, dann verlängere ich die Gesamthöhe.
+- Wand im Kegel ca. 2,8 mm (wie die 3-mm-Rohrwände).
+
+Slicer-Einstellungen (Creality Print, PETG oder PLA)
+- Stützen: AUS
+- Schichthöhe 0,2 mm, 3–4 Wandlinien (macht die Wände massiv und dicht), 4 Boden-/Deckschichten
+- Infill 20 % (spielt bei den dünnen Wänden kaum eine Rolle)
+- Für Wasser/Luft dicht: PETG, 4 Wandlinien, etwas wärmer drucken (PETG 240–245 °C)
