@@ -4,7 +4,7 @@
 // Maßstab: 1 Einheit ≈ 2 m, Figur ≈ 0,95 hoch, Blickrichtung +x, Eingang der Bauten nach +z.
 import * as THREE from 'three';
 import {
-  mesh, box, cyl, W, rng, tint, fire, smoke, createBarrel, createCrate, createSack, createChest, flagPole, bake,
+  mesh, box, cyl, W, rng, tint, fire, smoke, flames, embers, createBarrel, createCrate, createSack, createChest, flagPole, bake,
   figureLegs, finishFigure, collectUpdates, thatchRoof, lantern, rope, beamBetween,
 } from '../shared/kit.js';
 import { createBush, createBanana, createRock } from '../shared/nature.js';
@@ -657,14 +657,85 @@ function driftwood(seed) {
   g.add(rope([V(-0.3, 0.12, -0.1), V(0, 0.05, 0.1), V(0.25, 0.2, 0.2)], 0.012));
   bake(g); return g;
 }
+// Kleiner Fisch (Nase +x, Länge ≈ 1): spindelförmiger Körper, Rücken dunkel, Bauch hell, Gabelschwanz,
+// Rücken-, Brust- und Afterflosse, Augen. Geschwommen wird im Vertex-Shader (fishMaterial).
+const FISH_PAL = [
+  { back: 0x24506e, side: 0x8fb8c8, belly: 0xf2f4ee, fin: 0x5f8ea8, stripe: 0xe8c040 },   // Makrele, gelber Seitenstreif
+  { back: 0x2e6a5a, side: 0x9cc8b0, belly: 0xf4f0dc, fin: 0xe0b030, stripe: 0xf0d050 },   // Gelbschwanz
+  { back: 0x3a4a7a, side: 0xa8b4d8, belly: 0xf0f0f4, fin: 0x4a6ab0, stripe: 0x7ad0e8 },   // blaue Riffmakrele
+];
+function fishShape(B, pal) {
+  const back = C3(pal.back), side = C3(pal.side), belly = C3(pal.belly), fin = C3(pal.fin), stripe = C3(pal.stripe), eye = C3(0x101418), eyeW = C3(0xf4f0e0);
+  const N = 8, prof = [[-0.5, 0.035], [-0.42, 0.06], [-0.25, 0.12], [-0.05, 0.155], [0.15, 0.145], [0.3, 0.11], [0.42, 0.06], [0.5, 0]];
+  const ring = ([x, h], k) => { const a = k / N * Math.PI * 2; return new THREE.Vector3(x, Math.cos(a) * h, Math.sin(a) * h * 0.5); };
+  const col = (k, x) => { const up = Math.cos(k / N * Math.PI * 2); return up > 0.6 ? back : up > 0.1 ? (Math.abs(x + 0.05) < 0.28 && up < 0.4 ? side.clone().lerp(stripe, 0.5) : side) : up > -0.6 ? side.clone().lerp(belly, 0.5) : belly; };
+  const T = (a, b, c, ca, cb = ca, cc = ca) => B.tri(a, b, c, ca, cb, cc);
+  for (let i = 0; i < prof.length - 1; i++) for (let k = 0; k < N; k++) {
+    const a = ring(prof[i], k), b = ring(prof[i], k + 1), c = ring(prof[i + 1], k + 1), d = ring(prof[i + 1], k);
+    const ca = col(k + 0.5, prof[i][0]);
+    if (i === prof.length - 2) T(a, c, b, ca); else { T(a, c, b, ca); T(a, d, c, ca); }
+  }
+  for (let k = 0; k < N; k++) T(ring(prof[0], k), ring(prof[0], k + 1), V(-0.5, 0, 0), col(k + 0.5, -0.5));
+  // Gabelschwanz
+  const t0 = V(-0.48, 0, 0);
+  T(t0, V(-0.78, 0.2, 0), V(-0.68, 0.02, 0), fin); T(t0, V(-0.68, -0.02, 0), V(-0.78, -0.2, 0), fin);
+  T(t0, V(-0.68, 0.02, 0), V(-0.68, -0.02, 0), fin);
+  // Rücken- und Afterflosse
+  T(V(-0.12, 0.15, 0), V(0.12, 0.14, 0), V(-0.14, 0.27, 0), fin);
+  T(V(-0.3, 0.09, 0), V(-0.14, 0.13, 0), V(-0.36, 0.17, 0), fin);
+  T(V(-0.32, -0.07, 0), V(-0.14, -0.11, 0), V(-0.36, -0.15, 0), fin);
+  // Brustflossen
+  for (const s of [1, -1]) {
+    T(V(0.2, -0.04, s * 0.06), V(0.12, -0.02, s * 0.07), V(0.02, -0.09, s * 0.15), fin);
+    // Auge: heller Ring, dunkle Pupille (leicht vor der Körperfläche)
+    const e = V(0.36, 0.03, s * 0.043), r1 = 0.028, r2 = 0.016;
+    for (let k = 0; k < 5; k++) {
+      const a0 = k / 5 * 6.28, a1 = (k + 1) / 5 * 6.28, P = (a, r, dz) => V(e.x + Math.cos(a) * r, e.y + Math.sin(a) * r, e.z + s * dz);
+      s > 0 ? T(P(a0, r1, 0), P(a1, r1, 0), P(0, 0, 0.004), eyeW) : T(P(a1, r1, 0), P(a0, r1, 0), P(0, 0, 0.004), eyeW);
+      s > 0 ? T(P(a0, r2, 0.005), P(a1, r2, 0.005), P(0, 0, 0.008), eye) : T(P(a1, r2, 0.005), P(a0, r2, 0.005), P(0, 0, 0.008), eye);
+    }
+  }
+}
+// Schwarm im Vertex-Shader: jeder Fisch zieht seinen Kreis, der Schwanz schlägt (Biegung wächst zum Schwanz hin)
+const FISH_T = { value: 0 };
+let fishMat;
+function fishMaterial() {
+  if (fishMat) return fishMat;
+  fishMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.45, metalness: 0.15, side: THREE.DoubleSide });
+  fishMat.onBeforeCompile = sh => {
+    sh.uniforms.uFishT = FISH_T;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uFishT;\nattribute vec4 swim;\nattribute float lenK;')
+      .replace('#include <begin_vertex>', `vec3 p = position;
+float t = uFishT, a = swim.x + t * swim.z, dir = sign(swim.z);
+float tail = clamp(0.25 - p.x, 0.0, 1.2);
+p.z += sin(t * 9.0 * abs(swim.z) + swim.w * 6.3 + p.x * 4.0) * 0.16 * tail * tail;   // Schwanzschlag
+p *= lenK;
+vec3 fw = vec3(-sin(a), 0.0, cos(a)) * dir, sd = vec3(-cos(a), 0.0, -sin(a)) * dir;
+vec3 transformed = vec3(cos(a) * swim.y, sin(t * 2.0 + swim.w * 6.3) * 0.012, sin(a) * swim.y) + fw * p.x + vec3(0.0, p.y, 0.0) + sd * p.z;`);
+  };
+  fishMat.customProgramCacheKey = () => 'fish-swim';
+  return fishMat;
+}
 function fishSwarm(seed) {
-  const g = new THREE.Group(), r = rng(seed), fish = [];
+  const g = new THREE.Group(), r = rng(seed), pal = FISH_PAL[seed % FISH_PAL.length];
   const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false });
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.85, 20).rotateX(-Math.PI / 2), ringMat); ring.position.y = 0.2; g.add(ring);
-  const fm = new THREE.MeshStandardMaterial({ color: 0x1d4a5a, transparent: true, opacity: 0.75, flatShading: true });
-  for (let i = 0; i < 5; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.28, 4).rotateZ(-Math.PI / 2), fm); g.add(f); fish.push({ f, a: r() * 6.28, d: 0.25 + r() * 0.45, s: 0.8 + r() * 0.6 }); }
+  // ein Mesh für den ganzen Schwarm; Bahn, Tempo und Takt je Fisch stehen als Attribut an den Ecken
+  const B = new Nat(), swim = [], lenK = [], n = 6;
+  for (let i = 0; i < n; i++) {
+    const before = B.p.length / 3;
+    fishShape(B, pal);
+    const s = [r() * 6.28, 0.22 + r() * 0.5, (0.7 + r() * 0.6) * (i % 3 === 2 ? -1 : 1), r()], L = 0.24 + r() * 0.1, y = -0.045 + r() * 0.05;
+    for (let k = before; k < B.p.length / 3; k++) { swim.push(...s); lenK.push(L); B.p[k * 3 + 1] += y / L; }
+  }
+  const geo = B.geo();
+  geo.setAttribute('swim', new THREE.Float32BufferAttribute(swim, 4));
+  geo.setAttribute('lenK', new THREE.Float32BufferAttribute(lenK, 1));
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1.1);
+  const school = new THREE.Mesh(geo, fishMaterial()); school.castShadow = false; school.receiveShadow = false; g.add(school);
   g.userData.update = t => {
-    fish.forEach(o => { const a = o.a + t * o.s; o.f.position.set(Math.cos(a) * o.d, 0.05 + Math.sin(t * 3 + o.a) * 0.03, Math.sin(a) * o.d); o.f.rotation.y = -a - Math.PI / 2; });
+    FISH_T.value = t;
     const k = (t * 0.5 + seed * 0.1) % 1; ring.scale.setScalar(0.6 + k * 0.8); ringMat.opacity = 0.4 * (1 - k);
   };
   return g;
@@ -720,19 +791,61 @@ export function createStockpile() {
   return finish(g, 'Dorflager');
 }
 
+// Lagerfeuer: Steinring, Asche, gekreuzte und angelehnte Scheite mit Glut, lebendige Flammenzungen, Funkenflug,
+// flackernder Lichtschein am Boden, Rauch; daneben Bratspieß mit Fisch und ein Sitzstamm
 export function createCampfire() {
-  const g = new THREE.Group(), r = rng(41);
-  g.add(cyl(0.55, 0.6, 0.02, 0x4a3b2a, 12, 0, 0.01, 0));
-  for (let i = 0; i < 11; i++) { const a = i / 11 * Math.PI * 2, s = mesh(new THREE.DodecahedronGeometry(0.11, 0), tint(W.stone, r, 0.3)); s.position.set(Math.cos(a) * 0.42, 0.06, Math.sin(a) * 0.42); s.scale.y = 0.7; s.rotation.set(r() * 3, r() * 3, 0); g.add(s); }
-  for (let i = 0; i < 5; i++) { const l = cyl(0.04, 0.05, 0.5, 0x3a2a1c, 5, 0, 0.1, 0); l.rotation.set(Math.PI / 2 - 0.4, i * 1.25, 0); g.add(l); }
-  g.add(fire(0, 0.08, 0, 1.3));
-  const sm = smoke(7, 2.4, 0.08); sm.position.y = 0.7; g.add(sm);
-  // Spieß mit Fisch
-  for (const s of [-1, 1]) { g.add(cyl(0.02, 0.02, 0.7, W.dark, 4, 0.55 * s, 0.35, 0)); }
-  const spit = cyl(0.015, 0.015, 1.3, W.pale, 4, 0, 0.66, 0); spit.rotation.z = Math.PI / 2; g.add(spit);
-  const fish = mesh(new THREE.ConeGeometry(0.07, 0.32, 5), 0xc9884a); fish.rotation.z = Math.PI / 2; fish.position.set(0.15, 0.62, 0); g.add(fish);
-  const log = cyl(0.09, 0.1, 0.8, 0x9a8a74, 6, 0, 0.09, 0.95); log.rotation.z = Math.PI / 2; g.add(log);
+  const g = new THREE.Group(), r = rng(41), B = new Nat();
+  // Aschebett: unregelmäßige Scheibe, zur Mitte hin schwarz verkohlt
+  const ash = [C3(0x6a645c), C3(0x4a4540), C3(0x1e1b19)];
+  for (let i = 0; i < 14; i++) {
+    const a0 = i / 14 * 6.28, a1 = (i + 1) / 14 * 6.28, R0 = 0.5 + Math.sin(i * 2.3) * 0.04, R1 = 0.5 + Math.sin((i + 1) * 2.3) * 0.04;
+    const m0 = V(Math.cos(a0) * R0 * 0.5, 0.025, Math.sin(a0) * R0 * 0.5), m1 = V(Math.cos(a1) * R1 * 0.5, 0.025, Math.sin(a1) * R1 * 0.5);
+    B.tri(V(0, 0.03, 0), m1, m0, ash[2], ash[1], ash[1]);
+    B.tri(m0, m1, V(Math.cos(a1) * R1, 0.012, Math.sin(a1) * R1), ash[1], ash[1], ash[0]);
+    B.tri(m0, V(Math.cos(a1) * R1, 0.012, Math.sin(a1) * R1), V(Math.cos(a0) * R0, 0.012, Math.sin(a0) * R0), ash[1], ash[0], ash[0]);
+  }
+  // Steinring aus echten Feldsteinen (verschieden groß, rußgeschwärzt zur Glut hin)
+  const pals = [ROCK_PAL[0], ROCK_PAL[1], ROCK_PAL[3]];
+  for (let i = 0; i < 11; i++) {
+    const a = i / 11 * Math.PI * 2 + (r() - 0.5) * 0.2, R = 0.5 + (r() - 0.5) * 0.05, s = 0.1 + r() * 0.04;
+    rockPiece(B, 4100 + i * 7, V(Math.cos(a) * R, s * 0.3, Math.sin(a) * R), s, pals[i % 3], { moss: 0, cuts: 3, detail: 1, squash: 0.75 });
+  }
+  const ring = natMesh(B.geo(), NAT.stone); g.add(ring);
+  // Scheite: zwei gekreuzt am Boden, vier zum Zelt gegeneinander gelehnt; Rinde außen, verkohlte Enden innen
+  const bark = 0x4a3424, char = 0x1c1512, cut = 0xb08a5a;
+  const log = (a, b, rad) => {
+    const d = b.clone().sub(a), L = d.length(), m = a.clone().lerp(b, 0.62);
+    g.add(beamBetweenCyl(a, m, rad, bark)); g.add(beamBetweenCyl(m, b, rad * 0.85, char));
+    const cap = mesh(new THREE.CircleGeometry(rad * 0.95, 6), cut); cap.position.copy(a).addScaledVector(d, -0.002 / L);
+    cap.lookAt(a.clone().addScaledVector(d, -1)); g.add(cap);
+  };
+  log(V(-0.42, 0.05, -0.12), V(0.3, 0.06, 0.08), 0.05); log(V(-0.1, 0.1, 0.4), V(0.08, 0.1, -0.38), 0.048);
+  for (let i = 0; i < 4; i++) {
+    const a = i / 4 * Math.PI * 2 + 0.4;
+    log(V(Math.cos(a) * 0.36, 0.05, Math.sin(a) * 0.36), V(Math.cos(a + 0.3) * 0.04, 0.34, Math.sin(a + 0.3) * 0.04), 0.038);
+  }
+  g.add(embers(16, 0.2, 0.05, 43, 0.04));
+  const f = flames({ outer: [7, 0.62, 0.075], inner: [5, 0.36, 0.05], spread: 0.13, sparks: [14, 1.7], glow: 1.2, seed: 9 });
+  f.position.y = 0.05; g.add(f);
+  const sm = smoke(7, 2.4, 0.08); sm.position.y = 1.0; g.add(sm);
+  // Spieß mit Fisch auf zwei Astgabeln
+  for (const s of [-1, 1]) {
+    g.add(cyl(0.02, 0.025, 0.7, W.dark, 5, 0.62 * s, 0.35, 0));
+    for (const k of [-1, 1]) { const y = cyl(0.012, 0.015, 0.14, W.dark, 4, 0.62 * s + k * 0.035, 0.72, 0); y.rotation.z = -k * 0.5; g.add(y); }
+  }
+  const spit = cyl(0.014, 0.014, 1.4, W.pale, 5, 0, 0.7, 0); spit.rotation.z = Math.PI / 2; g.add(spit);
+  const FB = new Nat(); fishShape(FB, { back: 0x7a4620, side: 0xc8843e, belly: 0xeab872, fin: 0x8a5428, stripe: 0xd89a50 });
+  const fish = natMesh(FB.geo(), NAT.stone, 0.36); fish.position.set(0.12, 0.7, 0); fish.rotation.x = 0.3; g.add(fish);
+  // Sitzstamm
+  const seat = cyl(0.09, 0.1, 0.8, 0x9a8a74, 7, 0, 0.09, 0.95); seat.rotation.z = Math.PI / 2; g.add(seat);
+  for (const s of [-1, 1]) { const c = cyl(0.085, 0.085, 0.01, 0xc9a878, 7, s * 0.405, 0.09, 0.95); c.rotation.z = Math.PI / 2; g.add(c); }
   return finish(g, 'Lagerfeuer');
+}
+// Rundholz zwischen zwei Punkten
+function beamBetweenCyl(a, b, rad, col) {
+  const d = b.clone().sub(a), o = mesh(new THREE.CylinderGeometry(rad, rad, d.length(), 6), col);
+  o.position.copy(a).addScaledVector(d, 0.5); o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+  return o;
 }
 
 export function createWorkbench() {
@@ -767,17 +880,99 @@ export function createGatherer() {
   return finish(g, 'Sammlerhütte');
 }
 
-// Steinbruch: Steinblöcke, Holzgerüst mit Flaschenzug
+// Behauener Fels für den Steinbruch: wie rockPiece, aber mit festen Schnittebenen (Abbaukanten, Stufen)
+// und zufälligen Kluftflächen. Frisch gebrochene Flächen hell, Unterseiten dunkel, oben etwas Bewuchs.
+function hewnRock(B, seed, at, size, pal, fixed, { cuts = 5, sy = 1, moss = 0.3 } = {}) {
+  const r = rng(seed), g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position, o = seed * 3.7;
+  const planes = fixed.map(([x, y, z, d]) => ({ n: V(x, y, z).normalize(), d, cut: true }));
+  for (let i = 0; i < cuts; i++) { const a = r() * 6.28, el = (r() - 0.2) * 1.2; planes.push({ n: V(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el)), d: 0.55 + r() * 0.2 }); }
+  const pos = [], d = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    d.fromBufferAttribute(p, i).normalize();
+    const k = 1 + (noise3(d.x * 1.6 + o, d.y * 1.6, d.z * 1.6) - 0.5) * 0.3 + (noise3(d.x * 4 + o, d.y * 4, d.z * 4) - 0.5) * 0.08;
+    const q = d.clone().multiplyScalar(k);
+    for (const pl of planes) { const t = q.dot(pl.n); if (t > pl.d) q.addScaledVector(pl.n, -(t - pl.d)); }
+    if (q.y < -0.3) q.y = -0.3 - (q.y + 0.3) * 0.1;
+    q.y *= sy; pos.push(q.multiplyScalar(size).add(at));
+  }
+  const base = C3(pal.base), dark = C3(pal.dark), fresh = C3(pal.fresh), mossC = C3(0x5d8a34), lichen = C3(0xa8ab84);
+  const c = new THREE.Color(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), fn = new THREE.Vector3(), ctr = new THREE.Vector3();
+  for (let i = 0; i < pos.length; i += 3) {
+    const a = pos[i], b = pos[i + 1], cc = pos[i + 2];
+    fn.crossVectors(e1.subVectors(b, a), e2.subVectors(cc, a)).normalize();
+    ctr.copy(a).add(b).add(cc).multiplyScalar(1 / 3);
+    const nz = noise3(ctr.x * 1.5 / size + o, ctr.y * 1.5 / size, ctr.z * 1.5 / size);
+    const ly = (ctr.y - at.y) / size;
+    c.copy(base).lerp(dark, sstep(0.2, -0.6, fn.y) * 0.8);
+    c.lerp(dark, Math.max(0, Math.sin(ly * 11 + nz * 2.5)) * 0.2);                         // Gesteinsschichten
+    const nn = fn.clone(); nn.y /= sy; nn.normalize();
+    const pl = planes.find(q => Math.abs(nn.dot(q.n)) > 0.98);
+    if (pl) c.copy(pl.cut ? fresh : base.clone().lerp(fresh, 0.5)).multiplyScalar(pl.cut ? 1 : 0.95 - Math.max(0, -fn.y) * 0.3);                                           // Abbau- und Bruchflächen
+    if (pl?.cut && Math.abs(fn.y) < 0.5 && h3(Math.floor(ctr.x * 9), Math.floor(ctr.y * 9), 3) > 0.86) c.multiplyScalar(0.7);   // Keil- und Bohrspuren
+    c.multiplyScalar(0.92 + h3(ctr.x, ctr.y, ctr.z) * 0.16);
+    if (fn.y > 0.55 && moss > 0 && !pl?.cut) { const m = sstep(0.55, 0.9, fn.y) * sstep(0.4, 0.62, nz + moss * 0.3); if (m > 0) c.lerp(nz > 0.55 ? mossC : lichen, Math.min(0.85, m * 1.2)); }
+    B.tri(a, b, cc, c.clone());
+  }
+  g.dispose();
+}
+// Gesägter Quader mit körniger Oberfläche (Farbe je Dreieck leicht gestreut) und dunkleren Kanten-Streifen
+function ashlar(B, at, w, h, d, ry, hex, seed) {
+  const r = rng(seed), geo = new THREE.BoxGeometry(w, h, d, 2, 1, 2).toNonIndexed(), p = geo.attributes.position, base = C3(hex), c = new THREE.Color();
+  geo.rotateY(ry); geo.translate(at.x, at.y + h / 2, at.z);
+  for (let i = 0; i < p.count; i += 3) {
+    const tri = [0, 1, 2].map(k => V(p.getX(i + k), p.getY(i + k), p.getZ(i + k)));
+    c.copy(base).multiplyScalar(0.9 + r() * 0.18);
+    const top = (tri[0].y + tri[1].y + tri[2].y) / 3 > at.y + h * 0.99;
+    if (!top) c.multiplyScalar(0.93);
+    B.tri(tri[0], tri[1], tri[2], c.clone());
+  }
+  geo.dispose();
+}
+
+// Steinbruch: abgebaute Felswand mit Stufen und Bruchkanten, gestapelte gesägte Quader, Geröll, Holzkran mit Flaschenzug
 export function createQuarry() {
-  const g = new THREE.Group(), r = rng(71);
-  for (let i = 0; i < 7; i++) { const b = box(0.4 + r() * 0.2, 0.3, 0.35, tint(W.stone3, r, 0.2), -0.6 + (i % 4) * 0.42, 0.15 + Math.floor(i / 4) * 0.3, -0.4 + (i > 3 ? 0.1 : 0)); b.rotation.y = (r() - 0.5) * 0.3; g.add(b); }
-  const rock = createRock(73, 0.8); rock.position.set(0.6, 0, 0.5); g.add(rock);
-  const top = V(0.2, 2.1, 0.1);
-  for (const [x, z] of [[-0.6, -0.5], [0.9, -0.4], [0.3, 0.9]]) g.add(beamBetween(V(x, 0, z), top, 0.08, COMMON.beam));
-  g.add(cyl(0.08, 0.08, 0.1, W.iron, 8, top.x, top.y - 0.15, top.z));
-  g.add(rope([top.clone().add(V(0, -0.15, 0)), V(0.25, 1.1, 0.15), V(0.3, 0.8, 0.2)], 0.015));
-  g.add(box(0.3, 0.25, 0.3, W.stone, 0.3, 0.65, 0.2));
-  const pick = box(0.03, 0.5, 0.03, W.pale, -0.9, 0.25, 0.5); pick.rotation.z = 0.5; g.add(pick);
+  const g = new THREE.Group(), r = rng(71), B = new Nat();
+  const WALL = { base: 0x8f8a80, dark: 0x5e5952, fresh: 0xc4beb0 }, WALL2 = { base: 0x9a948a, dark: 0x6d675f, fresh: 0xd0cabc };
+  // Felswand: drei Blöcke, vorn senkrecht abgebaut, oben in Stufen
+  hewnRock(B, 711, V(-0.95, 0.0, -1.1), 0.9, WALL, [[0, 0, 1, 0.42], [0, 1, 0, 0.62], [0.15, 0, 1, 0.5]], { sy: 1.5, moss: 0.6 });
+  hewnRock(B, 712, V(0.1, 0.0, -1.3), 1.1, WALL2, [[0, 0, 1, 0.45], [0, 1, 0, 0.8], [-0.25, 0, 1, 0.5]], { sy: 1.65, moss: 0.5 });
+  hewnRock(B, 715, V(0.15, 0.0, -0.75), 0.62, WALL2, [[0, 0, 1, 0.5], [0, 1, 0, 0.35], [1, 0, 0.2, 0.75]], { cuts: 2, sy: 1.2, moss: 0.2 });
+  hewnRock(B, 713, V(1.15, 0.0, -1.05), 0.85, WALL, [[0, 0, 1, 0.4], [0, 1, 0, 0.55], [-1, 0, 0.5, 0.75]], { sy: 1.4, moss: 0.7 });
+  // halb herausgelöster Block vor der Wand
+  hewnRock(B, 714, V(-0.45, 0.0, -0.45), 0.3, WALL2, [[0, 1, 0, 0.55], [1, 0, 0, 0.6], [-1, 0, 0, 0.6], [0, 0, 1, 0.6]], { cuts: 2, sy: 1, moss: 0 });
+  // gesägte Quader auf Unterlegbalken, zwei Lagen
+  const greys = [0xb8b2a6, 0xa49e94, 0xc6c0b2, 0x968f86];
+  const stack = V(-0.75, 0.06, 0.35);
+  for (let i = 0; i < 5; i++) {
+    const row = i < 3 ? 0 : 1, k = row ? i - 3 : i, x = stack.x + (k - (row ? 0.5 : 1)) * 0.4 + (r() - 0.5) * 0.03;
+    ashlar(B, V(x, stack.y + row * 0.26, stack.z + (r() - 0.5) * 0.04), 0.37, 0.25, 0.3, (r() - 0.5) * 0.12, greys[i % 4], 720 + i);
+  }
+  ashlar(B, V(-0.05, 0, 0.75), 0.42, 0.24, 0.32, 0.5, greys[2], 731);
+  ashlar(B, V(0.4, 0, 0.45), 0.3, 0.18, 0.22, -0.3, greys[3], 732);
+  // Geröll und Splitter am Fuß der Wand
+  const pals = [ROCK_PAL[0], ROCK_PAL[3], ROCK_PAL[1]];
+  for (let i = 0; i < 16; i++) {
+    const x = -1.3 + r() * 2.6, z = -0.5 + r() * 0.45 + (i > 11 ? 0.9 : 0), s = 0.05 + r() * 0.09;
+    rockPiece(B, 7400 + i * 5, V(x, s * 0.2, z), s, pals[i % 3], { moss: 0, cuts: 3, detail: i % 3 ? 0 : 1, squash: 0.6 });
+  }
+  g.add(natMesh(B.geo(), NAT.stone));
+  for (const x of [-0.95, -0.55]) g.add(box(0.08, 0.06, 0.5, COMMON.beam, x + 0.2, 0.03, 0.35));
+  // Holzkran: Dreibein mit Rolle, Seil und hängendem Quader
+  const top = V(0.85, 2.0, 0.1);
+  for (const [x, z] of [[0.3, -0.35], [1.45, -0.25], [0.9, 0.95]]) g.add(beamBetween(V(x, 0, z), top, 0.08, COMMON.beam));
+  const pulley = cyl(0.09, 0.09, 0.06, W.iron, 10, top.x, top.y - 0.16, top.z); pulley.rotation.x = Math.PI / 2; g.add(pulley);
+  g.add(rope([top.clone().add(V(0.08, -0.16, 0)), V(0.93, 1.4, 0.1), V(0.93, 0.98, 0.1)], 0.013));
+  g.add(rope([top.clone().add(V(-0.08, -0.16, 0)), V(0.6, 1.2, 0.35), V(0.4, 0.5, 0.8), V(0.35, 0.12, 0.9)], 0.012));
+  g.add(cyl(0.025, 0.03, 0.25, COMMON.beam, 5, 0.35, 0.1, 0.92));
+  for (const s of [-1, 1]) g.add(rope([V(0.93, 0.98, 0.1), V(0.93 + s * 0.13, 0.84, 0.1)], 0.01));
+  const HB = new Nat(); ashlar(HB, V(0.93, 0.6, 0.1), 0.34, 0.24, 0.26, 0.2, greys[0], 741); g.add(natMesh(HB.geo(), NAT.stone));
+  // Werkzeug: Spitzhacke, Vorschlaghammer, Keile
+  const pick = new THREE.Group(); pick.position.set(-1.05, 0.04, 0.85); pick.rotation.set(0, 0.6, Math.PI / 2 - 0.05);
+  pick.add(box(0.035, 0.6, 0.035, W.pale, 0, 0, 0)); { const hd = box(0.03, 0.03, 0.34, W.iron, 0, 0.29, 0); pick.add(hd); }
+  g.add(pick);
+  const ham = new THREE.Group(); ham.position.set(1.3, 0.05, 0.55); ham.rotation.set(0, -0.4, Math.PI / 2);
+  ham.add(box(0.035, 0.55, 0.035, W.pale, 0, 0, 0)); ham.add(box(0.1, 0.09, 0.16, W.iron, 0, 0.27, 0)); g.add(ham);
+  for (let i = 0; i < 3; i++) { const w = mesh(new THREE.ConeGeometry(0.03, 0.1, 4), W.iron); w.position.set(1.15 + i * 0.07, 0.03, 0.8); w.rotation.z = Math.PI / 2; g.add(w); }
   return finish(g, 'Steinbruch');
 }
 

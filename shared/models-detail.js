@@ -293,11 +293,11 @@ export function createSloop() {
 export function createRowboat() {
   const b = rowboat(rng(3)); b.remove(b.children.at(-1)); b.userData.name = 'Ruderboot';
   const oars = [1, -1].map(s => {
-    const o = new THREE.Group(); o.position.set(0.05, 0.22, s * 0.46); b.add(o);
+    const o = new THREE.Group(); o.position.set(0.05, 0.34, s * 0.44); b.add(o);
     o.add(box(0.04, 0.04, 1.5, W.pale, 0, 0, s * 0.45)); o.add(box(0.03, 0.16, 0.32, W.pale, 0, 0, s * 1.2));
     return [o, s];
   });
-  const man = createPirate(4); man.position.set(0.42, -0.28, 0); man.rotation.y = Math.PI; b.add(man);
+  const man = createPirate(4); man.position.set(0.4, -0.19, 0); man.rotation.y = Math.PI; b.add(man);
   const { legs, knees, arms, rig, head } = man.userData.parts;
   legs.forEach(l => { l.rotation.z = 1.45; }); knees.forEach(k => { k.rotation.z = -1.5; });
   b.userData.update = t => {
@@ -305,19 +305,67 @@ export function createRowboat() {
     oars.forEach(([o, s]) => { o.rotation.y = s * 0.5 * c; o.rotation.x = s * (0.12 + 0.16 * dip); });
     rig.rotation.z = -0.3 * c; arms.forEach(a => { a.rotation.z = 1.0 + 0.45 * c; a.rotation.x = 0; });
     head.rotation.z = 0.15 * c;
-    b.rotation.z = Math.sin(t * 1.2) * 0.04 + Math.max(0, -dip) * 0.02; b.position.y = Math.sin(t * 1.5) * 0.02;
+    b.rotation.z = Math.sin(t * 1.2) * 0.025 + Math.max(0, -dip) * 0.015; b.position.y = Math.sin(t * 1.5) * 0.02;
   };
   return b;
 }
 
 /* ---------- Ruderboot ---------- */
 
+// Rumpf außen: blaugrüner Farbgang oben, Planken darunter. Innen eine Holzauskleidung, deren Boden (Bodenbretter)
+// über der Wasserlinie liegt – so steht im Boot kein Wasser, auch wenn es im Meer schwimmt.
 export function rowboat(r) {
-  const H = makeHull({ L: 2.4, W: 0.5, D: 0.32, deck: 0.18, bowRise: 0.12, sternRise: 0.08, transom: 0.7, nS: 16, nP: 8,
-    color: (c, x, y) => c.set(y > 0.1 ? 0x3c6f6a : Math.floor((y + 1) / 0.1) % 2 ? 0x8a5a33 : 0x7a4e2c) });
-  const g = new THREE.Group(); g.add(H.mesh);
-  for (const x of [-0.4, 0.4]) g.add(box(0.12, 0.04, 0.85, W.pale, x, 0.05, 0));
-  const oar = box(1.8, 0.04, 0.07, W.pale, 0.1, 0.18, 0.2); oar.rotation.y = 0.2; g.add(oar);
+  const FLOOR = 0.07, IX = 0.96, IZ = 0.88;
+  const H = makeHull({ L: 2.4, W: 0.5, D: 0.3, deck: 0.28, bowRise: 0.12, sternRise: 0.08, transom: 0.7, nS: 16, nP: 8,
+    color: (c, x, y) => c.set(y > 0.19 ? 0x3c6f6a : y > 0.15 ? 0x2a4a46 : Math.floor((y + 1) / 0.1) % 2 ? 0x8a5a33 : 0x7a4e2c) });
+  const body = new THREE.Group(); body.add(H.mesh);
+  // Innenauskleidung: Rumpfgeometrie nach innen versetzt, alles unter FLOOR wird zum ebenen Bodenbelag
+  const lin = H.mesh.geometry.clone(), P = lin.attributes.position, C = lin.attributes.color, c = new THREE.Color();
+  for (let i = 0; i < P.count; i++) P.setXYZ(i, P.getX(i) * IX, Math.max(FLOOR, P.getY(i)), P.getZ(i) * IZ);
+  for (let i = 0; i < P.count; i += 3) {
+    const x = (P.getX(i) + P.getX(i + 1) + P.getX(i + 2)) / 3, y = (P.getY(i) + P.getY(i + 1) + P.getY(i + 2)) / 3, z = (P.getZ(i) + P.getZ(i + 1) + P.getZ(i + 2)) / 3;
+    if (y < FLOOR + 0.002) c.set(Math.floor((z + 1) / 0.075) % 2 ? 0x9a7048 : 0x8a6240);                   // Bodenbretter längs
+    else c.set(Math.floor((y + 1) / 0.055) % 2 ? 0xa87b4c : 0x956a40);                                       // Innenplanken
+    c.multiplyScalar(0.94 + ((Math.sin(x * 37.1 + z * 11.3) + 1) * 0.04));
+    for (let k = 0; k < 3; k++) C.setXYZ(i + k, c.r, c.g, c.b);
+  }
+  lin.computeVertexNormals();
+  const lining = new THREE.Mesh(lin, vcMat({ side: THREE.DoubleSide })); lining.castShadow = lining.receiveShadow = true; body.add(lining);
+  // Höhe und Breite der Innenwand an einer Stelle
+  const zIn = (x, y) => H.zAt(x / IX, y) * IZ, topIn = x => H.top(x / IX);
+  // Dollbord: Leiste über der Fuge von Außenhaut und Auskleidung
+  const n = 16;
+  for (const sd of [1, -1]) for (let i = 0; i < n; i++) {
+    const x0 = -1.12 + i / n * 2.24, x1 = -1.12 + (i + 1) / n * 2.24;
+    const a = new THREE.Vector3(x0, H.top(x0) + 0.012, sd * (H.zAt(x0, H.top(x0)) + zIn(x0, topIn(x0))) / 2);
+    const b2 = new THREE.Vector3(x1, H.top(x1) + 0.012, sd * (H.zAt(x1, H.top(x1)) + zIn(x1, topIn(x1))) / 2);
+    const rail = box(a.distanceTo(b2) + 0.01, 0.03, 0.05, W.dark); rail.position.copy(a).lerp(b2, 0.5);
+    rail.rotation.y = -Math.atan2(b2.z - a.z, b2.x - a.x); rail.rotation.z = Math.atan2(b2.y - a.y, Math.hypot(b2.x - a.x, b2.z - a.z)); body.add(rail);
+  }
+  // Spanten: gebogene Rippen an der Innenwand, quer über den Boden verbunden
+  for (const x of [-0.75, -0.45, -0.15, 0.15, 0.45, 0.72]) {
+    const w = zIn(x, FLOOR + 0.01);
+    body.add(box(0.035, 0.016, w * 2, W.mid, x, FLOOR + 0.008, 0));
+    for (const sd of [1, -1]) {
+      const pts = [0, 0.35, 0.7, 1].map(t => { const y = FLOOR + t * (topIn(x) - FLOOR - 0.01); return new THREE.Vector3(x, y, sd * (zIn(x, y) - 0.012)); });
+      for (let k = 0; k < pts.length - 1; k++) {
+        const a = pts[k], b2 = pts[k + 1], rib = box(0.035, a.distanceTo(b2) + 0.01, 0.022, W.mid);
+        rib.position.copy(a).lerp(b2, 0.5); rib.rotation.x = -Math.atan2(b2.z - a.z, b2.y - a.y); body.add(rib);
+      }
+    }
+  }
+  // Ruderbänke (Duchten) mit Knie-Stützen, Heckbank, Bugbrett
+  for (const [x, y] of [[-0.42, 0.2], [0.4, 0.2]]) {
+    const w = zIn(x, y + 0.02) * 2; body.add(box(0.15, 0.03, w, W.pale, x, y, 0));
+    for (const sd of [1, -1]) body.add(box(0.03, y - FLOOR, 0.03, W.mid, x, (y + FLOOR) / 2, sd * w * 0.3));
+  }
+  { const x = -0.95, y = 0.21, w = zIn(x, y) * 2; body.add(box(0.22, 0.03, w, W.pale, x, y, 0)); }
+  { const x = 0.95, y = 0.24, w = zIn(x, y) * 2; body.add(box(0.12, 0.03, w, W.pale, x, y, 0)); }
+  // Dollen für die Riemen
+  for (const sd of [1, -1]) for (const x of [0.05]) body.add(box(0.02, 0.06, 0.02, W.iron, x, H.top(x) + 0.05, sd * zIn(x, H.top(x))));
+  bake(body);
+  const g = new THREE.Group(); g.add(body);
+  const oar = box(1.8, 0.04, 0.07, W.pale, 0.1, FLOOR + 0.04, 0.12); oar.rotation.y = 0.12; g.add(oar);
   return g;
 }
 

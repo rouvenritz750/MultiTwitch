@@ -97,6 +97,135 @@ export function fire(x = 0, y = 0, z = 0, s = 1) {
   return g;
 }
 
+/* ---------- Echtes Feuer: Flammenzungen, Funken, Glut ---------- */
+// Alle Feuer teilen sich drei Materialien; Flackern und Funkenflug laufen im Vertex-Shader (kein JavaScript je Flamme).
+const FIRE_T = { value: 0 };
+const fireMats = {};
+function fireMat(kind) {
+  if (fireMats[kind]) return fireMats[kind];
+  const m = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: kind === 'add' ? THREE.AdditiveBlending : THREE.NormalBlending, toneMapped: false });
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uFireT = FIRE_T;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uFireT;\nattribute vec4 fl;\nvarying float vFade;')
+      .replace('#include <begin_vertex>', `vec3 transformed = vec3(position); vFade = 1.0;
+float ph = fl.x, s = fl.y, amp = fl.z, t = uFireT;
+if (fl.w < 0.5) {            // Flammenzunge: Spitze schlägt seitlich aus und zuckt in die Höhe
+  float s2 = s * s;
+  transformed.x += (sin(t * 8.3 + ph + s * 4.0) * 0.6 + sin(t * 13.1 + ph * 2.3) * 0.4) * amp * s2;
+  transformed.z += (cos(t * 7.1 + ph * 1.7 + s * 3.0) * 0.6 + sin(t * 11.7 + ph) * 0.4) * amp * s2;
+  transformed.y += (0.55 * sin(t * 10.0 + ph * 3.1) + 0.3 * sin(t * 17.0 + ph)) * amp * 1.4 * s;
+} else if (fl.w < 1.5) {     // Funke: steigt auf, treibt ab, verglüht
+  float k = fract(t * amp + ph);
+  transformed.y += k * s;
+  transformed.x += sin(ph * 12.9 + k * 5.0) * 0.3 * s * k;
+  transformed.z += cos(ph * 7.3 + k * 4.0) * 0.3 * s * k;
+  vFade = (1.0 - k) * smoothstep(0.0, 0.08, k);
+} else {                     // Lichtschein am Boden flackert
+  vFade = 0.8 + 0.12 * sin(t * 9.0 + ph) + 0.08 * sin(t * 23.0);
+}`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vFade;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vFade;');
+  };
+  m.customProgramCacheKey = () => 'fire-' + kind;
+  return (fireMats[kind] = m);
+}
+let emberMat;
+const emberMaterial = () => emberMat ||= new THREE.MeshStandardMaterial({ color: 0x3a1a0c, emissive: 0xff5a14, emissiveIntensity: 1.6, flatShading: true, roughness: 1 });
+
+class FireGeo {
+  constructor() { this.p = []; this.c = []; this.f = []; }
+  v(x, y, z, c, f) { this.p.push(x, y, z); this.c.push(...c); this.f.push(...f); }
+  geo() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 4));
+    g.setAttribute('fl', new THREE.Float32BufferAttribute(this.f, 4));
+    g.computeBoundingSphere(); g.boundingSphere.radius *= 1.4;
+    return g;
+  }
+}
+// Eine Flammenzunge: unten bauchig, oben spitz, leicht gebogen; Farbe je Ring (unten → Spitze)
+function tongue(B, x, z, h, r, lean, ph, amp, cols, sides = 5) {
+  const rings = 4, pts = [];
+  for (let i = 0; i <= rings; i++) {
+    const s = i / rings, rad = i === rings ? 0 : r * Math.pow(Math.sin(Math.PI * (0.18 + s * 0.82)), 0.9) * (1 - s * 0.35);
+    const cx = x + lean.x * s * s * h, cz = z + lean.z * s * s * h, y = s * h, ring = [];
+    for (let k = 0; k < sides; k++) {
+      const a = k / sides * Math.PI * 2 + ph + s * 1.2;
+      ring.push([cx + Math.cos(a) * rad, y, cz + Math.sin(a) * rad * 0.85]);
+    }
+    pts.push({ s, ring, c: cols(s) });
+  }
+  for (let i = 0; i < rings; i++) for (let k = 0; k < sides; k++) {
+    const A = pts[i], Bp = pts[i + 1], k1 = (k + 1) % sides;
+    const put = (P, kk) => B.v(...P.ring[kk], P.c, [ph, P.s, amp, 0]);
+    put(A, k); put(A, k1); put(Bp, k1);
+    put(A, k); put(Bp, k1); put(Bp, k);
+  }
+}
+const lerp4 = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+/**
+ * Lagerfeuer-/Fackelflammen. opts: outer/inner [Anzahl, Höhe, Radius], spread (Abstand der Zungen von der Mitte),
+ * sparks [Anzahl, Steighöhe], glow (Radius des Lichtscheins am Boden, 0 = keiner), seed.
+ */
+export function flames({ outer = [5, 0.5, 0.08], inner = [3, 0.3, 0.05], spread = 0.08, sparks = [8, 1], glow: glowR = 0, seed = 1 } = {}) {
+  const r = rng(seed), O = new FireGeo(), I = new FireGeo(), A = new FireGeo();
+  const RED = [0.8, 0.12, 0.03, 0], ORG = [1.0, 0.45, 0.06, 0.95], DEEP = [0.92, 0.24, 0.04, 0.9];
+  const YEL = [1.0, 0.8, 0.22, 0.95], WHITE = [1.0, 0.95, 0.7, 1], GOLD = [1.0, 0.6, 0.1, 0.1];
+  const outerCol = s => s < 0.45 ? lerp4(DEEP, ORG, s / 0.45) : lerp4(ORG, RED, (s - 0.45) / 0.55);
+  const innerCol = s => s < 0.35 ? lerp4(WHITE, YEL, s / 0.35) : lerp4(YEL, GOLD, (s - 0.35) / 0.65);
+  const [no, ho, ro] = outer, [ni, hi, ri] = inner;
+  // Kranz aus schmalen, nach außen geneigten Zungen, dazu eine hohe in der Mitte
+  for (let i = 0; i < no; i++) {
+    const a = i / no * Math.PI * 2 + r() * 0.6, d = spread * (0.7 + r() * 0.5), h = ho * (0.5 + r() * 0.5);
+    const lean = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(0.08 + r() * 0.12);
+    tongue(O, Math.cos(a) * d, Math.sin(a) * d, h, ro * (0.7 + r() * 0.4), lean, r() * 6.28, h * 0.2, outerCol);
+  }
+  tongue(O, 0, 0, ho * 1.1, ro * 1.4, new THREE.Vector3(), r() * 6.28, ho * 0.16, outerCol, 6);
+  tongue(O, spread * 0.3, -spread * 0.2, ho * 0.85, ro * 1.1, new THREE.Vector3(0.1, 0, -0.05), r() * 6.28, ho * 0.2, outerCol);
+  for (let i = 0; i < ni; i++) {
+    const a = i / ni * Math.PI * 2 + r(), d = spread * 0.45 * (0.3 + r() * 0.7), h = hi * (0.7 + r() * 0.5);
+    tongue(I, Math.cos(a) * d, Math.sin(a) * d, h, ri * (0.8 + r() * 0.4), new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(0.06), r() * 6.28, h * 0.18, innerCol, 4);
+  }
+  const [ns, rise] = sparks, sz = ro * 0.2;
+  for (let i = 0; i < ns; i++) {
+    const x = (r() - 0.5) * spread * 2, z = (r() - 0.5) * spread * 2, y = ho * (0.3 + r() * 0.4), ph = r(), sp = 0.35 + r() * 0.45;
+    const c = r() > 0.5 ? [1, 0.7, 0.2, 1] : [1, 0.42, 0.08, 1], f = [ph, rise * (0.6 + r() * 0.6), sp, 1];
+    A.v(x - sz, y, z, c, f); A.v(x + sz, y, z, c, f); A.v(x, y + sz * 2.5, z, c, f);
+  }
+  if (glowR > 0) {
+    const n = 18, cc = [1, 0.45, 0.12, 0.3], ce = [1, 0.35, 0.08, 0], f = [r() * 6, 0, 0, 2];
+    for (let i = 0; i < n; i++) {
+      const a0 = i / n * Math.PI * 2, a1 = (i + 1) / n * Math.PI * 2;
+      A.v(0, 0.012, 0, cc, f); A.v(Math.cos(a1) * glowR, 0.012, Math.sin(a1) * glowR, ce, f); A.v(Math.cos(a0) * glowR, 0.012, Math.sin(a0) * glowR, ce, f);
+    }
+  }
+  const g = new THREE.Group(); g.userData.noBounds = true;
+  // Reihenfolge: Außenflammen, darüber der gelbe Kern (scheint durch), zuletzt Funken und Schein (additiv)
+  const mo = new THREE.Mesh(O.geo(), fireMat('normal')), mi = new THREE.Mesh(I.geo(), fireMat('normal')), ma = new THREE.Mesh(A.geo(), fireMat('add'));
+  mo.renderOrder = 2; mi.renderOrder = 3; ma.renderOrder = 4; g.add(mo, mi);
+  if (A.p.length) g.add(ma);
+  g.userData.update = t => { FIRE_T.value = t; if (emberMat) emberMat.emissiveIntensity = 1.5 + Math.sin(t * 5.3) * 0.25 + Math.sin(t * 12.7) * 0.15; };
+  return g;
+}
+// Glutstücke (unregelmäßige Brocken, ein Mesh, glimmen mit dem Feuer)
+export function embers(n, R, y = 0, seed = 2, size = 0.035) {
+  const r = rng(seed), parts = [];
+  for (let i = 0; i < n; i++) {
+    const geo = new THREE.OctahedronGeometry(size * (0.6 + r() * 0.8), 0), a = r() * Math.PI * 2, d = Math.sqrt(r()) * R;
+    geo.scale(1, 0.6, 1); geo.rotateY(r() * 3); geo.translate(Math.cos(a) * d, y, Math.sin(a) * d);
+    parts.push(geo);
+  }
+  const P = [];
+  for (const g of parts) P.push(...g.attributes.position.array);
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, emberMaterial()); m.castShadow = false; m.receiveShadow = true;
+  return m;
+}
+
 let jollyTex;
 export function jollyRoger() {
   if (jollyTex) return jollyTex;
@@ -382,10 +511,24 @@ export function createChest(seed = 4) {
   return g;
 }
 export function createTorch(h = 0.9) {
-  const g = new THREE.Group();
-  g.add(cyl(0.025, 0.035, h, W.dark, 5, 0, h / 2, 0));
-  g.add(cyl(0.07, 0.045, 0.1, W.iron, 6, 0, h + 0.03, 0));
-  g.add(fire(0, h + 0.06, 0, 0.6));
+  const g = new THREE.Group(), r = rng(7);
+  // Stiel: leicht krummer Ast, oben dünner
+  const stick = mesh(new THREE.CylinderGeometry(0.024, 0.032, h, 6, 3), 0x5a3a22); stick.position.y = h / 2;
+  const sp = stick.geometry.attributes.position;
+  for (let i = 0; i < sp.count; i++) { const y = sp.getY(i) / h; sp.setX(i, sp.getX(i) + Math.sin(y * 4) * 0.008); }
+  stick.geometry.computeVertexNormals(); g.add(stick);
+  // Tuchwicklung am Kopf: schräg gewickelte, nach oben verkohlte Lagen
+  const cloth = [0x9a8460, 0x7d6a4a, 0x5a4632, 0x3a2e24, 0x231c18];
+  for (let i = 0; i < 5; i++) {
+    const rad = 0.044 + Math.sin(i / 4 * Math.PI) * 0.012;
+    const band = mesh(new THREE.CylinderGeometry(rad, rad * 1.04, 0.05, 7), cloth[i]);
+    band.position.set((r() - 0.5) * 0.006, h - 0.07 + i * 0.038, (r() - 0.5) * 0.006); band.rotation.set((r() - 0.5) * 0.35, r() * 3, (r() - 0.5) * 0.35); g.add(band);
+  }
+  const tail = box(0.012, 0.07, 0.03, cloth[1], 0.047, h - 0.1, 0); tail.rotation.z = -0.2; g.add(tail);   // loses Tuchende
+  bake(g);
+  g.add(embers(7, 0.035, h + 0.115, 11, 0.022));
+  const f = flames({ outer: [4, 0.26, 0.045], inner: [3, 0.15, 0.028], spread: 0.025, sparks: [6, 0.55], seed: 5 });
+  f.position.y = h + 0.11; g.add(f);
   g.userData.name = 'Fackel';
   return collectUpdates(g);
 }
