@@ -85,7 +85,7 @@ export function renderHud() {
 function renderQuest() {
   const q = QUESTS[G.state.quest];
   if (!q || G.state.hideQuest) { setHtml($('quest'), q ? `<button class="qtoggle" data-act="quest">Ziele zeigen</button>` : ''); return; }
-  setHtml($('quest'), `<button class="x" data-act="quest" title="Ziele ausblenden" aria-label="Ziele ausblenden">×</button><small>Ziel ${G.state.quest + 1} von ${QUESTS.length}</small><b>${q.text}</b><p>${q.hint}</p>`);
+  setHtml($('quest'), `<button class="x" data-act="quest" title="Ziele ausblenden" aria-label="Ziele ausblenden">×</button><small>Ziel ${G.state.quest + 1} von ${QUESTS.length}</small><b>${q.text}</b><p>${G.touch && q.touch || q.hint}</p>`);
 }
 
 /* ---------- Schnellleiste ---------- */
@@ -139,7 +139,7 @@ function renderInv() {
     }).join('');
   }).join('');
   setHtml($('w-inv'), `<button class="x" data-act="close" aria-label="Schließen">×</button>
-    <div class="cols"><div><h3>Rucksack</h3><small class="dim">Werkzeug anklicken: in die Hand · Essen anklicken: essen${lagerHere ? ' · am Lager: Rohstoffe einlagern' : ''}</small>
+    <div class="cols"><div><h3>Rucksack</h3><small class="dim">Werkzeug ${G.k('anklicken', 'antippen')}: in die Hand · Essen ${G.k('anklicken', 'antippen')}: essen${lagerHere ? ' · am Lager: Rohstoffe einlagern' : ''}</small>
       ${itemGrid(G.state.inv, lagerHere ? 'put' : 'use')}
       <h3>Dorflager ${lagerHere ? '' : '<small class="dim">(nur am Lager entnehmen)</small>'}</h3>
       ${lagerHere ? '<div class="two"><button class="plank tool" data-act="putall">Rohstoffe einlagern</button><button class="plank tool" data-act="takefood">Essen nehmen</button></div>' : ''}
@@ -175,7 +175,7 @@ function renderBuild() {
       ${lock ? `<small class="bad">${lock}</small>` : costHtml(cost)}<small class="info">${d.info}</small></button>`;
   }).join('');
   setHtml($('w-build'), `<button class="x" data-act="close" aria-label="Schließen">×</button><h3>Bauen</h3>
-    <small class="dim">Gebäude wählen, dann mit der Maus einen Platz zeigen: grün = passt. Klick setzt, R dreht, Esc bricht ab. Shift gedrückt: mehrere bauen.</small>
+    <small class="dim">${G.k('Gebäude wählen, dann mit der Maus einen Platz zeigen: grün = passt. Klick setzt, R dreht, Esc bricht ab. Shift gedrückt: mehrere bauen.', 'Gebäude wählen: die Vorschau steht vor deiner Figur. Boden antippen verschiebt sie, grün = passt. ✓ setzt, ⟳ dreht, ✕ bricht ab.')}</small>
     <div class="cards">${cards}</div>`);
 }
 
@@ -254,7 +254,7 @@ function renderBld() {
   if (d.station) extra += `<p>Werkstatt: Rezepte „${STATIONS[d.station]}“ im Handwerk-Fenster.</p><button class="plank tool" data-act="inv">Handwerk öffnen</button>`;
   if (b.type === 'werft') {
     const cost = G.costOf(SHIP_COST, false, true);
-    extra += G.state.ship ? '<p class="ok">Dein Schiff ist fertig. E am Steg im Hafen öffnet die Seekarte.</p>'
+    extra += G.state.ship ? `<p class="ok">Dein Schiff ist fertig. ${G.k('E', 'Benutzen')} am Steg im Hafen öffnet die Seekarte.</p>`
       : `<p>Schaluppe bauen: ${costHtml(cost)}</p><button class="plank tool" data-act="ship">Schiff bauen</button>`;
   }
   if (b.type === 'lager') extra += `<button class="plank tool" data-act="lagerinv">Vorräte öffnen</button>`;
@@ -266,7 +266,7 @@ function renderBld() {
 
 export function showDeath(lostText, cb) {
   const d = $('death');
-  d.querySelector('p').innerHTML = `Ein Teil deines Rucksacks liegt am Unglücksort${lostText ? `: ${lostText}` : ''}. Hol ihn dir zurück (E am Beutel)!`;
+  d.querySelector('p').innerHTML = `Ein Teil deines Rucksacks liegt am Unglücksort${lostText ? `: ${lostText}` : ''}. Hol ihn dir zurück (${G.k('E', 'Benutzen')} am Beutel)!`;
   d.hidden = false;
   d.querySelector('button').onclick = () => { d.hidden = true; cb(); };
 }

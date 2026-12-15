@@ -50,24 +50,24 @@ export const HOUSE = [
   { name: 'Kapitänshaus', model: 'captain', pop: 14, tier: 4, cost: { holz: 36, stein: 24, eisen: 6, gold: 5 } },
 ];
 
-// Ziele für die ersten Schritte. check(g) bekommt die Spiel-Schnittstelle (have, built, tier, …)
+// Ziele für die ersten Schritte (touch: Hinweis für die Handy-Bedienung). check(g) bekommt die Spiel-Schnittstelle (have, built, tier, …)
 export const QUESTS = [
-  { text: 'Sammle 4 Äste und 3 Steine', hint: 'Büsche und Kiesel am Strand: hingehen, Leertaste oder Klick.', check: g => g.have('ast') >= 4 && g.have('stein') >= 3, xp: 10 },
+  { text: 'Sammle 4 Äste und 3 Steine', hint: 'Büsche und Kiesel am Strand: hingehen, Leertaste oder Klick.', touch: 'Büsche und Kiesel am Strand: hingehen und ⚒ drücken oder antippen.', check: g => g.have('ast') >= 4 && g.have('stein') >= 3, xp: 10 },
   { text: 'Sammle 4 Fasern', hint: 'Hohes Gras und Bananenstauden geben Fasern.', check: g => g.have('fasern') >= 4, xp: 10 },
-  { text: 'Baue eine Steinaxt', hint: 'I oder Tab öffnet Inventar und Handwerk.', check: g => g.have('steinaxt') > 0, xp: 15 },
+  { text: 'Baue eine Steinaxt', hint: 'I oder Tab öffnet Inventar und Handwerk.', touch: 'Der Knopf 🎒 öffnet Inventar und Handwerk.', check: g => g.have('steinaxt') > 0, xp: 15 },
   { text: 'Fälle Palmen: 10 Holz', hint: 'Mit der Axt in der Hand Palmen und Bäume fällen.', check: g => g.have('holz') >= 10, xp: 15 },
-  { text: 'Iss etwas', hint: 'Beeren, Bananen und Kokosnüsse: F isst, oder in der Leiste anklicken.', check: g => g.stat('eaten') > 0, xp: 10 },
-  { text: 'Baue ein Lagerfeuer', hint: 'B öffnet das Baumenü. Platz wählen, Klick setzt.', check: g => g.built('feuer'), xp: 20 },
+  { text: 'Iss etwas', hint: 'Beeren, Bananen und Kokosnüsse: F isst, oder in der Leiste anklicken.', touch: 'Beeren, Bananen und Kokosnüsse: Knopf 🍖 oder in der Leiste antippen.', check: g => g.stat('eaten') > 0, xp: 10 },
+  { text: 'Baue ein Lagerfeuer', hint: 'B öffnet das Baumenü. Platz wählen, Klick setzt.', touch: 'Knopf 🔨 öffnet das Baumenü. Boden antippen wählt den Platz, ✓ setzt.', check: g => g.built('feuer'), xp: 20 },
   { text: 'Baue eine Steinhacke und brich 8 Stein', hint: 'Mit der Hacke Felsen abbauen.', check: g => g.have('steinhacke') > 0 && g.have('stein') >= 8, xp: 20 },
   { text: 'Baue ein Zelt', hint: 'Zelte bringen Bewohner ins Dorf.', check: g => g.built('zelt'), xp: 25 },
   { text: 'Baue eine Werkbank und eine Sammlerhütte', hint: 'In der Sammlerhütte arbeitet ein Bewohner für dich.', check: g => g.built('werkbank') && g.built('sammler'), xp: 30 },
   { text: 'Fange einen Fisch und brate ihn', hint: 'Angel an der Werkbank bauen, an Fischschwärmen im Wasser angeln, am Feuer braten.', check: g => g.stat('bratfisch') > 0, xp: 30 },
-  { text: 'Erreiche das Zeltdorf', hint: 'Dorf-Knopf oben (V): Bewohner, Gebäude und Rohstoffe für den Aufstieg.', check: g => g.tier() >= 2, xp: 40 },
+  { text: 'Erreiche das Zeltdorf', hint: 'Dorf-Knopf oben (V): Bewohner, Gebäude und Rohstoffe für den Aufstieg.', touch: 'Menü ☰ → Dorf: Bewohner, Gebäude und Rohstoffe für den Aufstieg.', check: g => g.tier() >= 2, xp: 40 },
   { text: 'Schmelze einen Eisenbarren', hint: 'Eisenadern am Berg (Hacke), Holzkohle am Feuer, dann die Schmiede.', check: g => g.stat('eisen') > 0, xp: 40 },
   { text: 'Schmiede ein Eisenwerkzeug', hint: 'Eisenaxt, Eisenhacke oder Entersäbel.', check: g => ['eisenaxt', 'eisenhacke', 'saebel'].some(k => g.have(k) > 0), xp: 40 },
   { text: 'Erreiche das Hüttendorf', hint: 'Mehr Bewohner, eine Schmiede und Rohstoffe für den Aufstieg.', check: g => g.tier() >= 3, xp: 60 },
-  { text: 'Baue eine Werft und ein Schiff', hint: 'Die Werft muss am Wasser stehen. E an der Werft baut das Schiff.', check: g => g.ship(), xp: 60 },
-  { text: 'Segle zu einer anderen Insel', hint: 'E am Steg im Hafen öffnet die Seekarte.', check: g => g.stat('voyages') > 0, xp: 80 },
+  { text: 'Baue eine Werft und ein Schiff', hint: 'Die Werft muss am Wasser stehen. E an der Werft baut das Schiff.', touch: 'Die Werft muss am Wasser stehen. „Benutzen“ an der Werft baut das Schiff.', check: g => g.ship(), xp: 60 },
+  { text: 'Segle zu einer anderen Insel', hint: 'E am Steg im Hafen öffnet die Seekarte.', touch: '„Benutzen“ am Steg im Hafen öffnet die Seekarte.', check: g => g.stat('voyages') > 0, xp: 80 },
   { text: 'Erreiche die Hafenstadt', hint: 'Taverne und Werft, viele Bewohner.', check: g => g.tier() >= 4, xp: 100 },
   { text: 'Erreiche die Piratenhauptstadt', hint: 'Ein Kanonen-Fort schützt die Bucht.', check: g => g.tier() >= 5, xp: 200 },
 ];
