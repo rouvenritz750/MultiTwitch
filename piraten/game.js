@@ -16,6 +16,7 @@ import * as V from './village.js';
 import { enemies, updateEnemies, nightSpawner, raidUpdate, towersUpdate, enemyInFront, damageEnemy } from './enemies.js';
 import { placeShip, startVoyage, updateSea, sailing } from './sea.js';
 import * as UI from './ui.js';
+import { detectTouch, setTouchMode, initTouch, updateTouchHud } from './touch.js';
 
 /* ---------- Spielstand ---------- */
 
@@ -85,9 +86,11 @@ G.plunder = frac => {
 G.gainXp = (n, pos) => {
   const L = G.level(); S().xp += n;
   if (pos) UI.floatText(`+${n} Ruhm`, pos.clone().setY(pos.y + 1.8), `+${n} <img class="ico" src="icons/ruhm.svg" alt="Ruhm">`);
-  if (G.level() > L) { UI.message(`Stufe ${G.level()}! Neuer Skillpunkt (K: Skills)`, 3500); G.fx.play('confetti', G.player.pos.clone().setY(G.player.pos.y + 1.2), { scale: 0.3 }); }
+  if (G.level() > L) { UI.message(`Stufe ${G.level()}! Neuer Skillpunkt (${G.k('K', 'Menü ☰')}: Skills)`, 3500); G.fx.play('confetti', G.player.pos.clone().setY(G.player.pos.y + 1.2), { scale: 0.3 }); }
 };
 G.msg = (t, ms) => UI.message(t, ms);
+// Texte je nach Bedienung: G.k('Leertaste', 'Knopf ⚒')
+G.k = (desk, touch) => G.touch ? touch : desk;
 G.float = (t, p, h) => UI.floatText(t, p, h);
 G.population = V.population;
 G.lagerPos = V.lagerPos;
@@ -104,13 +107,17 @@ G.lightSources = () => {
   for (const b of S().buildings) if (BUILDS[b.type].light) out.push({ p: V.centerOf(b.type, b.i, b.j).setY(ISLAND.plateau + 1.2), k: 1.2, d: 16 });
   return out;
 };
-G.arrived = isl => { G.player.isl = isl; UI.message(`Angekommen: ${G.isles[isl].def.name}. E am Steg: zurücksegeln.`, 3500); save(); };
+G.arrived = isl => { G.player.isl = isl; UI.message(`Angekommen: ${G.isles[isl].def.name}. ${G.k('E', 'Benutzen')} am Steg: zurücksegeln.`, 3500); save(); };
 
 /* ---------- Szene ---------- */
 
 const canvas = document.getElementById('view');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+setTouchMode(detectTouch());
+// Handy/Tablet: Auflösung begrenzen (Desktop bleibt bei bis zu 2)
+const MOBILE = G.touch;
+const maxRatio = () => G.lowRes ? 1 : MOBILE ? 1.5 : 2;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, maxRatio()));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -119,6 +126,11 @@ const camera = new THREE.PerspectiveCamera(50, 1, 0.2, 1500);
 Object.assign(G, { renderer, scene, camera });
 G.fx = createFxLayer(scene);
 buildWorld();
+if (MOBILE) {
+  // am Handy: kleinere Schattenkarte; hinter dem Nebel (endet bei 420) muss nichts mehr gezeichnet werden
+  G.sun.shadow.mapSize.set(1024, 1024);
+  camera.far = 480; camera.updateProjectionMatrix();
+}
 
 /* ---------- Spielfigur ---------- */
 
@@ -227,8 +239,9 @@ function placeCamera(dt) {
 
 /* ---------- Eingabe ---------- */
 
-// Eingabezustand: Tastatur und Maus schreiben hier hinein (eine Touch-Steuerung kann später dasselbe tun)
+// Eingabezustand: Tastatur und Maus schreiben hier hinein, die Touch-Steuerung (touch.js) in `tin`
 const input = { x: 0, y: 0, run: false, action: false };
+const tin = { joy: false, x: 0, y: 0, run: false, action: false, buildAt: null };
 const keys = new Set();
 const typing = e => e.target.closest?.('input, textarea, select');
 addEventListener('keydown', e => {
@@ -249,24 +262,27 @@ addEventListener('keydown', e => {
   else if (/^[1-9]$/.test(k)) UI.useSlot(UI.hotbarItems()[+k - 1]);
 });
 addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
-addEventListener('blur', () => { keys.clear(); input.action = false; });
+addEventListener('blur', () => { keys.clear(); input.action = false; tin.action = false; });
 function readKeys() {
   const kd = (...a) => a.some(x => keys.has(x));
   input.x = (kd('d', 'arrowright') ? 1 : 0) - (kd('a', 'arrowleft') ? 1 : 0);
   input.y = (kd('w', 'arrowup') ? 1 : 0) - (kd('s', 'arrowdown') ? 1 : 0);
   input.run = kd('shift');
+  if (tin.joy) { input.x = tin.x; input.y = tin.y; input.run = tin.run; }
   G.keepBuilding = kd('shift');
-  input.action = kd(' ') || mouse.hold;
+  input.action = kd(' ') || mouse.hold || tin.action;
 }
 // Maus: Ziehen dreht die Kamera, Klick baut ab / greift an / setzt Gebäude, Rad zoomt
 const mouse = { down: null, drag: false, hold: false, ndc: new THREE.Vector2(), over: false };
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch') return; // Finger: siehe touch.js
   canvas.setPointerCapture(e.pointerId);
   mouse.down = { x: e.clientX, y: e.clientY, b: e.button, t: performance.now(), lx: e.clientX, ly: e.clientY };
   mouse.drag = false;
 });
 canvas.addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch') return;
   mouse.ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); mouse.over = true;
   const d = mouse.down; if (!d) return;
   if (!mouse.drag && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) { mouse.drag = true; mouse.hold = false; }
@@ -277,6 +293,7 @@ canvas.addEventListener('pointermove', e => {
   d.lx = e.clientX; d.ly = e.clientY;
 });
 const endPointer = e => {
+  if (e.pointerType === 'touch') return;
   const d = mouse.down; mouse.down = null; mouse.hold = false;
   if (!d || mouse.drag || e.type === 'pointercancel') return;
   if (d.b === 0) { if (V.build.type) V.placeBuilding(); else if (performance.now() - d.t < 350) clickAction(); }
@@ -300,8 +317,9 @@ function movePlayer(dt, t) {
   const g0 = groundAt(P.pos.x, P.pos.z), wet = g0 < 0.15;
   const run = input.run && moving && S().hunger > 5;
   if (moving) {
+    const amt = Math.min(1, mv.length()); // Joystick: wenig ausgeschlagen = langsamer gehen
     mv.normalize();
-    const speed = (run ? 6 : 3.4) * (wet ? 0.6 : 1);
+    const speed = (run ? 6 : 3.4 * Math.max(0.4, amt)) * (wet ? 0.6 : 1);
     const nx = P.pos.x + mv.x * speed * dt, nz = P.pos.z + mv.z * speed * dt;
     const tryMove = (x, z) => groundAt(x, z) > -0.75 && isleAt(x, z) !== KRON.id;
     if (tryMove(nx, nz)) { P.pos.x = nx; P.pos.z = nz; }
@@ -394,17 +412,18 @@ function act(target) {
 }
 // Klick: Ziel unter der Maus (wenn in Reichweite), sonst das Ziel vor der Figur
 const ray = new THREE.Raycaster();
-function clickAction() {
+function clickAction(onlyHit = false) {
   ray.setFromCamera(mouse.ndc, camera);
   const near = G.nodes.filter(n => n.alive && Math.hypot(n.x - P.pos.x, n.z - P.pos.z) < 9).map(n => n.wrap);
   const es = enemies.filter(e => !e.dead && Math.hypot(e.pos.x - P.pos.x, e.pos.z - P.pos.z) < 9).map(e => e.fig);
   const hit = ray.intersectObjects([...es, ...near], true)[0];
   if (hit) {
     let o = hit.object; while (o && !o.userData.node && !es.includes(o)) o = o.parent;
-    if (o?.userData.node) { const n = o.userData.node; if (Math.hypot(n.x - P.pos.x, n.z - P.pos.z) <= nodeReach(n) + 0.3) return act({ node: n }); }
-    else if (o) { const e = enemies.find(x => x.fig === o); if (e && Math.hypot(e.pos.x - P.pos.x, e.pos.z - P.pos.z) < 2.3) return act({ enemy: e }); }
+    if (o?.userData.node) { const n = o.userData.node; if (Math.hypot(n.x - P.pos.x, n.z - P.pos.z) <= nodeReach(n) + 0.3) return act({ node: n }), true; if (onlyHit) return UI.message(`${n.def.name}: zu weit weg – geh näher heran.`), true; }
+    else if (o) { const e = enemies.find(x => x.fig === o); if (e && Math.hypot(e.pos.x - P.pos.x, e.pos.z - P.pos.z) < 2.3) return act({ enemy: e }), true; }
   }
-  act();
+  if (!onlyHit) act();
+  return false;
 }
 // Was ist in Reichweite für E?
 function interactTarget() {
@@ -421,7 +440,7 @@ function interactTarget() {
 function interact() {
   if (P.dead || P.sailing) return;
   const it = interactTarget();
-  if (!it) return UI.message('Hier gibt es nichts zu tun. E wirkt an Gebäuden, am Steg und am Beutel.');
+  if (!it) return UI.message(G.k('Hier gibt es nichts zu tun. E wirkt an Gebäuden, am Steg und am Beutel.', 'Hier gibt es nichts zu benutzen. Der Benutzen-Knopf erscheint an Gebäuden, am Steg und am Beutel.'));
   if (it.kind === 'sack') { G.give(S().sack.items, P.pos.clone().setY(P.pos.y + 1.2)); S().sack = null; placeSack(); UI.message('Beutel zurückgeholt!'); save(); return; }
   if (it.kind === 'dock') return UI.showWin('w-sea', false);
   if (it.b.type === 'lager') { G.ui.lagerMode = true; return UI.showWin('w-inv', false); }
@@ -456,7 +475,7 @@ UI.bindUi({
     const cost = G.costOf({ holz: 30, seil: 8, eisen: 4 }, false, true);
     if (!G.canPay(cost)) return UI.message('Dir fehlen: ' + G.missingText(cost));
     G.pay(cost); S().ship = true; S().shipAt = 0; placeShip(); UI.refresh();
-    UI.message('Die Schaluppe liegt am Steg im Hafen. E am Steg öffnet die Seekarte!', 4000); G.gainXp(40, P.pos); save();
+    UI.message(`Die Schaluppe liegt am Steg im Hafen. ${G.k('E', 'Benutzen')} am Steg öffnet die Seekarte!`, 4000); G.gainXp(40, P.pos); save();
   },
   put: k => { S().store[k] = (S().store[k] || 0) + S().inv[k]; delete S().inv[k]; if (S().equip === k) { S().equip = null; setEquip(null); } G.changed(); UI.refresh(); },
   take: k => { S().inv[k] = (S().inv[k] || 0) + S().store[k]; delete S().store[k]; G.changed(); UI.refresh(); },
@@ -466,11 +485,48 @@ UI.bindUi({
   help: () => { const h = document.getElementById('help'); h.hidden = !h.hidden; },
   new: () => UI.askDifficulty(true, d => newGame(d)),
   invbtn: () => UI.showWin('w-inv'),
+  // Touch-Knöpfe und -Menü
+  village: () => UI.showWin('w-village', false),
+  skills: () => UI.showWin('w-skills', false),
+  use: () => interact(),
+  eat: () => eatBest(),
+  buildmenu: () => { if (V.build.type) V.cancelBuild(); else UI.showWin('w-build'); },
+  place: () => { if (V.build.type) V.placeBuilding(); },
+  rotate: () => { if (V.build.type) V.build.rot = (V.build.rot + 1) % 4; },
+  cancelbuild: () => V.cancelBuild(),
 });
 document.getElementById('t-village').onclick = () => UI.showWin('w-village');
 document.getElementById('t-skills').onclick = () => UI.showWin('w-skills');
 document.getElementById('t-build').onclick = () => { if (V.build.type) V.cancelBuild(); else UI.showWin('w-build'); };
 document.getElementById('t-inv').onclick = () => { G.ui.lagerMode = false; UI.showWin('w-inv'); };
+
+/* ---------- Touch-Steuerung ---------- */
+
+const touchAt = (x, y) => mouse.ndc.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1);
+G.isBuilding = () => !!V.build.type;
+initTouch({
+  canvas, tin, cam, PITCH, DIST, act: () => { actT = 0.25; act(); },
+  // Antippen: Rohstoff oder Gegner in der Nähe abbauen/angreifen
+  tap: (x, y) => { if (!P.dead && !P.sailing && !UI.anyWin()) { touchAt(x, y); clickAction(true); } },
+  // beim Bauen: Vorschau dorthin, wo getippt wurde
+  buildTap: (x, y) => { touchAt(x, y); ray.setFromCamera(mouse.ndc, camera); if (ray.ray.intersectPlane(plane, hitP)) tin.buildAt = hitP.clone(); },
+});
+let slowT = 0;
+function touchHud(dt) {
+  const { tg, it } = seen, n = tg?.node;
+  updateTouchHud({
+    building: !!V.build.type, buildOk: V.build.ok && !!V.build.type && G.canPay(G.costOf(BUILDS[V.build.type].cost)), win: UI.anyWin(),
+    use: it && !P.dead && !P.sailing ? it.label : '',
+    act: tg?.enemy ? '⚔|Angreifen' : n ? (n.def.water ? '🎣|Angeln' : n.def.tool === 'axt' ? '🪓|Fällen' : '⚒|Abbauen') : '⚒|Schlagen',
+    food: Object.keys(S().inv).some(k => isFood(k) && S().inv[k] > 0),
+    pts: G.freePoints(), glow: G.freePoints() > 0, tier: 'Dorf: ' + TIERS[S().tier].name,
+  });
+  // zu langsam (unter ~22 Bildern/s über mehrere Sekunden)? Dann Auflösung senken
+  if (!G.lowRes && devicePixelRatio > 1) {
+    slowT = dt > 0.045 ? slowT + dt : Math.max(0, slowT - dt);
+    if (slowT > 4) { G.lowRes = true; resize(); }
+  }
+}
 
 /* ---------- Neues Spiel / Laden ---------- */
 
@@ -510,16 +566,19 @@ if (!S().diff) UI.askDifficulty(false, d => { S().diff = d; UI.message(`Gestrand
 /* ---------- Hinweise über Zielen ---------- */
 
 const tgtEl = document.getElementById('target');
+let seen = { tg: null, it: null };
 function showTarget() {
+  seen = { tg: null, it: null };
   if (P.dead || P.sailing || UI.anyWin() || V.build.type) { tgtEl.hidden = true; return; }
   const tg = findTarget(), it = interactTarget();
+  seen = { tg, it };
   let html = '', pos = null;
   if (tg?.enemy) {
     const e = tg.enemy; pos = e.pos.clone().setY(e.pos.y + 1.4);
-    html = `<b>${e.K.name}</b><span class="hp"><i style="width:${Math.max(0, e.hp / e.K.hp * 100)}%"></i></span><small>Leertaste: angreifen</small>`;
+    html = `<b>${e.K.name}</b><span class="hp"><i style="width:${Math.max(0, e.hp / e.K.hp * 100)}%"></i></span><small>${G.k('Leertaste: angreifen', '⚒ oder antippen: angreifen')}</small>`;
   } else if (tg?.node) {
     const n = tg.node, why = toolProblem(n); pos = new THREE.Vector3(n.x, n.y + (n.def.fall ? 2.2 : 1.1), n.z);
-    html = `<b>${n.def.name}</b>${n.hp < n.def.hp ? `<span class="hp"><i style="width:${n.hp / n.def.hp * 100}%"></i></span>` : ''}<small class="${why ? 'bad' : ''}">${why ? why.split(': ')[1] : n.def.water ? 'Leertaste: angeln' : 'Leertaste: abbauen'}</small>`;
+    html = `<b>${n.def.name}</b>${n.hp < n.def.hp ? `<span class="hp"><i style="width:${n.hp / n.def.hp * 100}%"></i></span>` : ''}<small class="${why ? 'bad' : ''}">${why ? why.split(': ')[1] : G.k('Leertaste: ', '⚒ oder antippen: ') + (n.def.water ? 'angeln' : 'abbauen')}</small>`;
   }
   if (it) { html += `<small class="key">E: ${it.label}</small>`; pos ||= P.pos.clone().setY(P.pos.y + 1.6); }
   if (!html) { tgtEl.hidden = true; return; }
@@ -531,7 +590,7 @@ function showTarget() {
 
 /* ---------- Schleife ---------- */
 
-function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+function resize() { renderer.setPixelRatio(Math.min(devicePixelRatio, maxRatio())); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
 addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 addEventListener('pagehide', save);
@@ -550,12 +609,12 @@ function frame() {
   // Bauvorschau unter der Maus (oder vor der Figur)
   if (V.build.type) {
     ray.setFromCamera(mouse.ndc, camera);
-    const p = mouse.over && ray.ray.intersectPlane(plane, hitP) ? hitP : P.pos.clone().addScaledVector(facing(), 4);
+    const p = tin.buildAt ? tin.buildAt : !G.touch && mouse.over && ray.ray.intersectPlane(plane, hitP) ? hitP : P.pos.clone().addScaledVector(facing(), 4);
     V.updateGhost(p);
     const bb = document.getElementById('buildbar'); bb.hidden = false;
-    const html = `<b>${BUILDS[V.build.type].name}</b> ${UI.costHtml(G.costOf(BUILDS[V.build.type].cost))} <small class="${V.build.ok ? 'ok' : 'bad'}">${V.build.ok ? 'Klick: hier bauen' : V.build.why}</small><small>R: drehen · Esc: abbrechen</small>`;
+    const html = `<b>${BUILDS[V.build.type].name}</b> ${UI.costHtml(G.costOf(BUILDS[V.build.type].cost))} <small class="${V.build.ok ? 'ok' : 'bad'}">${V.build.ok ? G.k('Klick: hier bauen', '✓ setzt hier') : V.build.why}</small><small>${G.k('R: drehen · Esc: abbrechen', 'Boden antippen: Platz wählen')}</small>`;
     if (bb._h !== html) { bb._h = html; bb.innerHTML = html; }
-  } else document.getElementById('buildbar').hidden = true;
+  } else { document.getElementById('buildbar').hidden = true; tin.buildAt = null; }
 
   // Hunger und Leben
   if (!paused && !P.dead && !P.sailing) {
@@ -580,6 +639,7 @@ function frame() {
   G.fx.update(t);
   placeCamera(dt);
   showTarget();
+  if (G.touch) touchHud(dt);
   if ((questT += dt) > 0.5) { questT = 0; checkQuest(); }
   if (dirty || (hudT += dt) > 0.5) {
     hudT = 0; UI.renderHud();
