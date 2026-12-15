@@ -1,29 +1,35 @@
 Rohradapter – Druckhinweise (Creality K1C)
 ==========================================
 
-v4 – verstärkt (empfohlen)
---------------------------
-Problem bei v3: Der dünne Stutzen (außen Ø 11, innen Ø 6 mm → nur 2,5 mm Wand) ist beim Einbauen
-genau an der Kante zur Schulter abgebrochen. Da nur Tropfwasser durchläuft, ist v4 viel massiver:
+v5 – Ø 11 verstärkt (empfohlen)
+-------------------------------
+Vorgabe: Der Stutzen darf außen Ø 11 mm nicht überschreiten. Es läuft nur Tropfwasser durch.
+Problem bei v3: Der Stutzen ist beim Einbauen genau an der scharfen Kante zur Schulter abgebrochen.
 
-- Stutzen: außen Ø 14 mm, innen Ø 4 mm → 5 mm Wand. Ungefähr 2,3× so biegefest wie v3.
-- Kragen am Fuß des Stutzens: Ø 17 mm, läuft über 20 mm auf Ø 14 mm aus – keine scharfe Kante mehr,
-  an der der Stutzen abknicken kann. Am Fuß ist er damit gut 4× so biegefest wie v3.
+Was v5 anders macht:
+- Bohrung Ø 3 mm statt Ø 6 mm → Wand 4 mm statt 2,5 mm. Außen bleibt Ø 11 mm.
+  Ehrlich gesagt bringt das allein nur ca. 10 % mehr Biegefestigkeit: Die Festigkeit eines Stabs
+  kommt fast nur vom Außendurchmesser, das Material in der Mitte trägt kaum mit.
+- Der wichtigere Teil: Hohlkehle (Rundung R 5 mm) statt scharfer Kante am Übergang Schulter → Stutzen.
+  An einer scharfen Innenecke ballt sich die Spannung (etwa 2–3-fach) – genau dort ist v3 gebrochen.
+  Die Rundung verteilt die Kraft; an der Bruchstelle hält das Teil dadurch grob doppelt so viel aus.
+  Die Rundung liegt ganz im Schulterbereich (bis 70,6 mm Höhe); darüber ist der Stutzen überall Ø 11 mm.
+  Gerade Ø-11-Länge: 53,4 mm (v3: 70 mm, weil die Schulter dort flach war).
 - Schulter und Decke als 45°-Kegel → aufrecht (Muffe unten) KOMPLETT OHNE STÜTZEN.
-- Muffe unverändert: innen Ø 40 mm, außen Ø 46 mm, 50 mm tief. Gesamthöhe unverändert 124 mm.
-- Wichtig: Der Stutzen ist jetzt außen Ø 14 statt Ø 11 mm. Falls er irgendwo hineingesteckt
-  oder ein Schlauch darübergeschoben wird: Bescheid sagen, dann passe ich den Außendurchmesser an.
+- Muffe unverändert: innen Ø 40 mm, außen Ø 46 mm, 50 mm tief. Gesamthöhe 124 mm.
 
-Slicer (Creality Print) für maximale Festigkeit am Stutzen
-- Material: PETG (zäher, bricht nicht so spröde wie PLA). Düse 240–245 °C, Bett 75–80 °C.
+Slicer (Creality Print) – hier steckt der größte Gewinn
+- Material: PETG statt PLA (PLA ist spröde und bricht schlagartig, PETG biegt erst).
+  Düse 240–245 °C, Bett 75–80 °C, Bauteilkühlung nur 30–50 %.
 - Stützen: AUS
-- Wandlinien: 5 (bei 0,4-mm-Düse ≈ 2 mm). Der 5-mm-Stutzen wird damit praktisch massiv.
-- Infill: 40 % Gyroid (oder 100 % – das Teil ist klein)
-- Schichthöhe: 0,2 mm. Kühlung für PETG auf 30–50 % – bessere Haftung der Schichten.
-- Hintergrund: Aufrecht gedruckt liegen die Schichten quer zum Stutzen. Biegt man ihn, reißt er
-  entlang einer Schichtgrenze. Wärmer drucken und wenig Kühlung verbinden die Schichten besser.
+- Wandlinien: 5 → der Stutzen (4 mm Wand) wird damit komplett massiv gedruckt.
+- Infill: 40 % Gyroid. Schichthöhe 0,2 mm (oder 0,16 mm für noch bessere Schichthaftung).
+- Hintergrund: Aufrecht gedruckt liegen die Schichten quer zum Stutzen; bei Biegung reißt er entlang
+  einer Schichtgrenze. Wärmer drucken + wenig Kühlung = Schichten verschmelzen besser.
+- Beim Einbauen: Stutzen gerade einschieben, nicht seitlich hebeln.
 
-v3 – zum Vergleich
-------------------
-- „kantig“ (Originaldatei): waagerechte Decke über der Muffe → aufrecht nur mit Stützen INNEN.
-- „45°-Fase“: stützenfrei, aber noch mit dem dünnen Stutzen (Ø 11 / Ø 6 mm).
+Ältere Versionen (zum Vergleich)
+--------------------------------
+- v4 – Ø 14 mm: zu dick, überschreitet das Außenmaß. Nicht verwenden.
+- v3 – 45°-Fase: stützenfrei, aber Bohrung Ø 6 mm und Kegel ohne Rundung.
+- v3 – kantig (Originaldatei): waagerechte Decke (Stützen innen nötig) und scharfe Kante am Stutzen.

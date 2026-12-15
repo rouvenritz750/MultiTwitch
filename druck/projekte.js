@@ -94,22 +94,27 @@ export const PROJEKTE = [
   {
     id: 'rohradapter',
     title: 'Rohradapter',
-    description: 'Reduzierstück von Ø 40 mm Muffe (innen) auf einen Stutzen für Tropfwasser. v4: verstärkter Stutzen (Ø 14 / Ø 4 mm) mit Kragen, weil der dünne v3-Stutzen an der Kante abgebrochen ist. Erzeugt von tools/rohradapter_v4.py; v3-Varianten zum Vergleich.',
+    description: 'Reduzierstück von Ø 40 mm Muffe (innen) auf einen Ø-11-mm-Stutzen für Tropfwasser. v5: Stutzen bleibt außen Ø 11 mm, Bohrung nur Ø 3 mm, Hohlkehle statt scharfer Kante (dort ist v3 abgebrochen). Erzeugt von tools/rohradapter_v5.py; ältere Versionen zum Vergleich.',
     files: [
       {
-        file: 'projekte/rohradapter/rohradapter_v4_verstaerkt.stl', name: 'v4 – verstärkt (empfohlen)', material: 'PETG', color: '#9d7cff', count: 1,
-        note: 'Stutzen außen Ø 14, innen Ø 4 mm (5 mm Wand), Kragen Ø 17 → 14 mm am Fuß, 45°-Schulter. Aufrecht, Muffe unten, ohne Stützen. 4–5 Wandlinien.',
+        file: 'projekte/rohradapter/rohradapter_v5_d11.stl', name: 'v5 – Ø 11 verstärkt (empfohlen)', material: 'PETG', color: '#ff5d8f', count: 1,
+        note: 'Stutzen außen Ø 11 mm, Bohrung Ø 3 mm (4 mm Wand), Hohlkehle R 5 am Übergang. Aufrecht, Muffe unten, ohne Stützen. 5 Wandlinien, PETG.',
         assembly: { pos: [0, 0, 0], rot: [0, 0, 0] },
       },
       {
-        file: 'projekte/rohradapter/rohradapter_v3_A_fase.stl', name: 'v3 – 45°-Fase', material: 'PETG', color: '#3ee0c1', count: 1,
-        note: 'Stützenfrei, aber noch der dünne Stutzen (Ø 11 / Ø 6 mm). Ersetzt durch v4.',
+        file: 'projekte/rohradapter/rohradapter_v4_verstaerkt.stl', name: 'v4 – Ø 14 (zu dick)', material: 'PETG', color: '#9d7cff', count: 1,
+        note: 'Stutzen außen Ø 14 mm – überschreitet das Außenmaß von Ø 11 mm, nicht verwenden. Ersetzt durch v5.',
         assembly: { pos: [60, 0, 0], rot: [0, 0, 0] },
+      },
+      {
+        file: 'projekte/rohradapter/rohradapter_v3_A_fase.stl', name: 'v3 – 45°-Fase', material: 'PETG', color: '#3ee0c1', count: 1,
+        note: 'Stützenfrei, aber noch die große Bohrung (Ø 11 / Ø 6 mm). Ersetzt durch v5.',
+        assembly: { pos: [120, 0, 0], rot: [0, 0, 0] },
       },
       {
         file: 'projekte/rohradapter/rohradapter_v3_A_kantig.stl', name: 'v3 – kantig (Original)', material: 'PETG', color: '#ffb23e', count: 1,
         note: 'Originaldatei. Waagerechte Decke über der Muffe (Stützen innen nötig), dünner Stutzen – ist an der Kante abgebrochen.',
-        assembly: { pos: [120, 0, 0], rot: [0, 0, 0] },
+        assembly: { pos: [180, 0, 0], rot: [0, 0, 0] },
       },
       {
         file: 'projekte/rohradapter/hinweise.txt', name: 'Druckhinweise',
