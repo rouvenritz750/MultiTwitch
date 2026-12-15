@@ -15,11 +15,20 @@
       <h1>3D-Druck</h1>
       <span class="sub">Projekte · Dateien · Viewer · <span id="ver"></span></span>
     </div>
-    <button id="open-btn" class="btn pri" type="button" title="STL-, OBJ- oder 3MF-Dateien von diesem Gerät ansehen">Dateien öffnen</button>
+    <button id="auf-btn" class="btn pri" type="button" data-auftrag="kopf" title="Aufträge an Claude: neuen Auftrag schreiben, Status und Antworten ansehen"><span class="l-long">Auftrag an Claude</span><span class="l-short">Auftrag</span><span id="auf-badge" class="auf-badge" hidden></span></button>
+    <button id="open-btn" class="btn" type="button" title="STL-, OBJ- oder 3MF-Dateien von diesem Gerät ansehen"><span class="l-long">Dateien öffnen</span><span class="l-short">Dateien</span></button>
     <input id="file-input" type="file" multiple accept=".stl,.obj,.3mf,model/stl,model/3mf" hidden>
   </header>
 
   <aside id="side">
+    <section class="card" id="auf-card">
+      <h2>Aufträge an Claude</h2>
+      <p id="auf-summary" class="dim"></p>
+      <div class="row">
+        <button type="button" class="btn pri" data-auftrag="neu">Neuer Auftrag</button>
+        <button type="button" class="btn" data-auftrag="liste">Meine Aufträge</button>
+      </div>
+    </section>
     <section class="card" id="projects">
       <h2>Projekte</h2>
       <ul id="proj-list" class="proj-list"></ul>
@@ -66,10 +75,48 @@
     </div>
   </main>
 </div>
+<div id="auf-sheet" class="sheet" hidden>
+  <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="auf-h">
+    <div class="sheet-head">
+      <h2 id="auf-h">Aufträge an Claude</h2>
+      <button type="button" id="auf-close" class="ico" aria-label="Schließen" title="Schließen">✕</button>
+    </div>
+    <div class="sheet-body">
+      <p class="auf-hint">Claude arbeitet Aufträge ab, sobald du im Chat ‚Aufträge abarbeiten‘ schreibst. Fertige Änderungen kommen zuerst auf die Test-Seite.</p>
+      <form id="auf-form" class="auf-form" novalidate>
+        <h3 id="auf-form-title" class="lbl">Neuer Auftrag</h3>
+        <label class="auf-lbl" for="auf-proj">Projekt</label>
+        <select id="auf-proj"></select>
+        <div id="auf-teil-wrap">
+          <label class="auf-lbl" for="auf-teil">Teil / Datei (optional)</label>
+          <select id="auf-teil"></select>
+        </div>
+        <label class="auf-lbl" for="auf-art">Art</label>
+        <select id="auf-art">
+          <option value="neu">Neues Teil erstellen</option>
+          <option value="aendern">Teil ändern</option>
+          <option value="frage">Frage</option>
+          <option value="sonstiges">Sonstiges</option>
+        </select>
+        <label class="auf-lbl" for="auf-text">Was soll ich tun?</label>
+        <textarea id="auf-text" rows="5" required placeholder="z. B. Stutzen beim Rohradapter auf Ø 11 lassen, Loch kleiner"></textarea>
+        <p id="auf-msg" class="auf-msg" role="status" hidden></p>
+        <div class="row auf-btns">
+          <button type="submit" id="auf-send" class="btn pri">Senden</button>
+          <button type="button" id="auf-cancel" class="btn" hidden>Abbrechen</button>
+        </div>
+      </form>
+      <h3 id="auf-list-h" class="lbl">Meine Aufträge</h3>
+      <p id="auf-empty" class="dim" hidden>Noch keine Aufträge.</p>
+      <ul id="auf-list" class="auf-list" aria-live="polite"></ul>
+    </div>
+  </div>
+</div>
 <div id="drop" hidden><div>Dateien hier ablegen<br><small>STL, OBJ oder 3MF – bleibt auf diesem Gerät</small></div></div>
 
 <script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js" } }</script>
 <script type="module">import { versionOf, TEST } from '../versionen.js'; document.getElementById('ver').textContent = (TEST ? 'TEST · ' : '') + 'v' + versionOf('druck');</script>
 <script type="module" src="druck.js"></script>
+<script type="module" src="auftraege.js"></script>
 </body>
 </html>

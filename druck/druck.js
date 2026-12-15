@@ -32,6 +32,63 @@ const bytes = (b) => (b == null ? '–' : b < 1024 ? `${b} B` : b < 1048576 ? `$
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dims = (box) => { const s = box.getSize(new THREE.Vector3()); return `${num(s.x)} × ${num(s.y)} × ${num(s.z)} mm`; };
 
+// ---------- Herunterladen ----------
+// In claude.ai-Artifacts sind <a download> und per Script gestartete Downloads gesperrt; dort speichert
+// die Fähigkeit "downloads" (claude.use('downloads').save({ filename, data })). Ohne sie (lokal, normaler
+// Browser) bleibt der normale <a download>-Weg. Nicht jede Endung ist erlaubt (.3mf, .obj nicht).
+const DL_OK = ['stl', 'txt', 'png', 'json', 'md', 'pdf', 'zip', 'csv', 'jpg', 'jpeg', 'svg'];
+let downloads; // undefined = wird noch gefragt, null = nicht verfügbar, sonst Objekt mit save()
+const downloadsP = window.claude?.use
+  ? Promise.resolve().then(() => window.claude.use('downloads')).catch(() => null).then((d) => (downloads = d || null))
+  : Promise.resolve((downloads = null));
+
+function notify(msg, warn = false) {
+  let el = document.getElementById('notify');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'notify'; el.className = 'notify'; el.setAttribute('role', 'status');
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.toggle('warn', warn);
+  el.hidden = false;
+  clearTimeout(notify.t);
+  notify.t = setTimeout(() => { el.hidden = true; }, 4000);
+}
+
+// Bytes einer Projektdatei als Blob (auch wenn nur die .b64.txt-Kopie existiert)
+async function fileBlob(f) {
+  if (f.blob) return f.blob;
+  if (f.dlUrl) return (await fetch(f.dlUrl)).blob();
+  const r = await fetch(f.url);
+  if (r.ok) return r.blob();
+  await fetchBytes(f); // dekodiert die Base64-Kopie und setzt f.dlUrl
+  return (await fetch(f.dlUrl)).blob();
+}
+
+// Click-Handler für alle Download-Knöpfe. Ohne "downloads" läuft der Klick normal weiter.
+function saveVia(e, filename, getBlob) {
+  if (downloads === null) return;
+  e.preventDefault();
+  (async () => {
+    const dl = downloads === undefined ? await downloadsP : downloads;
+    if (!dl) return notify('Herunterladen ist hier nicht verfügbar – Seite im Browser öffnen.', true);
+    if (!DL_OK.includes(ext(filename))) return notify(`.${ext(filename)}-Dateien lassen sich hier nicht speichern – Seite im Browser öffnen.`, true);
+    try {
+      const data = await getBlob();
+      await dl.save({ filename, data });
+      notify(`Gespeichert: ${filename}`);
+    } catch (err) {
+      const code = err?.code || err?.name || err?.message || '';
+      if (code === 'declined') return;
+      if (code === 'rate_limited') notify('Bitte kurz warten und dann noch einmal tippen.', true);
+      else if (code === 'rejected_extension') notify(`.${ext(filename)}-Dateien lassen sich hier nicht speichern – Seite im Browser öffnen.`, true);
+      else if (code === 'host_unavailable') notify('Auf diesem Gerät nicht möglich – im Browser öffnen.', true);
+      else { console.warn('Herunterladen fehlgeschlagen', err); notify('Herunterladen hat nicht geklappt.', true); }
+    }
+  })();
+}
+
 // ---------- Projekte vorbereiten ----------
 function prepFiles(files) {
   let mi = 0;
@@ -523,7 +580,8 @@ function fileCard(f) {
   } else {
     add(`<a class="btn sm" href="${esc(f.url)}" target="_blank" rel="noopener">Öffnen</a>`);
   }
-  add(`<a class="btn sm" href="${esc(f.url)}" download="${esc(baseName(f.file))}">Herunterladen</a>`);
+  add(`<a class="btn sm" href="${esc(f.url)}" download="${esc(baseName(f.file))}">Herunterladen</a>`)
+    .addEventListener('click', (e) => { e.stopPropagation(); saveVia(e, baseName(f.file), () => fileBlob(f)); });
   if (f.local) {
     add('<button type="button" class="btn sm">Entfernen</button>').addEventListener('click', (e) => { e.stopPropagation(); removeLocal(f); });
   }
@@ -646,12 +704,18 @@ $('wire').addEventListener('click', () => {
   dirty = true;
 });
 $('reset').addEventListener('click', fitCamera);
-$('shot').addEventListener('click', () => {
+$('shot').addEventListener('click', (e) => {
   renderer.render(scene, camera);
+  const part = mode === 'single' && selected ? `-${stem(selected.file)}` : mode === 'plate' ? '-druckplatte' : '';
+  const name = `${current.id}${part}.png`;
+  if (downloads !== null) { // Artifact: über die Fähigkeit "downloads" speichern
+    const blobP = new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error('toBlob'))), 'image/png'));
+    saveVia(e, name, () => blobP);
+    return;
+  }
   const a = document.createElement('a');
   a.href = canvas.toDataURL('image/png');
-  const part = mode === 'single' && selected ? `-${stem(selected.file)}` : mode === 'plate' ? '-druckplatte' : '';
-  a.download = `${current.id}${part}.png`;
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -841,7 +905,7 @@ renderDetail();
 rebuild();
 loop();
 // Für Tests/Hub: kleine Schnittstelle
-window.druck = { get state() { return { project: current.id, mode, selected: selected?.name || null, instances: instances.length }; } };
+window.druck = { get state() { return { project: current.id, mode, selected: selected?.name || null, file: mode === 'single' ? selected?.file || null : null, instances: instances.length }; } };
 
 // Druckerkarte in der Seitenleiste
 {

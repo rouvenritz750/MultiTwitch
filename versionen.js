@@ -8,6 +8,7 @@ export const MODULE = {
   zentrale: {
     name: 'Kommandozentrale', pfade: ['index.html', 'hub/', 'versionen.js'],
     verlauf: [
+      { v: '1.6', datum: '2026-12-15', text: '3D-Druck öffnet als ganze Seite (für Aufträge an Claude)' },
       { v: '1.5', datum: '2026-12-15', text: 'Neues Spiel „Mäh-Imperium“ unter Spiele' },
       { v: '1.4', commit: 'bb05fd3', datum: '2026-12-15', text: 'Serien & Filme öffnet als ganze Seite (Online-Speicher und Suche)' },
       { v: '1.3', commit: '20d21fc', datum: '2026-12-15', text: 'Neue Rubrik „Serien & Filme“ mit eigenem Symbol' },
@@ -57,6 +58,7 @@ export const MODULE = {
   druck: {
     name: '3D-Druck', pfade: ['druck/', 'vendor/three/addons/'],
     verlauf: [
+      { v: '1.5', datum: '2026-12-15', text: 'Aufträge an Claude direkt im 3D-Druck-Tool (Postfach mit Status und Antwort), Herunterladen funktioniert wieder' },
       { v: '1.3', datum: '2026-12-15', text: 'Rohradapter v4: dickerer Stutzen (Ø 14 / Ø 4 mm) mit Verstärkungs-Kragen' },
       { v: '1.2', commit: 'c1404d8', datum: '2026-12-15', text: 'Projekt Rohradapter v3 A: Original und stützenfreie Variante mit 45°-Fase' },
       { v: '1.1', commit: 'd230e5c', datum: '2026-12-15', text: 'Creality K1C (220 × 220 × 250 mm), Bauraum-Prüfung, Stützen-Tipps' },
