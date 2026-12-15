@@ -57,7 +57,7 @@ export const MODULE = {
   druck: {
     name: '3D-Druck', pfade: ['druck/', 'vendor/three/addons/'],
     verlauf: [
-      { v: '1.4', datum: '2026-12-15', text: 'Rohradapter v5: Stutzen bleibt Ø 11 mm, Bohrung Ø 3 mm, Hohlkehle am Übergang' },
+      { v: '1.4', commit: '99e1fc9', datum: '2026-12-15', text: 'Rohradapter v5: Stutzen bleibt Ø 11 mm, Bohrung Ø 3 mm, Hohlkehle am Übergang' },
       { v: '1.3', commit: 'd4b8223', datum: '2026-12-15', text: 'Rohradapter v4: dickerer Stutzen (Ø 14 / Ø 4 mm) mit Verstärkungs-Kragen' },
       { v: '1.2', commit: 'c1404d8', datum: '2026-12-15', text: 'Projekt Rohradapter v3 A: Original und stützenfreie Variante mit 45°-Fase' },
       { v: '1.1', commit: 'd230e5c', datum: '2026-12-15', text: 'Creality K1C (220 × 220 × 250 mm), Bauraum-Prüfung, Stützen-Tipps' },
