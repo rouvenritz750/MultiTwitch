@@ -8,9 +8,16 @@ import { OrbitControls } from '../vendor/three/addons/controls/OrbitControls.js'
 import { STLLoader } from '../vendor/three/addons/loaders/STLLoader.js';
 import { OBJLoader } from '../vendor/three/addons/loaders/OBJLoader.js';
 import { ThreeMFLoader } from '../vendor/three/addons/loaders/3MFLoader.js';
-import { PROJEKTE, DRUCKBETT } from './projekte.js';
+import { PROJEKTE, DRUCKBETT, DRUCKER, AKTIV } from './projekte.js';
 
 const $ = (id) => document.getElementById(id);
+// Passt etwas in den Bauraum des Druckers? (Höhe immer, Fläche x/y)
+function bedCheck(s, msg) {
+  const over = [];
+  if (s.x > DRUCKBETT.x || s.y > DRUCKBETT.y) over.push(msg || `größer als das Bett (${DRUCKBETT.x} × ${DRUCKBETT.y} mm)`);
+  if (s.z > DRUCKBETT.z) over.push(`höher als ${DRUCKBETT.z} mm`);
+  return over.length ? `<br><span style="color:var(--warn)">⚠ ${over.join(', ')} – ${esc(DRUCKER[AKTIV].name)}</span>` : '';
+}
 try { if (window.self !== window.top) document.body.classList.add('embedded'); } catch { document.body.classList.add('embedded'); }
 
 // ---------- Hilfen ----------
@@ -415,7 +422,8 @@ function updateHud() {
     hud.innerHTML = `<b>${esc(f.name)}</b> · ${esc(baseName(f.file))}<br>`
       + `B × T × H <span class="acc">${dims(model.box)}</span><br>`
       + `${model.tris.toLocaleString('de-DE')} Dreiecke · ${num(model.volume / 1000)} cm³`
-      + `${f.material ? ` · ${esc(f.material)}` : ''} · ${f.count}×`;
+      + `${f.material ? ` · ${esc(f.material)}` : ''} · ${f.count}×`
+      + bedCheck(model.box.getSize(new THREE.Vector3()));
     return;
   }
   scene.updateMatrixWorld(true);
@@ -423,10 +431,9 @@ function updateHud() {
   for (const inst of instances) b.union(instBox(inst));
   if (mode === 'plate') {
     const s = b.getSize(new THREE.Vector3());
-    const fits = s.x <= DRUCKBETT.x && s.y <= DRUCKBETT.y;
     hud.innerHTML = `<b>Druckplatte</b> · ${instances.length} Objekte<br>`
-      + `belegt <span class="acc">${num(s.x)} × ${num(s.y)} mm</span> von ${DRUCKBETT.name}`
-      + (fits ? '' : '<br><span style="color:var(--warn)">passt nicht auf eine Platte</span>');
+      + `belegt <span class="acc">${num(s.x)} × ${num(s.y)} mm</span> von ${DRUCKBETT.x} × ${DRUCKBETT.y} mm`
+      + bedCheck(s, 'passt nicht auf eine Platte');
   } else {
     const placed = instances.filter((i) => i.placed);
     const ab = new THREE.Box3();
@@ -821,3 +828,12 @@ rebuild();
 loop();
 // Für Tests/Hub: kleine Schnittstelle
 window.druck = { get state() { return { project: current.id, mode, selected: selected?.name || null, instances: instances.length }; } };
+
+// Druckerkarte in der Seitenleiste
+{
+  const d = DRUCKER[AKTIV], el = document.getElementById('printer');
+  if (el) el.innerHTML = `<h2>Drucker</h2><p class="pr-name">${esc(d.name)}</p>
+    <p class="dim">Bauraum <span class="acc">${d.bauraum.x} × ${d.bauraum.y} × ${d.bauraum.z} mm</span> · Düse ${esc(d.duese)} · ${esc(d.slicer)}</p>
+    <details><summary>Mehr zum Drucker</summary><p class="dim">${esc(d.info)}</p><p class="dim">Materialien: ${esc(d.materialien)}</p></details>
+    <details class="warnbox"><summary>Stützen richtig einstellen</summary><ul>${d.stuetzen.map(t => `<li>${esc(t)}</li>`).join('')}</ul></details>`;
+}

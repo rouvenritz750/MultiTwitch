@@ -35,8 +35,32 @@
 // Alle Koordinaten der Modelldateien gelten als Millimeter (Standard bei STL/3MF/OBJ aus dem Slicer/CAD).
 // Beispiel-Teile, die per Skript entstehen, haben ihren Generator in druck/tools/.
 
+// ── Drucker ─────────────────────────────────────────────────────────────────────────
+// Der Drucker, für den alle Projekte ausgelegt werden. Bauraum, Raster und Prüfungen im Viewer
+// richten sich danach. Weiterer Drucker: Eintrag in DRUCKER ergänzen und AKTIV umstellen.
+export const DRUCKER = {
+  k1c: {
+    name: 'Creality K1C',
+    bauraum: { x: 220, y: 220, z: 250 },       // mm
+    duese: '0,4 mm (gehärteter Stahl)',
+    slicer: 'Creality Print',
+    info: 'Geschlossener CoreXY, bis 600 mm/s, Düse bis 300 °C, Kamera und automatisches Leveln.',
+    materialien: 'PLA, PETG, ABS, ASA, TPU 95A, PLA-CF / PA-CF',
+    // Erfahrung aus dem Testdruck: Stützen im Innenraum waren zu kräftig und ließen sich nicht entfernen.
+    stuetzen: [
+      'Am besten gar keine Stützen: Modelle so konstruieren, dass Überhänge ≤ 45° bleiben (Fasen statt waagerechter Decken, Teile teilen).',
+      'Wenn doch: „Stützen nur auf Druckbett“ (Support on build plate only) – dann entstehen keine Stützen im Innenraum.',
+      'Baumstützen (Tree) statt normaler Stützen, Überhang-Schwelle 50–55°.',
+      'Abstand oben (Z-Distanz) 0,2 mm, Abstand seitlich (XY) 0,8 mm, Dichte 10–15 %.',
+      'Keine oder nur 2 Schnittstellen-Lagen (Interface), damit die Stütze nicht festschweißt.',
+      'Im Slicer Stützen-Blocker auf Hohlräume legen, in die man nicht hineinkommt.',
+    ],
+  },
+};
+export const AKTIV = 'k1c';
+const D = DRUCKER[AKTIV];
 // Druckbett für Raster und Ansicht (mm)
-export const DRUCKBETT = { x: 256, y: 256, z: 256, name: '256 × 256 mm' };
+export const DRUCKBETT = { ...D.bauraum, name: `${D.bauraum.x} × ${D.bauraum.y} × ${D.bauraum.z} mm (${D.name})` };
 
 export const PROJEKTE = [
   {

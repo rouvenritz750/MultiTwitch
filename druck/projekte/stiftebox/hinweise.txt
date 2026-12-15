@@ -1,6 +1,8 @@
 Stiftebox mit Deckel – Druckhinweise
 ====================================
 
+Drucker: Creality K1C (Bauraum 220 × 220 × 250 mm), Slicer Creality Print.
+
 Maße (fertig zusammengebaut): 70 × 70 × 97,4 mm (ohne Füße), mit Füßen 99,4 mm.
 
 Korpus (1×)
