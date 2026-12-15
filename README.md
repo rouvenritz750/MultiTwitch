@@ -8,6 +8,8 @@ Statische Seite ohne Build-Schritt. Lokal starten: `python3 -m http.server` und 
 | `index.html` | Kommandozentrale: Startseite als Desktop mit Symbolen, Startmenü, Fenstern und Taskleiste |
 | `hub/sections.js` | Rubriken der Kommandozentrale (Liste `SECTIONS`) – hier neue Rubriken eintragen |
 | `hub/hub.js`, `hub/hub.css` | Desktop-Logik (Fenster, Startmenü, Hash-Links wie `index.html#spiele`) und Gestaltung |
+| `hub/settings.js` | Einstellungen (Farbschemata inkl. hell, Animation, Symbol-/Schriftgröße, Uhr) – Fenster `index.html#einstellungen`, gespeichert in localStorage |
+| `hub/backdrop.js` | Animierter Hintergrund (Radar, Raster, Punkte-Globus) |
 | `hub/icons.js` | Eigene SVG-Symbole für Rubriken (`icon(name, farbe)`) |
 | `piraten/` | Piraten-Imperium: Aufbauspiel auf einer 3D-Insel |
 | `testraum/` | Begehbarer Testraum mit allen 3D-Modellen (WASD + Maus, Touch-Joystick) |
