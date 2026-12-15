@@ -24,6 +24,8 @@ export const SECTIONS = [
         info: 'Aufbauspiel: Piratenreich mit Skill-Baum, Flotte, Heer und Eroberung der Kronmarine-Inseln.' },
       { id: 'maeh', title: 'Mäh-Imperium', icon: 'star', color: '#9cc95a', href: 'maeh/index.html', open: 'page', // ganze Seite: Spielstand im Online-Speicher
         info: 'Gemütliches Mäh-Spiel: Gras pflücken und mähen, Schafe halten, Kundenaufträge und neue Gebiete.' },
+      { id: 'snake', title: 'Snake', icon: 'snake', color: '#5ee08a', href: 'snake/index.html', open: 'page',
+        info: 'Klassisches Schlangenspiel fürs Handy: durch Wischen lenken, Äpfel und Sterne fressen, Rekorde je Tempo.' },
     ],
   },
   {

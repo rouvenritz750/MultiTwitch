@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0f1a14">
+<title>Snake</title>
+<style>
+  :root { --bg:#0f1a14; --feld:#16261d; --feld2:#1a2d22; --text:#e8f5ec; --dim:#8fb39c; --akzent:#5ee08a; --gold:#ffd24a; --rot:#ff5d5d; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow:hidden;
+    overscroll-behavior:none; touch-action:none; user-select:none; -webkit-user-select:none; }
+  #app { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center;
+    padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom)); gap:10px; }
+  header { width:100%; max-width:560px; display:flex; align-items:center; gap:8px; }
+  .btn { border:0; border-radius:12px; background:#24382c; color:var(--text); font:inherit; font-weight:700;
+    padding:10px 14px; font-size:16px; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; gap:6px; }
+  .btn:active { transform:scale(.96); }
+  .pill { background:#1d3025; border-radius:12px; padding:8px 12px; font-weight:700; font-size:16px; white-space:nowrap; }
+  .pill small { color:var(--dim); font-weight:600; margin-right:4px; }
+  .grow { flex:1; }
+  #wrap { position:relative; flex:1; width:100%; display:flex; align-items:center; justify-content:center; min-height:0; }
+  canvas { display:block; border-radius:16px; box-shadow:0 10px 40px #0008, 0 0 0 2px #2a4434; }
+  #overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; }
+  .karte { pointer-events:auto; background:#13221aee; border:2px solid #2f4d3a; border-radius:20px; padding:22px 22px 18px;
+    text-align:center; max-width:330px; width:88%; backdrop-filter:blur(4px); }
+  .karte h1 { margin:0 0 6px; font-size:34px; letter-spacing:1px; color:var(--akzent); }
+  .karte p { margin:6px 0; color:var(--dim); line-height:1.4; }
+  .karte .gross { font-size:28px; color:var(--text); font-weight:800; }
+  .karte .btn.haupt { background:var(--akzent); color:#08200f; font-size:20px; padding:14px 26px; margin-top:12px; width:100%; justify-content:center; }
+  .stufen { display:flex; gap:6px; margin:12px 0 4px; }
+  .stufen button { flex:1; padding:9px 0; font-size:14px; justify-content:center; }
+  .stufen button.an { background:var(--akzent); color:#08200f; }
+  .schalter { display:flex; align-items:center; justify-content:center; gap:8px; color:var(--dim); margin-top:8px; font-size:14px; }
+  .schalter input { width:20px; height:20px; accent-color:var(--akzent); }
+  #hinweis { color:var(--dim); font-size:13px; text-align:center; min-height:18px; }
+  .versteckt { display:none !important; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <a class="btn" href="../index.html" title="Zur Kommandozentrale">⌂</a>
+    <div class="pill"><small>Punkte</small><span id="punkte">0</span></div>
+    <div class="pill"><small>Rekord</small><span id="rekord">0</span></div>
+    <div class="grow"></div>
+    <button class="btn" id="pauseBtn" title="Pause">❚❚</button>
+  </header>
+  <div id="wrap">
+    <canvas id="feld"></canvas>
+    <div id="overlay">
+      <div class="karte" id="start">
+        <h1>SNAKE</h1>
+        <p>Wische in eine Richtung, um die Schlange zu lenken. Am Computer gehen auch Pfeiltasten oder WASD.</p>
+        <p>🍎 = 1 Punkt · ⭐ = 5 Punkte (verschwindet bald)</p>
+        <div class="stufen" id="stufen">
+          <button class="btn" data-s="0">Ruhig</button>
+          <button class="btn" data-s="1">Normal</button>
+          <button class="btn" data-s="2">Schnell</button>
+        </div>
+        <label class="schalter"><input type="checkbox" id="waende"> Wände tödlich</label>
+        <button class="btn haupt" id="los">Los geht's</button>
+      </div>
+      <div class="karte versteckt" id="ende">
+        <h1>Aus!</h1>
+        <p class="gross"><span id="endPunkte">0</span> Punkte</p>
+        <p id="endText"></p>
+        <button class="btn haupt" id="nochmal">Nochmal</button>
+        <button class="btn" id="menu" style="margin-top:8px;width:100%;justify-content:center">Einstellungen</button>
+      </div>
+      <div class="karte versteckt" id="pause">
+        <h1>Pause</h1>
+        <p>Wischen oder Tippen spielt weiter.</p>
+        <button class="btn haupt" id="weiter">Weiter</button>
+      </div>
+    </div>
+  </div>
+  <div id="hinweis">Wischen: ← ↑ → ↓</div>
+</div>
+<script>
+(() => {
+  const N = 17;                                  // Felder pro Seite
+  const TEMPO = [200, 140, 95];                  // ms pro Schritt je Stufe (Start)
+  const MIN_TEMPO = [120, 75, 50];
+  const $ = id => document.getElementById(id);
+  const cv = $('feld'), ctx = cv.getContext('2d');
+  const KEY = 'snake-v1';
+  let opt = { stufe: 1, waende: false, rekord: [0, 0, 0] };
+  try { Object.assign(opt, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch {}
+  if (!Array.isArray(opt.rekord)) opt.rekord = [0, 0, 0];
+  const speichern = () => { try { localStorage.setItem(KEY, JSON.stringify(opt)); } catch {} };
+
+  let schlange, richtung, warteschlange, apfel, stern, punkte, tempo, laeuft = false, pausiert = false, tot = false;
+  let letzterSchritt = 0, zelle = 20, px = 1, explosion = 0, gegessen = 0;
+
+  // ---------- Größe ----------
+  function groesse() {
+    const w = $('wrap').clientWidth, h = $('wrap').clientHeight;
+    const seite = Math.max(170, Math.min(w, h, 560));
+    zelle = Math.floor(seite / N);
+    px = Math.min(window.devicePixelRatio || 1, 3);
+    const s = zelle * N;
+    cv.style.width = s + 'px'; cv.style.height = s + 'px';
+    cv.width = s * px; cv.height = s * px;
+    ctx.setTransform(px, 0, 0, px, 0, 0);
+    zeichnen(performance.now());
+  }
+  addEventListener('resize', groesse);
+
+  // ---------- Spiel ----------
+  function freiesFeld() {
+    const belegt = new Set(schlange.map(t => t.x + ',' + t.y));
+    if (apfel) belegt.add(apfel.x + ',' + apfel.y);
+    if (stern) belegt.add(stern.x + ',' + stern.y);
+    const frei = [];
+    for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) if (!belegt.has(x + ',' + y)) frei.push({ x, y });
+    return frei.length ? frei[Math.floor(Math.random() * frei.length)] : null;
+  }
+  function neu() {
+    const m = Math.floor(N / 2);
+    schlange = [{ x: m - 1, y: m }, { x: m - 2, y: m }, { x: m - 3, y: m }];
+    richtung = { x: 1, y: 0 }; warteschlange = [];
+    apfel = null; stern = null; apfel = freiesFeld();
+    punkte = 0; gegessen = 0; tempo = TEMPO[opt.stufe]; tot = false; explosion = 0;
+    $('punkte').textContent = 0; zeigeRekord();
+  }
+  function zeigeRekord() { $('rekord').textContent = opt.rekord[opt.stufe] || 0; }
+
+  function lenken(x, y) {
+    if (!laeuft || tot) return;
+    if (pausiert) { pause(false); }
+    const letzte = warteschlange.length ? warteschlange[warteschlange.length - 1] : richtung;
+    if ((x === -letzte.x && y === -letzte.y) || (x === letzte.x && y === letzte.y)) return;
+    if (warteschlange.length < 3) warteschlange.push({ x, y });
+  }
+
+  function schritt() {
+    if (warteschlange.length) richtung = warteschlange.shift();
+    const kopf = schlange[0];
+    let nx = kopf.x + richtung.x, ny = kopf.y + richtung.y;
+    if (nx < 0 || ny < 0 || nx >= N || ny >= N) {
+      if (opt.waende) return sterben();
+      nx = (nx + N) % N; ny = (ny + N) % N;
+    }
+    const frisst = apfel && nx === apfel.x && ny === apfel.y;
+    const sternFrisst = stern && nx === stern.x && ny === stern.y;
+    // Schwanz bewegt sich weg, außer beim Fressen
+    const koerper = (frisst || sternFrisst) ? schlange : schlange.slice(0, -1);
+    if (koerper.some(t => t.x === nx && t.y === ny)) return sterben();
+    schlange.unshift({ x: nx, y: ny });
+    if (frisst) {
+      punkte += 1; gegessen++; vibrieren(15);
+      apfel = freiesFeld();
+      tempo = Math.max(MIN_TEMPO[opt.stufe], tempo - 3);
+      if (!stern && gegessen % 5 === 0) { const f = freiesFeld(); if (f) stern = { ...f, bis: performance.now() + 6000 }; }
+    } else if (sternFrisst) {
+      punkte += 5; vibrieren([20, 40, 20]); stern = null;
+    } else {
+      schlange.pop();
+    }
+    $('punkte').textContent = punkte;
+    if (!apfel) sterben(true); // Feld voll – gewonnen
+  }
+
+  function sterben(gewonnen) {
+    tot = true; laeuft = false; explosion = performance.now(); vibrieren(gewonnen ? [30, 50, 30] : 120);
+    const alt = opt.rekord[opt.stufe] || 0;
+    const neuerRekord = punkte > alt;
+    if (neuerRekord) { opt.rekord[opt.stufe] = punkte; speichern(); zeigeRekord(); }
+    $('endPunkte').textContent = punkte;
+    $('endText').textContent = gewonnen ? 'Das ganze Feld gefüllt – unglaublich!'
+      : neuerRekord ? '🏆 Neuer Rekord!' : `Rekord: ${alt} · Länge ${schlange.length}`;
+    setTimeout(() => { karte('ende'); }, 650);
+  }
+
+  function vibrieren(m) { try { navigator.vibrate && navigator.vibrate(m); } catch {} }
+
+  function karte(id) {
+    for (const k of ['start', 'ende', 'pause']) $(k).classList.toggle('versteckt', k !== id);
+  }
+  function starten() {
+    neu(); karte(null); laeuft = true; pausiert = false; letzterSchritt = performance.now();
+  }
+  function pause(an) {
+    if (!laeuft || tot) return;
+    pausiert = an; karte(an ? 'pause' : null);
+    if (!an) letzterSchritt = performance.now();
+  }
+
+  // ---------- Zeichnen ----------
+  function rundRect(x, y, w, h, r) {
+    ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+  function zeichnen(t) {
+    const s = zelle * N;
+    for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) {
+      ctx.fillStyle = (x + y) % 2 ? '#16261d' : '#1a2d22';
+      ctx.fillRect(x * zelle, y * zelle, zelle, zelle);
+    }
+    if (opt.waende) { ctx.strokeStyle = '#ff5d5d88'; ctx.lineWidth = 3; ctx.strokeRect(1.5, 1.5, s - 3, s - 3); }
+    if (!schlange) return;
+    // Apfel
+    if (apfel) {
+      const cx = apfel.x * zelle + zelle / 2, cy = apfel.y * zelle + zelle / 2, p = 1 + Math.sin(t / 220) * 0.06;
+      ctx.fillStyle = '#ff5d5d'; ctx.beginPath(); ctx.arc(cx, cy + zelle * .04, zelle * .36 * p, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffffff55'; ctx.beginPath(); ctx.arc(cx - zelle * .12, cy - zelle * .06, zelle * .09, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#6b3d1f'; ctx.lineWidth = Math.max(1.5, zelle * .07);
+      ctx.beginPath(); ctx.moveTo(cx, cy - zelle * .28); ctx.lineTo(cx + zelle * .05, cy - zelle * .42); ctx.stroke();
+      ctx.fillStyle = '#5ee08a'; ctx.beginPath(); ctx.ellipse(cx + zelle * .15, cy - zelle * .36, zelle * .12, zelle * .06, -.5, 0, Math.PI * 2); ctx.fill();
+    }
+    // Stern
+    if (stern) {
+      const rest = stern.bis - t;
+      if (rest <= 0) stern = null;
+      else if (rest > 1500 || Math.floor(t / 120) % 2) {
+        const cx = stern.x * zelle + zelle / 2, cy = stern.y * zelle + zelle / 2, r = zelle * .42;
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(t / 900);
+        ctx.fillStyle = '#ffd24a'; ctx.shadowColor = '#ffd24a'; ctx.shadowBlur = 12; ctx.beginPath();
+        for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, rr = i % 2 ? r * .45 : r; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+        ctx.closePath(); ctx.fill(); ctx.restore();
+      }
+    }
+    // Schlange
+    const n = schlange.length, wackeln = tot && t - explosion < 600 ? (Math.random() - .5) * 4 : 0;
+    for (let i = n - 1; i >= 0; i--) {
+      const g = schlange[i], k = i / Math.max(1, n - 1);
+      const l = 62 - k * 22;
+      ctx.fillStyle = tot ? `hsl(0 60% ${l - 8}%)` : `hsl(${140 - k * 25} 65% ${l}%)`;
+      const inset = i === 0 ? zelle * .04 : zelle * (.08 + k * .06);
+      rundRect(g.x * zelle + inset + wackeln, g.y * zelle + inset, zelle - inset * 2, zelle - inset * 2, zelle * .3);
+      ctx.fill();
+    }
+    // Augen
+    const k = schlange[0], d = richtung;
+    const cx = k.x * zelle + zelle / 2, cy = k.y * zelle + zelle / 2;
+    const ox = -d.y, oy = d.x;
+    for (const sgn of [-1, 1]) {
+      const ex = cx + d.x * zelle * .14 + ox * sgn * zelle * .2, ey = cy + d.y * zelle * .14 + oy * sgn * zelle * .2;
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ex, ey, zelle * .12, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#0b1410'; ctx.beginPath(); ctx.arc(ex + d.x * zelle * .04, ey + d.y * zelle * .04, zelle * (tot ? .03 : .06), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  function schleife(t) {
+    if (laeuft && !pausiert) {
+      let n = 0;
+      while (t - letzterSchritt >= tempo && laeuft && n < 4) { letzterSchritt += tempo; schritt(); n++; }
+      if (n === 4) letzterSchritt = t;
+    }
+    zeichnen(t);
+    requestAnimationFrame(schleife);
+  }
+
+  // ---------- Steuerung: Wischen ----------
+  let sx = 0, sy = 0, aktiv = false, verbraucht = false;
+  const SCHWELLE = 22;
+  function richtungAus(dx, dy) {
+    if (Math.abs(dx) > Math.abs(dy)) lenken(dx > 0 ? 1 : -1, 0); else lenken(0, dy > 0 ? 1 : -1);
+  }
+  addEventListener('pointerdown', e => {
+    if (e.target.closest('button, a, input, label')) return;
+    aktiv = true; verbraucht = false; sx = e.clientX; sy = e.clientY;
+  }, { passive: true });
+  addEventListener('pointermove', e => {
+    if (!aktiv) return;
+    const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (Math.hypot(dx, dy) >= SCHWELLE) {
+      richtungAus(dx, dy); verbraucht = true;
+      sx = e.clientX; sy = e.clientY;   // mehrere Wischer in einer Bewegung (z. B. Kurve) möglich
+    }
+  }, { passive: true });
+  const ende = () => {
+    if (aktiv && !verbraucht && laeuft && pausiert) pause(false);
+    aktiv = false;
+  };
+  addEventListener('pointerup', ende); addEventListener('pointercancel', () => { aktiv = false; });
+  document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+
+  // Tastatur
+  addEventListener('keydown', e => {
+    const m = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+      a: [-1, 0], d: [1, 0], w: [0, -1], s: [0, 1], A: [-1, 0], D: [1, 0], W: [0, -1], S: [0, 1] }[e.key];
+    if (m) { e.preventDefault(); lenken(...m); return; }
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      if (!laeuft) starten(); else pause(!pausiert);
+    }
+    if (e.key === 'Escape' || e.key === 'p') pause(!pausiert);
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(true); });
+
+  // ---------- Knöpfe ----------
+  function stufenAnzeigen() {
+    for (const b of $('stufen').children) b.classList.toggle('an', +b.dataset.s === opt.stufe);
+    $('waende').checked = !!opt.waende; zeigeRekord();
+  }
+  $('stufen').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    opt.stufe = +b.dataset.s; speichern(); stufenAnzeigen();
+  });
+  $('waende').addEventListener('change', e => { opt.waende = e.target.checked; speichern(); zeichnen(performance.now()); });
+  $('los').onclick = starten;
+  $('nochmal').onclick = starten;
+  $('menu').onclick = () => { karte('start'); };
+  $('weiter').onclick = () => pause(false);
+  $('pauseBtn').onclick = () => pause(!pausiert);
+
+  neu(); stufenAnzeigen(); groesse(); requestAnimationFrame(schleife);
+  // Test-Haken für automatische Prüfung
+  window.__snake = { get zustand() { return { schlange, richtung, punkte, laeuft, tot, apfel }; } };
+})();
+</script>
+</body>
+</html>
