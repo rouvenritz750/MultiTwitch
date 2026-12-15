@@ -40,4 +40,4 @@ Neues Modell: in `shared/catalog.js` unter einem Thema eintragen – es erschein
 Im Testraum kann man Objekte anklicken, eine Anweisung notieren und alle Notizen als Text für Claude kopieren.
 
 ## Versionen
-Jeder Bereich hat eine eigene Versionsnummer (`versionen.js`), mit Git-Schild `<bereich>-v<version>`. Neue Version und Rücksprung: siehe `VERSIONEN.md`.
+Jeder Bereich hat eine eigene Versionsnummer (`versionen.js`). Neue Version und Rücksprung: siehe `VERSIONEN.md`.

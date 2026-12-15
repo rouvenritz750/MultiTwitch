@@ -14,8 +14,9 @@ und wird in der Kommandozentrale angezeigt (Einstellungen → Versionen, Kacheln
 1. Änderung fertig und getestet.
 2. In `versionen.js` beim Bereich oben in `verlauf` einen Eintrag ergänzen (`v`, `datum`, `text`).
    Normale Änderung: zweite Stelle +1 (1.4 → 1.5). Großer Umbau: erste Stelle +1 (1.9 → 2.0).
-3. Committen und das Schild setzen: `git tag <id>-v<version>` (z. B. `git tag piraten-v1.6`), dann
-   `git push --tags`.
+3. Committen mit der Nachricht `[<id> <version>] Was sich geändert hat`, z. B. `[piraten 1.6] Neue Gebäude`.
+   Den Commit-Hash beim Eintrag als `commit` nachtragen (spätestens mit der nächsten Version).
+   (Git-Tags gehen in dieser Umgebung nicht zum Server, deshalb Hash + Nachricht statt Tags.)
 4. Beim Veröffentlichen der Seite trägt die Version im Feld *label* die Nummern, z. B.
    „Zentrale 1.2 · Piraten 1.5 · Druck 1.1“.
 
@@ -23,10 +24,11 @@ und wird in der Kommandozentrale angezeigt (Einstellungen → Versionen, Kacheln
 Ein Rücksprung ist selbst eine neue Version, damit nichts verloren geht. Beispiel: Piraten von 1.6 auf den Stand 1.4:
 
 ```
-git checkout piraten-v1.4 -- piraten/ shared/
+git checkout 40b3942 -- piraten/ shared/      # Hash von 1.4 aus versionen.js
 # versionen.js: neuer Eintrag 1.7 „Rücksprung auf 1.4“
-git commit -am "Piraten 1.7: Rücksprung auf 1.4" && git tag piraten-v1.7
+git commit -am "[piraten 1.7] Rücksprung auf 1.4"
 ```
 
-Alle Schilder ansehen: `git tag -l` · Unterschied zweier Versionen: `git diff piraten-v1.4 piraten-v1.5 -- piraten/`.
+Version finden: Hash steht in `versionen.js`, sonst `git log --grep='\[piraten 1.4\]'`.
+Unterschied zweier Versionen: `git diff 40b3942 5aabf9a -- piraten/`.
 Einfach Claude sagen: „Setz das Piratenspiel auf Version 1.4 zurück.“

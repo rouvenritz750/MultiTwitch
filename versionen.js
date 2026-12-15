@@ -1,41 +1,42 @@
 // Versionen aller Bereiche. Jede Änderung an einem Bereich bekommt eine neue Nummer:
 //   kleine/normale Änderung → 1.4 → 1.5 · großer Umbau → 1.9 → 2.0
-// Zu jeder Version gibt es im Git ein Schild (Tag) "<id>-v<version>", z. B. piraten-v1.5.
-// Rücksprung: siehe VERSIONEN.md. Neueste Version steht in `verlauf` immer oben.
+// `commit`: Git-Stand dieser Version. Neue Versionen werden mit der Commit-Nachricht
+// "[<id> <version>] …" eingecheckt (z. B. "[piraten 1.6] Neue Gebäude"); der Hash wird beim
+// nächsten Eintrag nachgetragen. Rücksprung: siehe VERSIONEN.md. Neueste Version steht in `verlauf` immer oben.
 // `pfade`: Dateien/Ordner, die zu dem Bereich gehören (für einen Rücksprung nur dieses Bereichs).
 export const MODULE = {
   zentrale: {
     name: 'Kommandozentrale', pfade: ['index.html', 'hub/', 'versionen.js'],
     verlauf: [
-      { v: '1.2', datum: '2026-12-15', text: 'Versionsnummern für alle Bereiche, Versionsübersicht in den Einstellungen' },
-      { v: '1.1', datum: '2026-12-15', text: 'Einstellungen (Farben, Hintergrund, Größen), Fenster an allen Kanten verstellbar, Handy und Tablet' },
-      { v: '1.0', datum: '2026-12-15', text: 'Kommandozentrale als Startseite: Desktop, Startmenü, Fenster, Taskleiste' },
+      { v: '1.2', commit: '8857766', datum: '2026-12-15', text: 'Versionsnummern für alle Bereiche, Versionsübersicht in den Einstellungen' },
+      { v: '1.1', commit: 'aaa2755', datum: '2026-12-15', text: 'Einstellungen (Farben, Hintergrund, Größen), Fenster an allen Kanten verstellbar, Handy und Tablet' },
+      { v: '1.0', commit: '7536ae5', datum: '2026-12-15', text: 'Kommandozentrale als Startseite: Desktop, Startmenü, Fenster, Taskleiste' },
     ],
   },
   piraten: {
     name: 'Piraten-Imperium', pfade: ['piraten/', 'shared/'],
     verlauf: [
-      { v: '1.5', datum: '2026-12-13', text: 'Alle Häuser und Militärbauten im einheitlichen Stil je Siedlungsstufe' },
-      { v: '1.4', datum: '2026-12-13', text: 'Eigene Icons, Kamerawinkel, größere Heimatinsel, Start im Zeltlager, Animationen' },
-      { v: '1.3', datum: '2026-12-13', text: 'Skill-Baum, Siedlungsstufen, Heer, Truppen- und Pferdetransporter, Landungen' },
-      { v: '1.2', datum: '2026-12-13', text: 'Flotte und Handel, langsameres Freischalten, größere bebaubare Inseln' },
-      { v: '1.1', datum: '2026-12-13', text: 'Weitere Inseln und die Kronmarine mit vier Schwierigkeitsgraden' },
-      { v: '1.0', datum: '2026-12-13', text: 'Aufbauspiel auf der 3D-Insel mit Gebäuden, Wegen und Effekten' },
+      { v: '1.5', commit: '5aabf9a', datum: '2026-12-13', text: 'Alle Häuser und Militärbauten im einheitlichen Stil je Siedlungsstufe' },
+      { v: '1.4', commit: '40b3942', datum: '2026-12-13', text: 'Eigene Icons, Kamerawinkel, größere Heimatinsel, Start im Zeltlager, Animationen' },
+      { v: '1.3', commit: '5cab51e', datum: '2026-12-13', text: 'Skill-Baum, Siedlungsstufen, Heer, Truppen- und Pferdetransporter, Landungen' },
+      { v: '1.2', commit: 'b8e8345', datum: '2026-12-13', text: 'Flotte und Handel, langsameres Freischalten, größere bebaubare Inseln' },
+      { v: '1.1', commit: '7e062c6', datum: '2026-12-13', text: 'Weitere Inseln und die Kronmarine mit vier Schwierigkeitsgraden' },
+      { v: '1.0', commit: '7f52947', datum: '2026-12-13', text: 'Aufbauspiel auf der 3D-Insel mit Gebäuden, Wegen und Effekten' },
     ],
   },
   testraum: {
     name: '3D-Testraum', pfade: ['testraum/'],
     verlauf: [
-      { v: '1.2', datum: '2026-12-13', text: 'Physik-Spielplatz und Pixel-Effekte' },
-      { v: '1.1', datum: '2026-12-13', text: 'Themenreihen, Objekte anklicken und Notizen für Claude' },
-      { v: '1.0', datum: '2026-12-13', text: 'Begehbarer Testraum mit allen Modellen' },
+      { v: '1.2', commit: 'f267d97', datum: '2026-12-13', text: 'Physik-Spielplatz und Pixel-Effekte' },
+      { v: '1.1', commit: 'c26ae31', datum: '2026-12-13', text: 'Themenreihen, Objekte anklicken und Notizen für Claude' },
+      { v: '1.0', commit: '1a4d130', datum: '2026-12-13', text: 'Begehbarer Testraum mit allen Modellen' },
     ],
   },
   druck: {
     name: '3D-Druck', pfade: ['druck/', 'vendor/three/addons/'],
     verlauf: [
-      { v: '1.1', datum: '2026-12-15', text: 'Creality K1C (220 × 220 × 250 mm), Bauraum-Prüfung, Stützen-Tipps' },
-      { v: '1.0', datum: '2026-12-15', text: 'Projekte, Dateiliste, 3D-Ansicht (Zusammenbau, Druckplatte, Einzelteil)' },
+      { v: '1.1', commit: 'd230e5c', datum: '2026-12-15', text: 'Creality K1C (220 × 220 × 250 mm), Bauraum-Prüfung, Stützen-Tipps' },
+      { v: '1.0', commit: 'e413c5c', datum: '2026-12-15', text: 'Projekte, Dateiliste, 3D-Ansicht (Zusammenbau, Druckplatte, Einzelteil)' },
     ],
   },
 };
