@@ -21,11 +21,13 @@ export const SECTIONS = [
     info: 'Alle Spiele. Hier kommen später weitere dazu.',
     items: [
       { id: 'piraten', title: 'Piraten-Imperium', icon: 'ship', color: '#ffb23e', href: 'piraten/index.html', open: 'page',
-        info: 'Aufbauspiel: Piratenreich mit Skill-Baum, Flotte, Heer und Eroberung der Kronmarine-Inseln.' },
+        info: 'Survival-Abenteuer auf der Pirateninsel: sammeln, Werkzeuge bauen, Dorf aufbauen, gegen die Kronmarine bestehen.' },
       { id: 'maeh', title: 'Mäh-Imperium', icon: 'star', color: '#9cc95a', href: 'maeh/index.html', open: 'page', // ganze Seite: Spielstand im Online-Speicher
         info: 'Gemütliches Mäh-Spiel: Gras pflücken und mähen, Schafe halten, Kundenaufträge und neue Gebiete.' },
       { id: 'snake', title: 'Snake', icon: 'snake', color: '#5ee08a', href: 'snake/index.html', open: 'page',
-        info: 'Klassisches Schlangenspiel fürs Handy: durch Wischen lenken, Äpfel und Sterne fressen, Rekorde je Tempo.' },
+        info: 'Klassisches Schlangenspiel fürs Handy: durch Wischen lenken, Kristalle und Sterne fressen, Rekorde je Tempo.' },
+      { id: 'schach', title: 'Schach', icon: 'chess', color: '#e8d9b5', href: 'schach/index.html', open: 'page',
+        info: 'Schach gegen drei Computergegner mit ca. 800, 1000 und 1200 Elo – mit Statistik und eigener Elo-Zahl.' },
     ],
   },
   {
@@ -33,7 +35,7 @@ export const SECTIONS = [
     info: 'Labor für 3D-Modelle, Physik und Experimente.',
     items: [
       { id: 'testraum', title: '3D-Testraum', icon: 'cube', color: '#3ee0c1', href: 'testraum/index.html', open: 'page',
-        info: 'Alle Modelle der Projekte auf einer Plattform im Meer, frei begehbar.' },
+        info: 'Alle Modelle der Projekte einzeln ansehen, frei drehen und in der Prüfliste bestätigen oder ablehnen.' },
     ],
   },
   {
@@ -43,5 +45,9 @@ export const SECTIONS = [
   {
     id: 'medien', title: 'Serien & Filme', icon: 'tv', color: '#ff5d8f', href: 'medien/index.html', open: 'page', // ganze Seite: nur dort gibt es Online-Speicher und Internet-Suche
     info: 'Meine gesehenen Serien, Filme und Reality-Shows mit Bewertung, Notizen und wann sie wieder in Deutschland laufen.',
+  },
+  {
+    id: 'rezepte', title: 'Rezepte', icon: 'pot', color: '#ffa36b', href: 'rezepte/index.html', open: 'page', // ganze Seite: Online-Speicher
+    info: 'Meine Rezepte nach Kategorien, mit Portionen-Rechner, Kochmodus und Einkaufsliste. Rezepte einfach Claude schicken.',
   },
 ];

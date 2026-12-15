@@ -8,6 +8,7 @@ export const MODULE = {
   zentrale: {
     name: 'Kommandozentrale', pfade: ['index.html', 'hub/', 'versionen.js'],
     verlauf: [
+      { v: '1.8', datum: '2026-12-15', text: 'Neues Spiel „Schach“ unter Spiele, neue Rubrik „Rezepte“' },
       { v: '1.7', commit: 'ae4b055', datum: '2026-12-15', text: 'Neues Spiel „Snake“ unter Spiele' },
       { v: '1.6', commit: '909f925', datum: '2026-12-15', text: '3D-Druck öffnet als ganze Seite (für Aufträge an Claude)' },
       { v: '1.5', commit: '3a7c562', datum: '2026-12-15', text: 'Neues Spiel „Mäh-Imperium“ unter Spiele' },
@@ -16,6 +17,12 @@ export const MODULE = {
       { v: '1.2', commit: '043a90c', datum: '2026-12-15', text: 'Versionsnummern für alle Bereiche, Versionsübersicht in den Einstellungen' },
       { v: '1.1', commit: 'aaa2755', datum: '2026-12-15', text: 'Einstellungen (Farben, Hintergrund, Größen), Fenster an allen Kanten verstellbar, Handy und Tablet' },
       { v: '1.0', commit: '7536ae5', datum: '2026-12-15', text: 'Kommandozentrale als Startseite: Desktop, Startmenü, Fenster, Taskleiste' },
+    ],
+  },
+  schach: {
+    name: 'Schach', pfade: ['schach/'],
+    verlauf: [
+      { v: '1.0', datum: '2026-12-15', text: 'Schach gegen drei Computergegner (ca. 800, 1000, 1200 Elo), Tipp, Rückgängig, Statistik, eigene Elo' },
     ],
   },
   snake: {
@@ -65,6 +72,12 @@ export const MODULE = {
       { v: '1.2', commit: '93982ca', datum: '2026-12-15', text: 'Kompakte Liste (Tippen klappt Infos auf), Kalender für neue Folgen und Staffeln, nur noch Streaming statt TV, Anbieter-Filter, tägliche Sicherung mit Wiederherstellen' },
       { v: '1.1', commit: '0412452', datum: '2026-12-15', text: 'Vorschläge beim Tippen aus eingebautem Katalog (Serien, Filme, Reality), Stand der Serie (abgeschlossen/läuft/abgesetzt, Staffeln, Jahre) auf jeder Karte, Internet-Abruf löscht keine bekannten Infos mehr' },
       { v: '1.0', commit: '20d21fc', datum: '2026-12-15', text: 'Liste für Serien, Filme und Reality mit Notizen, Bewertung, Status, eigenen Listen, Sortierung und Infos aus dem Internet (Ausstrahlung in DE, Staffeln, Streaming, neue Staffel)' },
+    ],
+  },
+  rezepte: {
+    name: 'Rezepte', pfade: ['rezepte/'],
+    verlauf: [
+      { v: '1.0', datum: '2026-12-15', text: 'Rezepte nach Kategorien mit Suche, Portionen-Rechner, Kochmodus und Einkaufsliste; Rezepte über Claude speichern' },
     ],
   },
   druck: {
