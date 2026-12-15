@@ -6,7 +6,7 @@
 //   id     eindeutiger Kurzname (auch für #hash-Links: index.html#spiele)
 //   title  Anzeigename
 //   icon   Symbolname aus hub/icons.js (z. B. gamepad, flask, cube, printer, ship, folder, tool, chart, book,
-//          music, camera, globe, map, terminal, star, radar, anchor); unbekannte Namen → allgemeines Symbol
+//          music, camera, globe, map, terminal, star, radar, anchor, tv); unbekannte Namen → allgemeines Symbol
 //   color  Akzentfarbe der Rubrik
 //   info   ein Satz, was man dort findet
 //   items  Ordner-Rubrik: Liste von Einträgen (gleiche Felder + href + open)
@@ -33,5 +33,9 @@ export const SECTIONS = [
   {
     id: 'druck', title: '3D-Druck', icon: 'printer', color: '#9d7cff', href: 'druck/index.html', open: 'window',
     info: 'Druckprojekte mit allen Dateien und einer 3D-Ansicht jedes Teils.',
+  },
+  {
+    id: 'medien', title: 'Serien & Filme', icon: 'tv', color: '#ff5d8f', href: 'medien/index.html', open: 'window',
+    info: 'Meine gesehenen Serien, Filme und Reality-Shows mit Bewertung, Notizen und wann sie wieder in Deutschland laufen.',
   },
 ];

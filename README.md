@@ -11,6 +11,7 @@ Statische Seite ohne Build-Schritt. Lokal starten: `python3 -m http.server` und 
 | `hub/settings.js` | Einstellungen (Farbschemata inkl. hell, Animation, Symbol-/Schriftgröße, Uhr) – Fenster `index.html#einstellungen`, gespeichert in localStorage |
 | `hub/backdrop.js` | Animierter Hintergrund (Radar, Raster, Punkte-Globus) |
 | `hub/icons.js` | Eigene SVG-Symbole für Rubriken (`icon(name, farbe)`) |
+| `medien/` | Serien & Filme: eigene Liste mit Status, Bewertung, Notizen, eigenen Listen; Infos zu TV-Terminen, Streaming und neuen Staffeln in Deutschland per Websuche (`claude.use("sample")`); gespeichert online (`claude.use("db")`, Sammlung `medien`) oder sonst im Browser, Export/Import als JSON |
 | `piraten/` | Piraten-Imperium: Aufbauspiel auf einer 3D-Insel |
 | `testraum/` | Begehbarer Testraum mit allen 3D-Modellen (WASD + Maus, Touch-Joystick) |
 | `shared/kit.js` | Baukasten: Materialien, Fenster, Türen, Dächer, Wände, Requisiten, Piratenfigur, `bake()` |

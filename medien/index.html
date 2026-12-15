@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1018">
+<title>Serien &amp; Filme – meine Liste</title>
+<meta name="description" content="Persönliche Liste gesehener Serien, Filme und Reality-Shows mit Bewertung, Notizen und aktuellen Infos zu Ausstrahlung und Streaming in Deutschland.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="medien.css">
+</head>
+<body>
+<header id="top">
+  <a id="back" href="../index.html" title="Zur Kommandozentrale">‹ Zentrale</a>
+  <div class="brand">
+    <h1>Serien &amp; Filme</h1>
+    <span id="where" class="where" data-kind="verbinde">Lade …</span>
+  </div>
+  <button id="menu-btn" class="ibtn" type="button" aria-label="Menü: Listen, Export, Import" title="Menü">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+  </button>
+</header>
+
+<div id="bar">
+  <div class="row1">
+    <label class="search">
+      <span class="sr">Suchen</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></svg>
+      <input id="q" type="search" placeholder="Titel, Notiz, Tag suchen" autocomplete="off" enterkeyhint="search">
+    </label>
+    <button id="filter-btn" class="btn" type="button" aria-haspopup="dialog">Filter<span id="filter-n" class="dot-n" hidden></span></button>
+  </div>
+  <div id="chips" class="chips" role="tablist" aria-label="Rubrik"></div>
+</div>
+
+<main id="main">
+  <p id="notice" class="notice" hidden></p>
+  <section id="soon" class="soon" hidden aria-labelledby="soon-h">
+    <h2 id="soon-h">Demnächst</h2>
+    <ul id="soon-list"></ul>
+  </section>
+  <p id="summary" class="summary" aria-live="polite"></p>
+  <ul id="list" class="list"></ul>
+  <div id="empty" class="empty" hidden></div>
+</main>
+
+<button id="add-btn" class="fab" type="button" aria-label="Titel hinzufügen"><span aria-hidden="true">+</span><b>Neu</b></button>
+
+<!-- Editor (Bottom-Sheet) -->
+<dialog id="editor" class="sheet" aria-labelledby="ed-h">
+  <form id="ed-form" method="dialog" novalidate>
+    <header class="sh-head">
+      <h2 id="ed-h">Neuer Titel</h2>
+      <button type="button" class="ibtn" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <div class="sh-body">
+      <label class="fld"><span>Titel</span>
+        <input id="f-titel" name="titel" type="text" required maxlength="160" autocomplete="off" enterkeyhint="done" placeholder="z. B. Dark">
+      </label>
+      <p id="f-dupe" class="hint warn" hidden></p>
+      <fieldset class="fld"><legend>Art</legend>
+        <div class="seg" id="f-art"></div>
+      </fieldset>
+      <fieldset class="fld"><legend>Status</legend>
+        <div class="seg wrap" id="f-status"></div>
+      </fieldset>
+      <fieldset class="fld"><legend>Bewertung</legend>
+        <div class="stars-in" id="f-stars"></div>
+      </fieldset>
+      <label class="fld"><span>Eigene Liste</span>
+        <select id="f-liste"></select>
+      </label>
+      <label class="fld" id="f-neu-wrap" hidden><span>Name der neuen Liste</span>
+        <input id="f-neu" type="text" maxlength="40" autocomplete="off" placeholder="z. B. Dokus">
+      </label>
+      <label class="chk" id="f-web-wrap" hidden><input id="f-web" type="checkbox" checked> <span>Gleich Infos aus dem Internet holen (Ausstrahlung, Streaming, Staffeln)</span></label>
+
+      <details class="more" id="f-more">
+        <summary>Notizen &amp; Details</summary>
+        <label class="fld"><span>Notizen</span>
+          <textarea id="f-notizen" rows="4" maxlength="4000" placeholder="Was ich mir merken will …"></textarea>
+        </label>
+        <div class="two">
+          <label class="fld"><span>Gesehen wann</span><input id="f-wann" type="text" maxlength="60" placeholder="z. B. Sommer 2024"></label>
+          <label class="fld" id="f-stg-wrap"><span>Staffeln gesehen</span><input id="f-stg" type="text" maxlength="40" placeholder="z. B. 1–3"></label>
+        </div>
+        <label class="fld"><span>Tags / Genre</span><input id="f-tags" type="text" maxlength="200" placeholder="Krimi, Mystery (mit Komma trennen)"></label>
+      </details>
+
+      <details class="more" id="f-info">
+        <summary>Infos selbst eintragen</summary>
+        <p class="hint">Werden beim nächsten „Aktualisieren“ durch Infos aus dem Internet ersetzt. Deine Notizen, Bewertung und dein Status bleiben immer erhalten.</p>
+        <div class="two">
+          <label class="fld"><span>Jahr</span><input id="i-jahr" type="number" inputmode="numeric" min="1900" max="2100"></label>
+          <label class="fld"><span>Originaltitel</span><input id="i-orig" type="text" maxlength="160"></label>
+        </div>
+        <div class="two">
+          <label class="fld"><span>Staffeln gesamt</span><input id="i-staffeln" type="number" inputmode="numeric" min="0" max="500"></label>
+          <label class="fld"><span>Folgen gesamt</span><input id="i-folgen" type="number" inputmode="numeric" min="0" max="20000"></label>
+        </div>
+        <div class="two">
+          <label class="fld"><span>Zuletzt gelaufen am</span><input id="i-z-datum" type="date"></label>
+          <label class="fld"><span>… bei</span><input id="i-z-sender" type="text" maxlength="60" placeholder="Sender / Plattform"></label>
+        </div>
+        <div class="two">
+          <label class="fld"><span>Nächste Ausstrahlung</span><input id="i-n-datum" type="date"></label>
+          <label class="fld"><span>… bei</span><input id="i-n-sender" type="text" maxlength="60" placeholder="Sender / Plattform"></label>
+        </div>
+        <label class="fld"><span>Streaming in Deutschland</span><input id="i-stream" type="text" maxlength="300" placeholder="Netflix (Abo), RTL+ (Abo)"></label>
+        <div class="two">
+          <label class="fld"><span>Neue Staffel Nr.</span><input id="i-ns-nr" type="number" inputmode="numeric" min="1" max="500"></label>
+          <label class="fld"><span>Neue Staffel ab</span><input id="i-ns-datum" type="date"></label>
+        </div>
+        <label class="fld"><span>Neue Staffel – Zeitraum</span><input id="i-ns-zeit" type="text" maxlength="60" placeholder="z. B. Frühjahr 2027"></label>
+      </details>
+    </div>
+    <footer class="sh-foot">
+      <button type="button" id="ed-del" class="btn danger" hidden>Löschen</button>
+      <span class="grow"></span>
+      <button type="button" class="btn" data-close>Abbrechen</button>
+      <button type="submit" id="ed-save" class="btn pri">Speichern</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- Filter & Sortierung -->
+<dialog id="filters" class="sheet" aria-labelledby="fi-h">
+  <div class="sh-inner">
+    <header class="sh-head">
+      <h2 id="fi-h">Filter &amp; Sortierung</h2>
+      <button type="button" class="ibtn" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <div class="sh-body">
+      <fieldset class="fld"><legend>Status</legend><div class="seg wrap" id="fi-status"></div></fieldset>
+      <fieldset class="fld"><legend>Sortieren nach</legend><div class="seg wrap" id="fi-sort"></div></fieldset>
+      <fieldset class="fld"><legend>Ansicht</legend><div class="seg" id="fi-view"></div></fieldset>
+    </div>
+    <footer class="sh-foot">
+      <button type="button" id="fi-reset" class="btn">Zurücksetzen</button>
+      <span class="grow"></span>
+      <button type="button" class="btn pri" data-close>Fertig</button>
+    </footer>
+  </div>
+</dialog>
+
+<!-- Menü -->
+<dialog id="menu" class="sheet" aria-labelledby="mn-h">
+  <div class="sh-inner">
+    <header class="sh-head">
+      <h2 id="mn-h">Menü</h2>
+      <button type="button" class="ibtn" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <div class="sh-body">
+      <section class="msec">
+        <h3>Speicherort</h3>
+        <p id="mn-where" class="hint"></p>
+        <button type="button" id="mn-migrate" class="btn" hidden></button>
+      </section>
+      <section class="msec" id="mn-web-sec" hidden>
+        <h3>Infos aus dem Internet</h3>
+        <p class="hint">Fragt für jeden Titel nach Ausstrahlung, Streaming und neuen Staffeln in Deutschland. Gesendet wird nur Titel, Art und Jahr.</p>
+        <div class="row"><button type="button" id="mn-all" class="btn">Alle aktualisieren</button><button type="button" id="mn-stop" class="btn" hidden>Abbrechen</button></div>
+        <p id="mn-progress" class="hint" aria-live="polite"></p>
+      </section>
+      <section class="msec">
+        <h3>Eigene Listen</h3>
+        <p class="hint">Zusätzlich zu Serie, Film und Reality – z. B. „Dokus“ oder „Anime“.</p>
+        <ul id="mn-kats" class="kats"></ul>
+        <form id="mn-kat-add" class="row">
+          <input id="mn-kat-name" type="text" maxlength="40" placeholder="Neue Liste" autocomplete="off" aria-label="Name der neuen Liste">
+          <button type="submit" class="btn">Anlegen</button>
+        </form>
+      </section>
+      <section class="msec">
+        <h3>Sichern &amp; Umziehen</h3>
+        <p class="hint">Export lädt alle Einträge als JSON-Datei herunter. Import liest so eine Datei wieder ein (gleiche Einträge werden ersetzt).</p>
+        <div class="row">
+          <button type="button" id="mn-export" class="btn">Export</button>
+          <button type="button" id="mn-import" class="btn">Import</button>
+          <input id="mn-file" type="file" accept="application/json,.json" hidden>
+        </div>
+      </section>
+    </div>
+  </div>
+</dialog>
+
+<!-- Rückfrage -->
+<dialog id="confirm" class="sheet small" aria-labelledby="cf-msg">
+  <div class="sh-inner">
+    <div class="sh-body"><p id="cf-msg"></p></div>
+    <footer class="sh-foot">
+      <span class="grow"></span>
+      <button type="button" class="btn" id="cf-no">Abbrechen</button>
+      <button type="button" class="btn pri" id="cf-yes">OK</button>
+    </footer>
+  </div>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script type="module" src="medien.js"></script>
+</body>
+</html>
