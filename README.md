@@ -35,6 +35,7 @@ Statische Seite ohne Build-Schritt. Lokal starten: `python3 -m http.server` und 
 | `shared/catalog.js` | Verzeichnis aller Modelle nach Themen mit Codes (G1, N3 …) |
 | `shared/fx.js` | Pixel-Effekte aus pixelfx als three.js-Sprites (`createPixelFx`, `createFxLayer`) |
 | `testraum/physics.js` | Physik-Spielplatz mit Rapier: werfen, stapeln, schwimmen |
+| `testraum/katalog-piraten.js`, `testraum/aenderungen.js`, `testraum/pruefung.js` | Thema „Piraten 2.x“, Änderungs-Manifest und Prüfliste (✓/✗, db-Sammlung `pruefung`) |
 | `vendor/three/` | three.js 0.187 (MIT) |
 | `vendor/rapier/` | Rapier 3D 0.21 Physik, WebAssembly eingebettet (Apache-2.0) |
 | `vendor/pixelfx/` | Auswahl aus pixelfx 0.3.1, 20 Effekte (MIT, siehe NOTICE.md) |
@@ -46,6 +47,9 @@ sie erscheint automatisch als Desktop-Symbol, im Startmenü, in der Taskleiste u
 
 Neues Modell: in `shared/catalog.js` unter einem Thema eintragen – es erscheint automatisch im Testraum in der passenden Reihe.
 Im Testraum kann man Objekte anklicken, eine Anweisung notieren und alle Notizen als Text für Claude kopieren.
+
+**Prüfliste (Testraum):** Neue oder geänderte Modelle in `testraum/aenderungen.js` eintragen (`{ id, art: 'neu'|'geändert', stand, text }`, neuer Eintrag oben, neuer `stand` = erneute Prüfung). Sie erscheinen in der Prüfliste ganz oben mit Badge NEU/GEÄNDERT; Antippen springt zum Exponat, ✓ bestätigt, ✗ lehnt mit Kommentar ab. Urteile liegen online in der db-Sammlung `pruefung` (ein Dokument je Teil und Stand: `{ teil, stand, urteil, kommentar, datum }`), sonst im localStorage. „Kommentare kopieren“ liefert alle Ablehnungen als Text.
+Die Modelle des Piratenspiels 2.x (`piraten/models.js`) stehen über `testraum/katalog-piraten.js` als Thema „Piraten 2.x“ (Codes Z…) im Testraum.
 
 ## Versionen
 Jeder Bereich hat eine eigene Versionsnummer (`versionen.js`). Neue Version und Rücksprung: siehe `VERSIONEN.md`.

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { createIsland, createWater, createSky, addLights, ISLAND } from '../shared/models.js';
-import { THEMES } from '../shared/catalog.js';
+import { THEMES as BASE_THEMES } from '../shared/catalog.js';
+import { PIRATEN_THEME } from './katalog-piraten.js';
+import { initPruefung } from './pruefung.js';
 import { createPirate } from '../shared/kit.js';
 import { createFxLayer, PIXEL_FX } from '../shared/fx.js';
 import { createPhysics, THROWABLES } from './physics.js';
@@ -9,6 +11,9 @@ const SCALE = 1.8;
 const WATER_Y = -1.2;
 const PLAY_Z = 10;          // Mitte des Physik-Spielplatzes vor der ersten Reihe           // Darstellungsmaßstab im Testraum (alle Objekte gleich, damit Größen vergleichbar sind)
 const NOTES_KEY = 'testraum-notes-v1';
+const ROW_MAX = 12;          // höchstens so viele Exponate je Reihe, längere Themen laufen in der nächsten Reihe weiter
+// Piraten 2.x zuerst: liegt direkt vor dem Startpunkt
+const THEMES = [PIRATEN_THEME, ...BASE_THEMES];
 
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -90,11 +95,13 @@ function makeObject(it) {
 }
 
 let zCursor = 0;
-for (const theme of THEMES) {
-  const built = theme.items.map(it => {
+const chunks = [];
+for (const theme of THEMES) for (let i = 0; i < theme.items.length; i += ROW_MAX) chunks.push({ theme, items: theme.items.slice(i, i + ROW_MAX), first: i === 0 });
+for (const { theme, items, first } of chunks) {
+  const built = items.map(it => {
     const obj = makeObject(it);
     const raw = bounds(obj), rawSize = raw.getSize(new THREE.Vector3());
-    const k = it.fit ? it.fit / Math.max(rawSize.x, rawSize.z) : SCALE;
+    const k = it.fit ? it.fit / Math.max(rawSize.x, rawSize.z) : SCALE * (it.zoom || 1);
     obj.scale.multiplyScalar(k);
     const bb = bounds(obj), size = bb.getSize(new THREE.Vector3()), ctr = bb.getCenter(new THREE.Vector3());
     obj.position.set(-ctr.x, -bb.min.y, -ctr.z);
@@ -108,7 +115,7 @@ for (const theme of THEMES) {
   const sign = new THREE.Group(); sign.position.set(-width / 2 - 6, 0, zRow);
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, 4, 6), new THREE.MeshStandardMaterial({ color: 0x4a2e18, flatShading: true }));
   post.position.y = 2; sign.add(post);
-  const sl = label(theme.name, true); sl.position.y = 4.6; sign.add(sl);
+  const sl = label(first ? theme.name : theme.name + ' (Forts.)', true); sl.position.y = 4.6; sign.add(sl);
   scene.add(sign);
   rows.push({ theme, z: zRow, depth, width, x0: -width / 2 });
   for (const b of built) {
@@ -182,6 +189,7 @@ function select(e) {
   if (selected) selected.rim.material.color.set(0xffb23e);
   selected = e;
   if (!e) { info.hidden = true; selBox.visible = false; return; }
+  dispatchEvent(new CustomEvent('testraum:select', { detail: e }));
   e.rim.material.color.set(0x3ee0c1);
   selBox.box.copy(bounds(e.obj)).expandByScalar(0.15); selBox.visible = true;
   info.hidden = false;
@@ -307,6 +315,22 @@ function flyTo(e) {
   while (fly.yaw1 - fly.yaw0 < -Math.PI) fly.yaw1 += Math.PI * 2;
 }
 
+// Sofort zum Exponat springen und es mittig im freien Bildbereich zeigen (Prüfliste)
+const inset = { left: 0, bottom: 0 };
+function teleportTo(e) {
+  const W = innerWidth, H = innerHeight;
+  const visW = Math.max(120, W - inset.left), visH = Math.max(120, H - inset.bottom);
+  const d = e.dist / Math.min(1, visW / visH) * (H / visH) * 0.85;
+  const to = e.look.clone().add(new THREE.Vector3(d * 0.3, d * 0.42, d * 0.92));
+  const v = e.look.clone().sub(to);
+  fly = null; vel.set(0, 0, 0);
+  player.pos.copy(to); player.pos.y = Math.max(player.pos.y, 0.8);
+  player.yaw = Math.atan2(-v.x, -v.z); player.pitch = Math.atan2(v.y, Math.hypot(v.x, v.z));
+  if (locked) document.exitPointerLock();
+  start.style.display = 'none';
+}
+function setInset(left, bottom) { inset.left = left; inset.bottom = bottom; resize(); }
+
 const start = document.getElementById('start'), cross = document.getElementById('cross');
 const coarse = matchMedia('(pointer:coarse)').matches;
 let locked = false;
@@ -395,7 +419,13 @@ for (const id of ['up', 'down']) {
 
 /* ---------- Schleife ---------- */
 
-function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight;
+  // freier Bildbereich neben/über der Prüfliste: Bildmitte dorthin verschieben
+  if (inset.left || inset.bottom) camera.setViewOffset(innerWidth, innerHeight, -inset.left / 2, inset.bottom / 2, innerWidth, innerHeight);
+  else camera.clearViewOffset();
+  camera.updateProjectionMatrix();
+}
 addEventListener('resize', resize); resize();
 
 const vel = new THREE.Vector3(), labelEl = document.getElementById('label');
@@ -446,4 +476,5 @@ function frame() {
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
+initPruefung({ exhibits, teleport: e => { teleportTo(e); select(e); }, select, copy, setInset, hideStart: () => { start.style.display = 'none'; } });
 frame();
