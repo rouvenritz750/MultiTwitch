@@ -18,7 +18,7 @@ export const MODULE = {
   piraten: {
     name: 'Piraten-Imperium', pfade: ['piraten/', 'shared/'],
     verlauf: [
-      { v: '2.0', commit: '', datum: '2026-12-15', text: 'Survival-Umbau: Figur steuern, sammeln, Werkzeuge craften, bauen, Tag/Nacht, Hunger' },
+      { v: '2.0', commit: '7e090fa', datum: '2026-12-15', text: 'Survival-Umbau: Figur steuern, sammeln, Werkzeuge craften, bauen, Tag/Nacht, Hunger' },
       { v: '1.5', commit: '5aabf9a', datum: '2026-12-13', text: 'Alle Häuser und Militärbauten im einheitlichen Stil je Siedlungsstufe' },
       { v: '1.4', commit: '40b3942', datum: '2026-12-13', text: 'Eigene Icons, Kamerawinkel, größere Heimatinsel, Start im Zeltlager, Animationen' },
       { v: '1.3', commit: '5cab51e', datum: '2026-12-13', text: 'Skill-Baum, Siedlungsstufen, Heer, Truppen- und Pferdetransporter, Landungen' },
