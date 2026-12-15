@@ -16,6 +16,16 @@
 //
 // Die Urteile liegen in der db-Sammlung „pruefung“ (bzw. localStorage), ein Dokument je Teil und stand.
 export const AENDERUNGEN = [
+  // ---------- piraten 2.2: schönere Natur ----------
+  { id: 'p2-knoten-palme', art: 'geändert', stand: 'piraten 2.2', text: 'Kokospalme neu: gebogener Stamm mit Ringnarben, 12–14 hängende gefiederte Wedel, trockene Wedel, Kokosnüsse, Wind' },
+  { id: 'p2-knoten-baum', art: 'geändert', stand: 'piraten 2.2', text: 'Laubbaum neu: Wurzelanläufe, verzweigte Äste, Schirmkrone aus Blattballen (hell oben, dunkel innen); Varianten Flammenbaum, Mango' },
+  { id: 'p2-knoten-busch', art: 'geändert', stand: 'piraten 2.2', text: 'Busch neu modelliert, mit Licht und Schatten' },
+  { id: 'p2-knoten-beeren', art: 'geändert', stand: 'piraten 2.2', text: 'Beerenbusch neu modelliert' },
+  { id: 'p2-knoten-gras', art: 'geändert', stand: 'piraten 2.2', text: 'Hohes Gras mit Farn neu, wiegt im Wind' },
+  { id: 'p2-knoten-kiesel', art: 'geändert', stand: 'piraten 2.2', text: 'Kiesel neu (facettiert)' },
+  { id: 'p2-knoten-fels', art: 'geändert', stand: 'piraten 2.2', text: 'Felsen neu: Bruchflächen wie Granit/Basalt, 4 Farbtöne, Moos und Flechten oben' },
+  { id: 'p2-knoten-eisen', art: 'geändert', stand: 'piraten 2.2', text: 'Eisenader neu: rostige Adern, Knollen, glänzende Kristalle' },
+  { id: 'p2-knoten-gold', art: 'geändert', stand: 'piraten 2.2', text: 'Goldader neu: Quarzadern mit sechseckigen Goldkristallen' },
   // ---------- piraten 2.0: Survival-Umbau, alle Modelle neu ----------
   { id: 'p2-figur-spieler', art: 'neu', stand: 'piraten 2.0', text: 'Spielfigur Kapitän: grüner Rock, Dreispitz mit Feder, Bart, Hand für Werkzeuge' },
   { id: 'p2-figur-krabbe', art: 'neu', stand: 'piraten 2.0', text: 'Nachtgegner Riesenkrabbe mit Scheren, Beinen und Stielaugen' },
