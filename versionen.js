@@ -26,6 +26,7 @@ export const MODULE = {
   piraten: {
     name: 'Piraten-Imperium', pfade: ['piraten/', 'shared/'],
     verlauf: [
+      { v: '2.2', commit: '5599d41', datum: '2026-12-15', text: 'Schönere Natur: neue Bäume, Palmen, Felsen, Erze und Wiese nach echten Vorbildern' },
       { v: '2.1', commit: '083907e', datum: '2026-12-15', text: 'Handy- und Tablet-Steuerung: Joystick, Touch-Knöpfe, Wischen/Pinch für Kamera, Fenster fürs Handy' },
       { v: '2.0', commit: '7e090fa', datum: '2026-12-15', text: 'Survival-Umbau: Figur steuern, sammeln, Werkzeuge craften, bauen, Tag/Nacht, Hunger' },
       { v: '1.5', commit: '5aabf9a', datum: '2026-12-13', text: 'Alle Häuser und Militärbauten im einheitlichen Stil je Siedlungsstufe' },
