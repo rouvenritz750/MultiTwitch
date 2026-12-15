@@ -14,6 +14,7 @@ try { if (window.self !== window.top) document.body.classList.add('embedded'); }
 // ---------- Konstanten ----------
 const COL = 'medien';
 const SETTINGS_ID = '_einstellungen';
+const RECS_ID = '_empfehlungen';
 const LOCAL_KEY = 'medien.daten.v1';
 const VIEW_KEY = 'medien.ansicht.v1';
 const LOAD_TIMEOUT = 10000;
@@ -343,11 +344,14 @@ const raws = new Map();        // id -> gespeichertes Dokument, unverändert (au
 const rawSig = new Map();      // id -> JSON des gespeicherten Dokuments (Änderungserkennung)
 const backups = new Map();     // _sicherung_* -> Dokument
 let kategorien = [];           // [{id, name}]
+let meineAnbieter = [];        // Namen der eigenen Streaming-Dienste (Einstellungen "anbieter")
+let ausgeblendet = [];         // Vorschläge mit "Kein Interesse" (Einstellungen "ausgeblendet")
+let recs = null;               // letzte Empfehlungen (medien/_empfehlungen)
 let settingsLoaded = false;    // Einstellungen gelesen (online: Antwort nicht aus dem Cache)
 let dataLoaded = false;
-const view = Object.assign({ rubrik: 'alle', status: 'alle', sort: 'neu', anbieter: 'alle', tab: 'liste', q: '' },
+const view = Object.assign({ rubrik: 'alle', status: 'alle', sort: 'neu', anbieter: 'alle', meine: false, calVorschlag: true, tab: 'liste', q: '' },
   (() => { try { return JSON.parse(localStorage.getItem(VIEW_KEY)) || {}; } catch { return {}; } })(), { q: '' });
-const saveView = () => { try { localStorage.setItem(VIEW_KEY, JSON.stringify({ rubrik: view.rubrik, status: view.status, sort: view.sort, anbieter: view.anbieter, tab: view.tab })); } catch { /* voll */ } };
+const saveView = () => { try { localStorage.setItem(VIEW_KEY, JSON.stringify({ rubrik: view.rubrik, status: view.status, sort: view.sort, anbieter: view.anbieter, meine: view.meine, calVorschlag: view.calVorschlag, tab: view.tab })); } catch { /* voll */ } };
 const busy = new Set();        // Titel, die gerade aktualisiert werden
 let openId = null;             // aufgeklappter Eintrag (immer nur einer)
 const openSrc = new Set();     // aufgeklappte Quellen-Listen
@@ -366,13 +370,13 @@ function enqueue(key, fn) {
 function readLocal() {
   try {
     const o = JSON.parse(localStorage.getItem(LOCAL_KEY));
-    return isObj(o) ? { eintraege: isObj(o.eintraege) ? o.eintraege : {}, kategorien: Array.isArray(o.kategorien) ? o.kategorien : [] } : null;
+    return isObj(o) ? { ...o, eintraege: isObj(o.eintraege) ? o.eintraege : {}, kategorien: Array.isArray(o.kategorien) ? o.kategorien : [] } : null;
   } catch { return null; }
 }
 
 function makeLocalStore(onData) {
   let state = readLocal() || { eintraege: {}, kategorien: [] };
-  const emit = () => onData(new Map(Object.entries(state.eintraege)), { kategorien: state.kategorien }, { loaded: true });
+  const emit = () => onData(new Map(Object.entries(state.eintraege)), { kategorien: state.kategorien, anbieter: state.anbieter, ausgeblendet: state.ausgeblendet }, { loaded: true }, null, state.empfehlungen);
   const save = () => {
     try { localStorage.setItem(LOCAL_KEY, JSON.stringify(state)); }
     catch { throw { code: 'quota_exceeded', message: 'Speicher des Browsers ist voll.' }; }
@@ -388,7 +392,8 @@ function makeLocalStore(onData) {
       state.eintraege[id] = deepMerge(state.eintraege[id], patch); save();
     },
     remove: async (id) => { delete state.eintraege[id]; save(); },
-    setSettings: async (obj) => { state.kategorien = clone(obj.kategorien); save(); },
+    setSettings: async (obj) => { for (const [k, v] of Object.entries(obj)) if (['kategorien', 'anbieter', 'ausgeblendet'].includes(k)) state[k] = clone(v); save(); },
+    setRecs: async (data) => { state.empfehlungen = clone(data); save(); },
   };
 }
 
@@ -408,16 +413,17 @@ function makeOnlineStore(db, onData, onProblem) {
   let timer = setTimeout(() => onProblem('timeout'), LOAD_TIMEOUT);
   let lastSettings = null;
   col.onSnapshot((snap) => {
-    const m = new Map(), bk = new Map(); let settings = null;
+    const m = new Map(), bk = new Map(); let settings = null, rec = null;
     for (const d of snap.docs) {
       if (d.id === SETTINGS_ID) settings = d.data();
+      else if (d.id === RECS_ID) rec = d.data();
       else if (d.id.startsWith(BACKUP_PREFIX)) bk.set(d.id, d.data());
       else if (!d.id.startsWith('_')) m.set(d.id, d.data()); // "_…" = interne Dokumente, keine Einträge
     }
     const loaded = !snap.metadata?.fromCache;
     if (loaded || settings) lastSettings = settings;
     if (loaded && timer) { clearTimeout(timer); timer = 0; onProblem(null); }
-    onData(m, settings || { kategorien: null }, { loaded }, bk);
+    onData(m, settings || { kategorien: null }, { loaded }, bk, rec);
   }, (err) => {
     if (timer) { clearTimeout(timer); timer = 0; }
     onProblem('error', err);
@@ -437,7 +443,12 @@ function makeOnlineStore(db, onData, onProblem) {
     update: (id, patch) => run(() => col.doc(id).update(clone(patch))),
     remove: (id) => run(() => col.doc(id).delete()),
     // andere (auch unbekannte) Einstellungen bleiben erhalten
-    setSettings: (obj) => run(() => col.doc(SETTINGS_ID).set({ ...clone(isObj(lastSettings) ? lastSettings : {}), ...clone(obj) })),
+    setSettings: async (obj) => {
+      const next = { ...clone(isObj(lastSettings) ? lastSettings : {}), ...clone(obj) };
+      await run(() => col.doc(SETTINGS_ID).set(next));
+      lastSettings = next; // schnelle Folge-Änderung baut auf diesem Stand auf
+    },
+    setRecs: (data) => run(() => col.doc(RECS_ID).set(clone(data))),
     setRaw: (id, data) => run(() => col.doc(id).set(clone(data))),
   };
 }
@@ -452,7 +463,7 @@ function reportWriteError(e) {
   else toast('Speichern fehlgeschlagen – bitte nochmal versuchen.');
 }
 
-function onData(map, settings, meta, bk) {
+function onData(map, settings, meta, bk, rec) {
   if (meta.loaded) dataLoaded = true;
   // geänderte Einträge übernehmen
   for (const id of [...items.keys()]) if (!map.has(id)) { items.delete(id); raws.delete(id); rawSig.delete(id); }
@@ -468,10 +479,17 @@ function onData(map, settings, meta, bk) {
   if (Array.isArray(settings?.kategorien)) {
     kategorien = settings.kategorien.filter(isObj).map(k => ({ id: str(k.id, 40), name: str(k.name, 40) })).filter(k => k.id && k.name);
   } else if (meta.loaded) kategorien = [];
+  const strList = (v, max, n) => (Array.isArray(v) ? v : []).map(x => str(x, max)).filter(Boolean).slice(0, n);
+  if (settings && Array.isArray(settings.anbieter)) meineAnbieter = [...new Set(strList(settings.anbieter, 60, 40))];
+  else if (meta.loaded) meineAnbieter = [];
+  if (settings && Array.isArray(settings.ausgeblendet)) ausgeblendet = strList(settings.ausgeblendet, 160, 500);
+  else if (meta.loaded) ausgeblendet = [];
+  if (rec !== undefined && (rec || meta.loaded)) recs = normRecs(rec);
   if (meta.loaded) settingsLoaded = true;
   if (view.rubrik.startsWith('k:') && settingsLoaded && !kategorien.some(k => 'k:' + k.id === view.rubrik)) view.rubrik = 'alle';
   render();
-  if ($('menu').open) { renderKats(); renderBackups(); }
+  if ($('menu').open) { renderKats(); renderBackups(); renderAnbieterSettings(); }
+  if (view.tab === 'fuer') renderFuer();
   if (meta.loaded && store?.kind === 'online') { saveLocalBackup(); autoBackup(); }
 }
 
@@ -488,7 +506,7 @@ function startLocal(reason) {
   $('mn-where').textContent = reason || 'Deine Liste liegt nur im Browser dieses Geräts. Mit Export/Import kannst du sie auf ein anderes Gerät oder in den Online-Speicher bringen.';
 }
 function startOnline(db) {
-  items.clear(); rawSig.clear(); kategorien = []; settingsLoaded = false; dataLoaded = false;
+  items.clear(); raws.clear(); rawSig.clear(); kategorien = []; meineAnbieter = []; ausgeblendet = []; recs = null; settingsLoaded = false; dataLoaded = false;
   render();
   store = makeOnlineStore(db, onData, (p, err) => {
     if (p === 'timeout') showNotice(items.size ? 'Online-Speicher antwortet gerade nicht – die Liste ist eventuell nicht aktuell.' : 'Online-Speicher antwortet gerade nicht. Deine Einträge erscheinen, sobald er erreichbar ist.');
@@ -668,6 +686,7 @@ function matches(e) {
   else if (e.art !== view.rubrik) return false;
   if (view.status !== 'alle' && e.status !== view.status) return false;
   if (view.anbieter !== 'alle' && !(displayInfo(e)?.info?.streaming || []).some(s => shortAnbieter(s.anbieter) === view.anbieter)) return false;
+  if (view.meine && !beiMir(displayInfo(e)?.info?.streaming)) return false;
   const q = view.q.trim().toLowerCase();
   if (q) {
     const kat = kategorien.find(k => k.id === e.liste)?.name || '';
@@ -768,7 +787,8 @@ function detailsContent(id, e, d) {
       ['Umfang', film ? '' : [i.staffeln != null ? staffelnText(i.staffeln) : '', i.folgen != null ? `${i.folgen} Folgen` : ''].filter(Boolean).join(', ')],
       ['Original', i.originaltitel || ''],
       ['Sender', i.sender || ''],
-      ['Streaming', i.streaming.length ? h('span', { class: 'svc' }, i.streaming.map(s => h('span', { class: 'bd svc-b', text: s.art ? `${s.anbieter} · ${s.art}` : s.anbieter })))
+      ['Streaming', i.streaming.length ? h('span', { class: 'svc' }, i.streaming.map(s => h('span', { class: 'bd svc-b' + (inklusive(s) ? ' own' : ''), title: inklusive(s) ? 'in deinem Abo' : null, text: (inklusive(s) ? '✓ ' : '') + (s.art ? `${s.anbieter} · ${s.art}` : s.anbieter) })),
+        beiMir(i.streaming) ? h('small', { class: 'own-t', text: '✓ in deinem Abo' }) : null)
         : (i.gefunden && e.infoQuelle === 'web' ? 'nichts gefunden' : '')],
       ['Neue Staffel', film ? '' : neueStaffelText(i).replace(/^Neue Staffel angekündigt:?\s*/, 'angekündigt ').trim()],
       ['Termine', termine.length ? h('ul', { class: 'terms' }, termine.map(t => h('li', null,
@@ -804,13 +824,13 @@ function cardEl(id, e) {
     h('h3', { class: 'c-h' }, h('button', { type: 'button', class: 'c-row', id: 'ct-' + id, 'aria-expanded': String(open), 'aria-controls': 'det-' + id },
       h('span', { class: 'c-title', text: e.titel }),
       h('span', { class: 'c-meta' }, metaLine(e, d)),
-      svc.length ? h('span', { class: 'c-svc', text: svc.map(anbieterKurz).join(' · ') }) : null,
+      svc.length ? h('span', { class: 'c-svc' }, anbieterSpans(svc)) : null,
       chevron())),
     h('div', { class: 'c-det', id: 'det-' + id, role: 'region', 'aria-labelledby': 'ct-' + id },
       h('div', { class: 'c-in' }, ...detailsContent(id, e, d))));
   return li;
 }
-const cardSig = (id, e) => JSON.stringify([e, busy.has(id), ai.ok, kategorien.find(k => k.id === e.liste)?.name || '', todayIso()]);
+const cardSig = (id, e) => JSON.stringify([e, busy.has(id), ai.ok, kategorien.find(k => k.id === e.liste)?.name || '', todayIso(), meineAnbieter]);
 
 function patchCard(id) {
   const c = cards.get(id), e = items.get(id);
@@ -880,7 +900,8 @@ function render() {
   empty.hidden = !empty.childElementCount;
   renderSoon(all);
   if (view.tab === 'kalender') renderCal();
-  const nf = (view.status !== 'alle' ? 1 : 0) + (view.anbieter !== 'alle' ? 1 : 0);
+  if (!$('empty').hidden && view.tab !== 'liste') $('empty').hidden = true;
+  const nf = (view.status !== 'alle' ? 1 : 0) + (view.anbieter !== 'alle' ? 1 : 0) + (view.meine ? 1 : 0);
   $('filter-n').hidden = !nf; $('filter-n').textContent = nf ? String(nf) : '';
 }
 
@@ -905,7 +926,7 @@ function renderSoon(all) {
   for (const [id, e] of all) { const u = upcoming(e)[0]; if (u) rows.push({ id, e, u }); }
   rows.sort((a, b) => (a.u.datum || '9999') < (b.u.datum || '9999') ? -1 : (a.u.datum || '9999') > (b.u.datum || '9999') ? 1 : collator.compare(a.e.titel, b.e.titel));
   const sec = $('soon');
-  sec.hidden = !rows.length || view.tab === 'kalender';
+  sec.hidden = !rows.length || view.tab !== 'liste';
   const sig = JSON.stringify([rows.map(r => [r.id, r.e.titel, r.u]), todayIso()]);
   if (sec.dataset.sig === sig) return;
   sec.dataset.sig = sig;
@@ -932,16 +953,17 @@ function calEvents() {
     const ns = e.info?.neueStaffel;
     if (e.art !== 'film' && ns && !ns.datum && (ns.angekuendigt || ns.staffel)) undated.push({ id, e, ns });
   }
+  ev.push(...recEvents());
   ev.sort((a, b) => a.t.datum < b.t.datum ? -1 : a.t.datum > b.t.datum ? 1 : collator.compare(a.e.titel, b.e.titel));
   undated.sort((a, b) => collator.compare(a.e.titel, b.e.titel));
   return { ev, undated };
 }
-function evItem({ id, e, t }, withDate = false) {
-  return h('li', null, h('button', { type: 'button', class: 'ev', 'data-goto': id },
+function evItem({ id, e, t, rec: isRec, key }, withDate = false) {
+  return h('li', null, h('button', { type: 'button', class: 'ev' + (isRec ? ' rec' : ''), 'data-goto': isRec ? null : id, 'data-recgo': isRec ? key : null },
     h('span', { class: 'ev-dot', style: `background:${colorOf(id)}` }),
     withDate ? h('span', { class: 'ev-when', text: `${WTAGE[(new Date(t.datum + 'T12:00:00').getDay() + 6) % 7]} ${fmtDate(t.datum).slice(0, 6)}` }) : null,
     h('span', { class: 'ev-tx' }, h('b', { text: e.titel }),
-      h('small', { text: [terminText(t), t.anbieter].filter(Boolean).join(' · ') }))));
+      h('small', { text: [isRec ? 'Vorschlag' : '', terminText(t), t.anbieter].filter(Boolean).join(' · ') }))));
 }
 function renderCal() {
   const box = $('cal');
@@ -950,7 +972,9 @@ function renderCal() {
   const { ev, undated } = calEvents();
   const byDay = new Map();
   for (const x of ev) { if (!byDay.has(x.t.datum)) byDay.set(x.t.datum, []); byDay.get(x.t.datum).push(x); }
-  const sig = JSON.stringify([ev.map(x => [x.id, x.e.titel, x.t]), undated.map(x => [x.id, x.ns]), cal, today]);
+  const sig = JSON.stringify([ev.map(x => [x.id, x.e.titel, x.t]), undated.map(x => [x.id, x.ns]), cal, today, view.calVorschlag, !!recs]);
+  $('cal-rec-wrap').hidden = !recs?.neuerscheinungen.some(r => r.erscheint);
+  $('cal-rec').checked = !!view.calVorschlag;
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
   $('cal-title').textContent = `${MONATE[cal.m]} ${cal.y}`;
@@ -967,7 +991,7 @@ function renderCal() {
       'data-day': iso, 'aria-pressed': String(iso === cal.sel),
       'aria-label': `${d}. ${MONATE[cal.m]}${list.length ? `, ${list.length} ${list.length === 1 ? 'Termin' : 'Termine'}` : ''}`,
     }, h('span', { class: 'n', text: String(d) }),
-    ids.length ? h('span', { class: 'dots', 'aria-hidden': 'true' }, ids.slice(0, 3).map(id => h('i', { style: `background:${colorOf(id)}` })), ids.length > 3 ? h('b', { text: '+' }) : null) : null));
+    ids.length ? h('span', { class: 'dots', 'aria-hidden': 'true' }, ids.slice(0, 3).map(id => h('i', { class: id.startsWith('rec:') ? 'rec' : null, style: `${id.startsWith('rec:') ? 'border-color' : 'background'}:${colorOf(id)}` })), ids.length > 3 ? h('b', { text: '+' }) : null) : null));
   }
   $('cal-grid').replaceChildren(...cells);
   // gewählter Tag
@@ -990,7 +1014,7 @@ function renderCal() {
     h('li', null, h('button', { type: 'button', class: 'ev', 'data-goto': id }, h('span', { class: 'ev-dot', style: `background:${colorOf(id)}` }),
       h('span', { class: 'ev-tx' }, h('b', { text: e.titel }), h('small', { text: [ns.staffel ? `Staffel ${ns.staffel}` : 'Neue Staffel', ns.zeitraum || 'angekündigt', ns.anbieter].filter(Boolean).join(' · ') })))))));
   $('cal-empty').hidden = ev.length > 0 || undated.length > 0;
-  $('cal-ics').hidden = !ev.some(x => x.t.datum >= today);
+  $('cal-ics').hidden = !ev.some(x => !x.rec && x.t.datum >= today);
 }
 function calMove(delta) {
   if (delta === 0) { const d = new Date(); cal.y = d.getFullYear(); cal.m = d.getMonth(); cal.sel = todayIso(); }
@@ -1006,8 +1030,8 @@ function exportIcs() {
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Serien und Filme//DE', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Serien & Filme'];
   let n = 0;
-  for (const { id, e, t } of calEvents().ev) {
-    if (t.datum < today) continue;
+  for (const { id, e, t, rec: isRec } of calEvents().ev) {
+    if (t.datum < today || isRec) continue;
     lines.push('BEGIN:VEVENT', `UID:${id}-${ymd(t.datum)}-${t.art}-${t.staffel ?? ''}-${t.folge ?? ''}@medien`, `DTSTAMP:${stamp}`,
       `DTSTART;VALUE=DATE:${ymd(t.datum)}`, `DTEND;VALUE=DATE:${next(t.datum)}`,
       `SUMMARY:${esc(`${e.titel} – ${terminText(t)}${t.anbieter ? ` (${t.anbieter})` : ''}`)}`, 'TRANSP:TRANSPARENT', 'END:VEVENT');
@@ -1023,13 +1047,15 @@ function exportIcs() {
 function renderTabs() {
   const kal = view.tab === 'kalender';
   for (const b of document.querySelectorAll('#tabs .tab')) b.setAttribute('aria-selected', String(b.dataset.tab === view.tab));
-  $('cal').hidden = !kal;
-  $('list').hidden = kal; $('summary').hidden = kal;
-  document.body.classList.toggle('tab-kal', kal);
+  const fu = view.tab === 'fuer';
+  $('cal').hidden = !kal; $('fuer').hidden = !fu;
+  $('list').hidden = kal || fu; $('summary').hidden = kal || fu;
+  document.body.classList.toggle('tab-kal', kal || fu);
+  if (fu) renderFuer();
 }
 function goto(id) {
   if (view.tab !== 'liste') { view.tab = 'liste'; saveView(); }
-  if (!matches(items.get(id) || {}) || !cards.get(id)) { view.rubrik = 'alle'; view.status = 'alle'; view.anbieter = 'alle'; view.q = ''; $('q').value = ''; }
+  if (!matches(items.get(id) || {}) || !cards.get(id)) { view.rubrik = 'alle'; view.status = 'alle'; view.anbieter = 'alle'; view.meine = false; view.q = ''; $('q').value = ''; }
   render();
   const el = cards.get(id)?.el;
   if (!el) return;
@@ -1178,8 +1204,256 @@ function renderBackups() {
     : 'Auf diesem Gerät gibt es keine automatische Sicherung – lade ab und zu eine Datei herunter.';
 }
 
+
+// ---------- Meine Streaming-Anbieter ----------
+const ANBIETER = [
+  { n: 'Netflix', a: ['netflix'] },
+  { n: 'Prime Video', a: ['prime video', 'amazon prime video', 'amazon prime', 'prime', 'amazon'] },
+  { n: 'Disney+', a: ['disney', 'disney plus'] },
+  { n: 'HBO Max', a: ['hbo max', 'max', 'hbo'] },
+  { n: 'WOW', a: ['wow', 'sky wow'] },
+  { n: 'Sky', a: ['sky', 'sky go', 'sky q', 'sky x'] },
+  { n: 'RTL+', a: ['rtl', 'rtl plus', 'rtlplus'] },
+  { n: 'Joyn', a: ['joyn'] },
+  { n: 'Joyn PLUS+', a: ['joyn plus', 'joynplus'] },
+  { n: 'Apple TV+', a: ['apple tv', 'apple tv plus', 'appletv'] },
+  { n: 'Paramount+', a: ['paramount', 'paramount plus'] },
+  { n: 'MagentaTV', a: ['magentatv', 'magenta tv', 'magenta'] },
+  { n: 'DAZN', a: ['dazn'] },
+  { n: 'ARD/ZDF Mediathek', a: ['ard mediathek', 'zdf mediathek', 'zdfmediathek', 'ard', 'zdf', 'ard zdf mediathek', 'arte', 'arte mediathek', '3sat'] },
+  { n: 'Crunchyroll', a: ['crunchyroll'] },
+];
+// Name aus Internet/Katalog → bekannter Anbieter (genauer Name zuerst, dann längster passender Anfang)
+const anbCache = new Map();
+function canonAnbieter(name) {
+  const f = fold(name);
+  if (anbCache.has(f)) return anbCache.get(f);
+  let hit = ANBIETER.find(p => p.a.includes(f) || fold(p.n) === f)?.n || null;
+  if (!hit) {
+    let best = 0;
+    for (const p of ANBIETER) for (const a of p.a) if (f.startsWith(a + ' ') && a.length > best) { best = a.length; hit = p.n; }
+  }
+  anbCache.set(f, hit);
+  return hit;
+}
+// Gehört der Dienst zu meinen Anbietern? (eigene Namen: gleicher Name oder Anfang)
+function istMeiner(name) {
+  if (!meineAnbieter.length || !name) return false;
+  const c = canonAnbieter(name), f = fold(name);
+  return meineAnbieter.some(m => (c && m === c) || fold(m) === f || (fold(m) && f.startsWith(fold(m) + ' ')));
+}
+const kaufArt = (art) => /kauf|leih/i.test(art || '');
+// ✓ = ohne Zusatzkosten schaubar: eigener Anbieter (nicht Kauf/Leihe) oder kostenlos
+const inklusive = (s) => (istMeiner(s.anbieter) && !kaufArt(s.art)) || /kostenlos|gratis|free/i.test(s.art || '');
+const beiMir = (list) => (list || []).some(inklusive);
+
+function renderAnbieterSettings() {
+  const box = $('mn-anb');
+  if (!box) return;
+  const all = [...ANBIETER.map(p => p.n), ...meineAnbieter.filter(m => !ANBIETER.some(p => p.n === m))];
+  box.replaceChildren(...all.map(n => h('button', { type: 'button', class: 'achip', 'aria-pressed': String(meineAnbieter.includes(n)), 'data-anb': n, text: n })));
+  $('mn-anb-n').textContent = meineAnbieter.length ? `${meineAnbieter.length} ausgewählt` : 'Noch keine ausgewählt';
+}
+async function saveSettings(patch) {
+  if (!settingsLoaded) { toast('Einstellungen sind noch nicht geladen – bitte kurz warten.'); return false; }
+  try { await write(SETTINGS_ID, () => store.setSettings(patch)); return true; } catch { return false; }
+}
+async function toggleAnbieter(n) {
+  const next = meineAnbieter.includes(n) ? meineAnbieter.filter(x => x !== n) : [...meineAnbieter, n];
+  const prev = meineAnbieter;
+  meineAnbieter = next; renderAnbieterSettings(); render();
+  if (!await saveSettings({ anbieter: next })) { meineAnbieter = prev; renderAnbieterSettings(); render(); }
+}
+
+// ---------- Für dich: Empfehlungen (claude.use("sample") mit Websuche, nur auf Klick) ----------
+const rec = { busy: false, open: null, added: new Set() }; // added: gerade übernommene Titel bleiben sichtbar
+function normRec(o, neu) {
+  if (!isObj(o)) return null;
+  const titel = str(o.titel, 160);
+  if (!titel) return null;
+  const art = ARTEN.some(a => a.id === o.art) ? o.art : 'serie';
+  const seen = new Set();
+  const quellen = (Array.isArray(o.quellen) ? o.quellen : []).map(q => {
+    const url = httpsUrl(isObj(q) ? q.url : q);
+    return url ? { url, titel: str(isObj(q) ? (q.titel ?? q.title) : '', 120) } : null;
+  }).filter(q => q && !seen.has(q.url) && seen.add(q.url)).slice(0, 6);
+  const status = typeof o.status === 'string' ? o.status.trim().toLowerCase() : null;
+  return {
+    titel, art, originaltitel: strOrNull(o.originaltitel, 160), jahr: intOrNull(o.jahr, 1880, 2100),
+    warum: strOrNull(o.warum, 300),
+    anbieter: (Array.isArray(o.anbieter) ? o.anbieter : []).map(s => isObj(s) ? { anbieter: strOrNull(s.anbieter, 60), art: strOrNull(s.art, 30) } : null).filter(s => s && s.anbieter).slice(0, 8),
+    staffeln: art === 'film' ? null : intOrNull(o.staffeln, 0, 500),
+    status: SERIEN_STATUS.some(x => x.id === status) ? status : null,
+    quellen,
+    ...(neu ? { erscheint: dateOrNull(o.erscheint), zeitraum: strOrNull(o.zeitraum, 60) } : {}),
+  };
+}
+function normRecs(o) {
+  if (!isObj(o)) return null;
+  const list = (v, neu) => (Array.isArray(v) ? v : []).map(x => normRec(x, neu)).filter(Boolean).slice(0, 20);
+  return { stand: str(o.stand, 40), passend: list(o.passend, false), neuerscheinungen: list(o.neuerscheinungen, true) };
+}
+const inListe = (titel) => { const f = fold(titel); return [...items.values()].some(e => fold(e.titel) === f); };
+const istAusgeblendet = (titel) => { const f = fold(titel); return ausgeblendet.some(t => fold(t) === f); };
+function recPrompt() {
+  const liked = [...items.values()].filter(e => e.bewertung >= 4)
+    .sort((a, b) => b.bewertung - a.bewertung || (b.geaendert || b.hinzugefuegt).localeCompare(a.geaendert || a.hinzugefuegt)).slice(0, 25)
+    .map(e => { const i = displayInfo(e)?.info; const j = i?.jahr || i?.startJahr; return `- ${e.titel} (${artName(e.art)}${j ? ', ' + j : ''}, ${e.bewertung} von 5 Sternen${e.tags.length ? ', ' + e.tags.slice(0, 5).join(', ') : ''})`; });
+  const known = [...new Set([...items.values()].map(e => e.titel))].slice(0, 300);
+  const hidden = ausgeblendet.slice(-150);
+  return `Du empfiehlst Serien, Filme und Reality-Formate, die in DEUTSCHLAND per Streaming verfügbar sind. Recherchiere im Web. Heute ist ${todayIso()}.
+
+Meine Streaming-Anbieter: ${meineAnbieter.length ? meineAnbieter.join(', ') : 'keine angegeben'}
+
+Diese Titel mag ich (Titel, Art, Jahr, Bewertung, Genre):
+${liked.length ? liked.join('\n') : '- (noch keine Bewertungen – schlage allgemein beliebte, gut bewertete Titel vor)'}
+
+Diese Titel NICHT vorschlagen (kenne ich schon oder interessieren mich nicht):
+${JSON.stringify([...known, ...hidden])}
+
+Aufgabe:
+1. "passend": etwa 10 Titel, die zu meinem Geschmack passen und vor allem bei meinen Anbietern verfügbar sind (andere sind erlaubt, dann "beiMeinenAnbietern": false). "warum": 1 Satz auf Deutsch mit Bezug zu konkreten Titeln, die ich mag.
+2. "neuerscheinungen": neue (letzte ca. 2 Monate) oder angekündigte Serien/Staffeln/Filme bei Streamingdiensten in Deutschland, die zu meinem Geschmack passen, bevorzugt bei meinen Anbietern. "erscheint": Datum JJJJ-MM-TT, wenn bekannt, sonst null und Zeitraum als Text in "zeitraum".
+
+Antworte NUR mit einem JSON-Objekt, ohne Text davor oder danach und ohne Markdown:
+{"passend":[{"titel":"…","originaltitel":null,"art":"serie","jahr":2020,"warum":"…","anbieter":[{"anbieter":"Netflix","art":"Abo"}],"beiMeinenAnbietern":true,"staffeln":3,"status":"laufend","quellen":[{"titel":"…","url":"https://…"}]}],
+ "neuerscheinungen":[{"titel":"…","originaltitel":null,"art":"serie","jahr":2027,"warum":"…","anbieter":[{"anbieter":"Netflix","art":"Abo"}],"beiMeinenAnbietern":true,"staffeln":null,"status":null,"erscheint":"2027-01-15","zeitraum":null,"quellen":[]}]}
+
+Regeln: nichts erfinden; unbekannt = null bzw. []; "art" ist "serie", "film" oder "reality"; "status" ist "abgeschlossen", "laufend", "abgesetzt" oder null; "anbieter"."art" ist "Abo", "Kauf", "Leihe" oder "kostenlos"; nur https-Links; alle Texte auf Deutsch.`;
+}
+async function holeVorschlaege() {
+  if (rec.busy || !ai.ok) return;
+  if (Date.now() < ai.pauseUntil) return toast('Zu viele Anfragen – bitte in einer Minute nochmal versuchen.');
+  if (store?.kind === 'online' && !dataLoaded) return toast('Liste wird noch geladen – bitte kurz warten.');
+  rec.busy = true; renderFuer();
+  try {
+    const res = await ai.sample(recPrompt(), { webSearch: true, modelTier: 'default' });
+    let t = typeof res?.text === 'string' ? res.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '') : '';
+    const a = t.indexOf('{'), b = t.lastIndexOf('}');
+    let obj = null;
+    try { obj = a >= 0 && b > a ? JSON.parse(t.slice(a, b + 1)) : null; } catch { obj = null; }
+    const r = normRecs(isObj(obj) ? { ...obj, stand: new Date().toISOString() } : null);
+    if (!r || (!r.passend.length && !r.neuerscheinungen.length)) { toast('Die Antwort war nicht lesbar – bitte später nochmal versuchen.'); return; }
+    recs = r;
+    try { await write(RECS_ID, () => store.setRecs(r)); } catch { /* bleibt bis zum Neuladen sichtbar */ }
+    toast(`${r.passend.length + r.neuerscheinungen.length} Vorschläge geholt.`);
+  } catch (err) {
+    const c = err?.code;
+    if (c === 'not_granted' || c === 'capability_disabled' || c === 'capability_removed') { ai.ok = false; toast('Infos aus dem Internet sind hier nicht verfügbar.'); render(); }
+    else if (c === 'rate_limited') { ai.pauseUntil = Date.now() + 60000; toast('Zu viele Anfragen – bitte in einer Minute nochmal versuchen.'); }
+    else toast('Vorschläge konnten nicht geholt werden.');
+  } finally { rec.busy = false; renderFuer(); if (view.tab === 'kalender') renderCal(); }
+}
+function anbieterSpans(list, max = 99) {
+  const sorted = [...list].sort((a, b) => inklusive(b) - inklusive(a));
+  return sorted.slice(0, max).map((s, i) => h('span', { class: inklusive(s) ? 'own' : '' }, i ? ' · ' : '', (inklusive(s) ? '✓ ' : '') + anbieterKurz(s)));
+}
+function recRow(r, key, neu) {
+  const open = rec.open === key, have = inListe(r.titel);
+  const meta = [h('span', { class: 'm-art art-' + r.art, text: artName(r.art) })];
+  if (neu && (r.erscheint || r.zeitraum)) meta.push(h('span', { class: 'm-up staffel', text: r.erscheint ? fmtDate(r.erscheint).slice(0, 6) + (r.erscheint >= todayIso() ? '' : ' neu') : r.zeitraum }));
+  else if (r.jahr) meta.push(h('span', { text: String(r.jahr) }));
+  if (r.staffeln != null) meta.push(h('span', { text: staffelnText(r.staffeln) }));
+  if (have) meta.push(h('span', { class: 'm-have', text: 'in deiner Liste' }));
+  const det = [
+    r.warum ? h('p', { class: 'desc', text: r.warum }) : null,
+    kvList([
+      ['Original', r.originaltitel && fold(r.originaltitel) !== fold(r.titel) ? r.originaltitel : ''],
+      ['Jahr', r.jahr ? String(r.jahr) : ''],
+      ['Stand', SERIEN_STATUS.find(x => x.id === r.status)?.name || ''],
+      ['Erscheint', neu ? (r.erscheint ? `${fmtDate(r.erscheint)} · ${relDays(r.erscheint)}` : r.zeitraum || '') : ''],
+      ['Streaming', r.anbieter.length ? h('span', { class: 'svc' }, r.anbieter.map(s => h('span', { class: 'bd svc-b' + (inklusive(s) ? ' own' : ''), text: (inklusive(s) ? '✓ ' : '') + (s.art ? `${s.anbieter} · ${s.art}` : s.anbieter) }))) : ''],
+    ]),
+    quellenEl('rec:' + key, r.quellen),
+    h('div', { class: 'c-acts' },
+      have ? h('span', { class: 'hint', text: 'Steht schon in deiner Liste.' })
+        : h('button', { type: 'button', class: 'btn sm pri', 'data-rec': 'add', 'data-key': key }, '＋ Merkliste'),
+      h('button', { type: 'button', class: 'btn sm', 'data-rec': 'hide', 'data-key': key }, 'Kein Interesse')),
+  ];
+  return h('li', { class: 'card rec' + (open ? ' open' : '') + (beiMir(r.anbieter) ? ' mine-p' : ''), 'data-key': key },
+    h('h3', { class: 'c-h' }, h('button', { type: 'button', class: 'c-row', id: 'rt-' + key, 'aria-expanded': String(open), 'aria-controls': 'rd-' + key },
+      h('span', { class: 'c-title', text: r.titel }),
+      h('span', { class: 'c-meta' }, meta),
+      r.anbieter.length ? h('span', { class: 'c-svc' }, anbieterSpans(r.anbieter, 4)) : null,
+      r.warum ? h('span', { class: 'c-why', text: r.warum }) : null,
+      chevron())),
+    h('div', { class: 'c-det', id: 'rd-' + key, role: 'region', 'aria-labelledby': 'rt-' + key }, h('div', { class: 'c-in' }, ...det)));
+}
+const recByKey = (key) => { const [k, n] = key.split('-'); return recs?.[k === 'n' ? 'neuerscheinungen' : 'passend']?.[Number(n)] || null; };
+// schon in der Liste (außer gerade übernommen) oder "Kein Interesse" → nicht zeigen
+const recVisible = (r) => !istAusgeblendet(r.titel) && (!inListe(r.titel) || rec.added.has(fold(r.titel)));
+function renderFuer() {
+  const sec = $('fuer');
+  if (!sec || view.tab !== 'fuer') return;
+  const btn = $('fu-go');
+  btn.disabled = rec.busy || !ai.ok;
+  btn.textContent = rec.busy ? 'Suche Vorschläge …' : recs ? '↻ Aktualisieren' : '✦ Vorschläge holen';
+  btn.setAttribute('aria-busy', rec.busy ? 'true' : 'false');
+  $('fu-off').hidden = ai.ok;
+  $('fu-stand').textContent = recs?.stand ? `Stand: ${whenText(recs.stand)}` : '';
+  $('fu-anb').textContent = meineAnbieter.length ? `Deine Anbieter: ${meineAnbieter.join(', ')}` : 'Tipp: Wähle im Menü deine Streaming-Anbieter, dann passen die Vorschläge besser.';
+  const sig = JSON.stringify([recs, rec.open, ausgeblendet, meineAnbieter, [...items.values()].map(e => e.titel), todayIso()]);
+  if (sec.dataset.sig === sig) return;
+  sec.dataset.sig = sig;
+  for (const [k, field, ul] of [['p', 'passend', 'fu-pass'], ['n', 'neuerscheinungen', 'fu-neu']]) {
+    const list = (recs?.[field] || []).map((r, n) => [r, `${k}-${n}`]).filter(([r]) => recVisible(r));
+    if (field === 'passend') list.sort((a, b) => beiMir(b[0].anbieter) - beiMir(a[0].anbieter));
+    else list.sort((a, b) => (a[0].erscheint || '9999') < (b[0].erscheint || '9999') ? -1 : 1);
+    $(ul).replaceChildren(...list.map(([r, key]) => recRow(r, key, k === 'n')));
+    $(ul + '-h').hidden = !list.length;
+  }
+  $('fu-empty').hidden = !!(recs && (recs.passend.some(recVisible) || recs.neuerscheinungen.some(recVisible)));
+}
+async function recAdd(key) {
+  const r = recByKey(key);
+  if (!r || !store) return;
+  if (inListe(r.titel)) return toast('Steht schon in deiner Liste.');
+  const film = r.art === 'film';
+  const termine = r.erscheint ? [{ datum: r.erscheint, art: film ? 'film' : 'staffelstart', anbieter: r.anbieter[0]?.anbieter || null, staffel: null, folge: null, titel: null }] : [];
+  const k = katalogFind(r.titel, r.art);
+  const info = normInfo({
+    gefunden: true, originaltitel: r.originaltitel, jahr: r.jahr ?? k?.j ?? null, staffeln: r.staffeln ?? (film ? null : k?.s ?? null),
+    status: r.status ?? (film ? null : k?.st ?? null), startJahr: film ? null : (k?.j ?? r.jahr ?? null), endJahr: film ? null : k?.e ?? null,
+    streaming: r.anbieter, termine, hinweis: r.warum ? `Vorschlag: ${r.warum}` : null, quellen: r.quellen, sender: k?.sd || null,
+  });
+  const now = new Date().toISOString();
+  const nid = newId();
+  const doc = { v: SCHEMA_V, titel: r.titel, art: r.art, liste: '', status: 'merkliste', bewertung: 0, gesehenWann: '', staffelnGesehen: '', notizen: '', tags: [],
+    hinzugefuegt: now, geaendert: now, info, infoStand: now, infoQuelle: 'web' };
+  rec.added.add(fold(r.titel));
+  try { await write(nid, () => store.set(nid, doc)); toast(`„${r.titel}“ steht jetzt auf deiner Merkliste.`); } catch { /* gemeldet */ }
+}
+async function recHide(key) {
+  const r = recByKey(key);
+  if (!r) return;
+  const prev = ausgeblendet;
+  ausgeblendet = [...ausgeblendet.filter(t => fold(t) !== fold(r.titel)), r.titel].slice(-500);
+  if (rec.open === key) rec.open = null;
+  renderFuer();
+  if (await saveSettings({ ausgeblendet })) toast(`„${r.titel}“ wird nicht mehr vorgeschlagen.`);
+  else { ausgeblendet = prev; renderFuer(); }
+}
+function toggleRec(key) {
+  const sec = $('fuer');
+  if (rec.open && rec.open !== key) {
+    const prev = sec.querySelector(`.rec[data-key="${rec.open}"]`);
+    prev?.classList.remove('open'); prev?.querySelector('.c-row')?.setAttribute('aria-expanded', 'false');
+  }
+  rec.open = rec.open === key ? null : key;
+  const el = sec.querySelector(`.rec[data-key="${key}"]`);
+  el?.classList.toggle('open', rec.open === key);
+  el?.querySelector('.c-row')?.setAttribute('aria-expanded', String(rec.open === key));
+  sec.dataset.sig = JSON.stringify([recs, rec.open, ausgeblendet, meineAnbieter, [...items.values()].map(e => e.titel), todayIso()]);
+}
+// Vorschläge mit Datum für den Kalender
+function recEvents() {
+  if (!view.calVorschlag || !recs) return [];
+  return recs.neuerscheinungen.map((r, n) => [r, 'n-' + n]).filter(([r]) => r.erscheint && recVisible(r) && !inListe(r.titel))
+    .map(([r, key]) => ({ id: 'rec:' + key, key, rec: true, e: { titel: r.titel }, t: { datum: r.erscheint, art: r.art === 'film' ? 'film' : 'staffelstart', staffel: null, folge: null, titel: null, anbieter: r.anbieter[0]?.anbieter || null } }));
+}
+
 function resetFilters() {
-  view.rubrik = 'alle'; view.status = 'alle'; view.anbieter = 'alle'; view.q = ''; $('q').value = '';
+  view.rubrik = 'alle'; view.status = 'alle'; view.anbieter = 'alle'; view.meine = false; view.q = ''; $('q').value = '';
   saveView(); render(); renderFilterSheet();
 }
 
@@ -1403,7 +1677,7 @@ async function deleteEntry(id) {
 function exportJson() {
   const data = {
     format: 'medien-liste', version: 1, exportiert: new Date().toISOString(),
-    kategorien, eintraege: [...items.entries()].map(([id, e]) => ({ id, ...e })),
+    kategorien, anbieter: meineAnbieter, eintraege: [...raws.entries()].map(([id, d]) => ({ ...d, id })), // mit allen Feldern
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = h('a', { href: URL.createObjectURL(blob), download: `serien-filme-${todayIso()}.json` });
@@ -1473,6 +1747,28 @@ $('cal-prev').addEventListener('click', () => calMove(-1));
 $('cal-next').addEventListener('click', () => calMove(1));
 $('cal-today').addEventListener('click', () => calMove(0));
 $('cal-ics').addEventListener('click', exportIcs);
+$('cal-rec').addEventListener('change', (e) => { view.calVorschlag = e.target.checked; saveView(); renderCal(); });
+$('cal').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-recgo]'); if (!b) return;
+  view.tab = 'fuer'; saveView(); rec.open = b.dataset.recgo; render(); scrollTo({ top: 0 });
+  document.querySelector(`#fuer .rec[data-key="${b.dataset.recgo}"]`)?.scrollIntoView({ block: 'start' });
+});
+$('fu-go').addEventListener('click', holeVorschlaege);
+$('fuer').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-rec]');
+  if (b) { if (b.dataset.rec === 'add') recAdd(b.dataset.key); else recHide(b.dataset.key); return; }
+  const row = e.target.closest('.rec .c-row');
+  if (row) toggleRec(row.closest('.rec').dataset.key);
+});
+$('mn-anb').addEventListener('click', (e) => { const b = e.target.closest('[data-anb]'); if (b) toggleAnbieter(b.dataset.anb); });
+$('mn-anb-add').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = str($('mn-anb-name').value, 60);
+  if (!name) return;
+  const c = canonAnbieter(name) || name;
+  if (meineAnbieter.some(m => fold(m) === fold(c))) { $('mn-anb-name').value = ''; return; }
+  if (await saveSettings({ anbieter: [...meineAnbieter, c] })) { meineAnbieter = [...meineAnbieter, c]; $('mn-anb-name').value = ''; renderAnbieterSettings(); render(); }
+});
 $('add-btn').addEventListener('click', () => openEditor());
 for (const d of document.querySelectorAll('dialog')) {
   d.addEventListener('click', (e) => {
@@ -1617,12 +1913,15 @@ function renderFilterSheet() {
   const anb = [...new Set([...items.values()].flatMap(e => (displayInfo(e)?.info?.streaming || []).map(s => shortAnbieter(s.anbieter))))].sort(collator.compare);
   $('fi-anb-wrap').hidden = !anb.length;
   segButtons($('fi-anb'), [{ id: 'alle', name: 'Alle' }, ...anb.map(a => ({ id: a, name: a }))], 'an', view.anbieter, (v) => { view.anbieter = v; saveView(); render(); });
+  $('fi-meine-wrap').hidden = !meineAnbieter.length;
+  $('fi-meine').checked = !!view.meine;
 }
 $('filter-btn').addEventListener('click', () => { renderFilterSheet(); $('filters').showModal(); });
-$('fi-reset').addEventListener('click', () => { view.status = 'alle'; view.sort = 'neu'; view.anbieter = 'alle'; saveView(); render(); renderFilterSheet(); });
+$('fi-meine').addEventListener('change', (e) => { view.meine = e.target.checked; saveView(); render(); });
+$('fi-reset').addEventListener('click', () => { view.status = 'alle'; view.sort = 'neu'; view.anbieter = 'alle'; view.meine = false; saveView(); render(); renderFilterSheet(); });
 
 // Menü
-function openMenu() { renderKats(); updateMigrate(); renderBackups(); if (!$('menu').open) $('menu').showModal(); }
+function openMenu() { renderKats(); updateMigrate(); renderBackups(); renderAnbieterSettings(); if (!$('menu').open) $('menu').showModal(); }
 $('menu-btn').addEventListener('click', openMenu);
 $('mn-kat-add').addEventListener('submit', async (e) => {
   e.preventDefault();

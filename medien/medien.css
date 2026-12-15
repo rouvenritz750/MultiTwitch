@@ -250,9 +250,9 @@ dialog.small { max-width: 460px; }
 
 .fld { display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 0; border: 0; }
 .fld > span, .fld legend { font-size: 14px; color: var(--dim); font-weight: 600; padding: 0; margin-bottom: 5px; }
-.fld input, .fld select, .fld textarea, #mn-kat-name, .kat-row input { width: 100%; min-height: var(--tap); padding: 9px 12px; border: 1px solid var(--line2); border-radius: 12px; background: var(--bg); color: var(--ink); }
+.fld input, .fld select, .fld textarea, #mn-kat-name, #mn-anb-name, .kat-row input { width: 100%; min-height: var(--tap); padding: 9px 12px; border: 1px solid var(--line2); border-radius: 12px; background: var(--bg); color: var(--ink); }
 .fld textarea { resize: vertical; min-height: 96px; line-height: 1.45; }
-.fld input:focus, .fld select:focus, .fld textarea:focus, #mn-kat-name:focus, .kat-row input:focus { outline: none; border-color: var(--accent); }
+.fld input:focus, .fld select:focus, .fld textarea:focus, #mn-kat-name:focus, #mn-anb-name:focus, .kat-row input:focus { outline: none; border-color: var(--accent); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .seg { display: flex; gap: 6px; }
 .seg.wrap { flex-wrap: wrap; }
@@ -287,7 +287,7 @@ dialog.small { max-width: 460px; }
 .msec h3 { margin: 0 0 4px; font: 700 14px var(--head); letter-spacing: .12em; text-transform: uppercase; color: var(--accent-ink); }
 .msec + .msec { border-top: 1px solid var(--line2); padding-top: 12px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-#mn-kat-add input { flex: 1 1 160px; width: auto; }
+#mn-kat-add input, #mn-anb-add input { flex: 1 1 160px; width: auto; }
 .kats { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
 .kat-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .kat-row input { flex: 1 1 140px; width: auto; }
@@ -310,9 +310,38 @@ dialog.small { max-width: 460px; }
   dialog.sheet > form, .sh-inner { max-height: 86dvh; }
   .sh-head::before { display: none; }
 }
+@media (max-width: 430px) {
+  .brand h1 { font-size: 18px; white-space: nowrap; }
+  #back { padding: 0 10px; }
+}
 @media (max-width: 380px) {
-  .brand h1 { font-size: 17px; }
+  .brand h1 { font-size: 16px; }
   .two { grid-template-columns: 100%; }
   .kv { grid-template-columns: 80px 1fr; }
-  .tab { padding: 0 9px; }
+  .tab { padding: 0 8px; font-size: 14px; }
 }
+
+/* Meine Anbieter */
+.achips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.achip { min-height: 40px; padding: 4px 12px; border-radius: 20px; border: 1px solid var(--line2); background: var(--bg); font-weight: 600; font-size: 14.5px; touch-action: manipulation; }
+.achip[aria-pressed="true"] { background: #3edc9722; border-color: var(--ok); color: #a6f0cd; }
+.achip[aria-pressed="true"]::before { content: "✓ "; }
+.c-svc .own { color: #a6f0cd; font-weight: 600; }
+.bd.svc-b.own { background: #3edc9722; color: #a6f0cd; }
+.own-t { flex-basis: 100%; color: #a6f0cd; font-size: 12.5px; }
+.m-have { font-size: 11.5px; font-weight: 700; padding: 0 6px; border-radius: 6px; background: #3edc971f; color: #a6f0cd; }
+
+/* Für dich */
+.fuer { display: flex; flex-direction: column; gap: 8px; }
+.fu-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.fu-head h2 { margin: 0; font: 700 18px var(--head); letter-spacing: .04em; }
+.fu-stand { color: var(--faint); font-size: 13px; }
+#fu-go { align-self: flex-start; }
+.hint.small { font-size: 12.5px; color: var(--faint); margin: 0; }
+.fu-sh { margin: 10px 2px 2px; font: 700 13px var(--head); letter-spacing: .1em; text-transform: uppercase; color: var(--accent-ink); }
+.c-why { font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card.rec.mine-p { box-shadow: inset 3px 0 0 var(--ok); }
+.ev.rec { border-style: dashed; }
+.ev.rec small { color: var(--new); }
+.dots i.rec { background: transparent !important; border: 1.5px solid; width: 8px; height: 8px; }
+#cal-rec-wrap { align-self: flex-start; }

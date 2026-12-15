@@ -36,6 +36,7 @@
     <div id="tabs" class="tabs" role="tablist" aria-label="Ansicht">
       <button type="button" class="tab" role="tab" data-tab="liste" aria-selected="true">Liste</button>
       <button type="button" class="tab" role="tab" data-tab="kalender" aria-selected="false">Kalender</button>
+      <button type="button" class="tab" role="tab" data-tab="fuer" aria-selected="false">Für dich <span aria-hidden="true">✦</span></button>
     </div>
     <div id="chips" class="chips" role="tablist" aria-label="Rubrik"></div>
   </div>
@@ -61,7 +62,23 @@
     <div id="cal-day" class="cal-box" hidden></div>
     <div id="cal-agenda" class="cal-box"></div>
     <div id="cal-undated" class="cal-box" hidden></div>
+    <label class="chk" id="cal-rec-wrap" hidden><input id="cal-rec" type="checkbox" checked> <span>Vorschläge aus „Für dich“ zeigen</span></label>
     <button type="button" id="cal-ics" class="btn" hidden>In Kalender exportieren (.ics)</button>
+  </section>
+  <section id="fuer" class="fuer" hidden aria-labelledby="fu-h">
+    <div class="fu-head">
+      <h2 id="fu-h">Für dich</h2>
+      <span id="fu-stand" class="fu-stand"></span>
+    </div>
+    <p id="fu-anb" class="hint"></p>
+    <button type="button" id="fu-go" class="btn pri">✦ Vorschläge holen</button>
+    <p class="hint small">Dafür werden deine gut bewerteten Titel (ohne Notizen) und deine Anbieter für die Suche verwendet.</p>
+    <p id="fu-off" class="hint warn" hidden>Vorschläge brauchen die Internet-Suche – die ist hier gerade nicht verfügbar.</p>
+    <p id="fu-empty" class="empty">Tippe auf „Vorschläge holen“: Du bekommst Serien und Filme, die zu deinen Lieblingen passen – vor allem bei deinen Anbietern.</p>
+    <h3 id="fu-pass-h" class="fu-sh" hidden>Passt zu dir</h3>
+    <ul id="fu-pass" class="list"></ul>
+    <h3 id="fu-neu-h" class="fu-sh" hidden>Neu &amp; demnächst</h3>
+    <ul id="fu-neu" class="list"></ul>
   </section>
   <div id="empty" class="empty" hidden></div>
 </main>
@@ -168,6 +185,7 @@
     <div class="sh-body">
       <fieldset class="fld"><legend>Status</legend><div class="seg wrap" id="fi-status"></div></fieldset>
       <fieldset class="fld"><legend>Sortieren nach</legend><div class="seg wrap" id="fi-sort"></div></fieldset>
+      <label class="chk" id="fi-meine-wrap" hidden><input id="fi-meine" type="checkbox"> <span>Nur bei meinen Anbietern (im Abo oder kostenlos)</span></label>
       <fieldset class="fld" id="fi-anb-wrap"><legend>Streaming-Anbieter</legend><div class="seg wrap" id="fi-anb"></div></fieldset>
     </div>
     <footer class="sh-foot">
@@ -190,6 +208,15 @@
         <h3>Speicherort</h3>
         <p id="mn-where" class="hint"></p>
         <button type="button" id="mn-migrate" class="btn" hidden></button>
+      </section>
+      <section class="msec">
+        <h3>Meine Streaming-Anbieter</h3>
+        <p class="hint">Antippen, was du hast. Titel bei deinen Anbietern bekommen ein ✓, und „Für dich“ schlägt vor allem dort Verfügbares vor. <span id="mn-anb-n"></span></p>
+        <div id="mn-anb" class="achips"></div>
+        <form id="mn-anb-add" class="row">
+          <input id="mn-anb-name" type="text" maxlength="60" placeholder="Eigener Anbieter …" autocomplete="off" aria-label="Eigenen Anbieter hinzufügen">
+          <button type="submit" class="btn">Hinzufügen</button>
+        </form>
       </section>
       <section class="msec" id="mn-web-sec" hidden>
         <h3>Infos aus dem Internet</h3>
