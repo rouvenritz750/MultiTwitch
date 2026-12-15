@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f0d0a">
+<title>Rezepte – meine Sammlung</title>
+<meta name="description" content="Persönliche Rezeptsammlung nach Kategorien mit Portionenrechner, Kochmodus und Einkaufsliste.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="rezepte.css">
+</head>
+<body>
+<header id="top">
+  <a id="back" class="ibtn home" href="../index.html" title="Zur Kommandozentrale" aria-label="Zur Kommandozentrale">⌂</a>
+  <div class="brand">
+    <h1>Rezepte <small id="ver"></small></h1>
+    <span id="where" class="where" data-kind="verbinde">Lade …</span>
+  </div>
+  <button id="shop-btn" class="ibtn badge-wrap" type="button" aria-label="Einkaufsliste" title="Einkaufsliste">
+    <span aria-hidden="true" class="emo">🛒</span><span id="shop-n" class="dot-n" hidden></span>
+  </button>
+  <button id="menu-btn" class="ibtn" type="button" aria-label="Menü: Sicherungen, Export" title="Menü">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+  </button>
+</header>
+
+<div id="bar">
+  <div class="row1">
+    <label class="search">
+      <span class="sr">Suchen</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></svg>
+      <input id="q" type="search" placeholder="Rezept, Zutat oder Tag" autocomplete="off" enterkeyhint="search">
+    </label>
+    <button id="fav-btn" class="ibtn fav-t" type="button" aria-pressed="false" aria-label="Nur Favoriten" title="Nur Favoriten">★</button>
+    <label class="sort">
+      <span class="sr">Sortieren nach</span>
+      <select id="sort">
+        <option value="name">Name A–Z</option>
+        <option value="neu">Zuletzt hinzugefügt</option>
+        <option value="gekocht">Zuletzt gekocht</option>
+        <option value="bewertung">Bewertung</option>
+        <option value="zeit">Schnellste zuerst</option>
+      </select>
+    </label>
+  </div>
+  <div id="chips" class="chips" role="tablist" aria-label="Kategorie"></div>
+  <div id="subchips" class="chips sub" role="tablist" aria-label="Unterkategorie" hidden></div>
+</div>
+
+<main id="main">
+  <p id="notice" class="notice" hidden></p>
+  <p id="summary" class="summary" aria-live="polite"></p>
+  <div id="groups"></div>
+  <div id="empty" class="empty" hidden></div>
+</main>
+
+<div class="fabs">
+  <button id="ai-btn" class="fab sec" type="button" hidden><span aria-hidden="true">✦</span><b>Aus Text</b></button>
+  <button id="add-btn" class="fab" type="button" aria-label="Rezept anlegen"><span aria-hidden="true">+</span><b>Neu</b></button>
+</div>
+
+<!-- Rezept-Detail (Vollbild) -->
+<section id="detail" class="view" hidden aria-labelledby="d-title">
+  <header class="v-head">
+    <button type="button" id="d-back" class="btn">‹ Zurück</button>
+    <span class="grow"></span>
+    <button type="button" id="d-fav" class="ibtn fav-t" aria-pressed="false" aria-label="Favorit" title="Favorit">★</button>
+    <button type="button" id="d-edit" class="ibtn" aria-label="Bearbeiten" title="Bearbeiten">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>
+    </button>
+  </header>
+  <div id="d-body" class="v-body"></div>
+</section>
+
+<!-- Kochmodus -->
+<section id="cook" class="cook" hidden aria-labelledby="ck-title" tabindex="-1">
+  <header class="ck-head">
+    <div class="ck-t"><b id="ck-title"></b><span id="ck-pos"></span></div>
+    <button type="button" id="ck-zut-btn" class="btn sm">Zutaten</button>
+    <button type="button" id="ck-close" class="ibtn" aria-label="Kochmodus beenden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  </header>
+  <div class="ck-bar"><i id="ck-prog"></i></div>
+  <div id="ck-zut" class="ck-zut" hidden></div>
+  <div id="ck-step" class="ck-step" aria-live="polite"></div>
+  <p id="ck-wake" class="ck-wake"></p>
+  <footer class="ck-foot">
+    <button type="button" id="ck-prev" class="ck-nav" aria-label="Vorheriger Schritt">◀</button>
+    <button type="button" id="ck-next" class="ck-nav pri" aria-label="Nächster Schritt">▶</button>
+  </footer>
+</section>
+
+<!-- Editor -->
+<dialog id="editor" class="sheet" aria-labelledby="ed-h">
+  <form id="ed-form" method="dialog" novalidate>
+    <header class="sh-head">
+      <h2 id="ed-h">Neues Rezept</h2>
+      <button type="button" class="ibtn" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <div class="sh-body">
+      <div class="ttl-row">
+        <label class="fld emo-fld"><span>Bild</span><input id="f-bild" type="text" maxlength="8" placeholder="🍝" autocomplete="off" aria-label="Emoji als Bild"></label>
+        <label class="fld"><span>Titel</span><input id="f-titel" type="text" required maxlength="160" autocomplete="off" placeholder="z. B. Spaghetti Carbonara"></label>
+      </div>
+      <div class="two">
+        <label class="fld"><span>Kategorie</span><select id="f-kat"></select></label>
+        <label class="fld"><span>Unterkategorie</span><input id="f-ukat" type="text" maxlength="40" list="f-ukat-list" autocomplete="off" placeholder="optional"><datalist id="f-ukat-list"></datalist></label>
+      </div>
+      <div class="three">
+        <label class="fld"><span>Portionen</span><input id="f-port" type="text" inputmode="decimal" maxlength="40" placeholder="4"></label>
+        <label class="fld"><span>Vorb. (Min)</span><input id="f-vorb" type="number" inputmode="numeric" min="0" max="10000" placeholder="15"></label>
+        <label class="fld"><span>Kochen (Min)</span><input id="f-koch" type="number" inputmode="numeric" min="0" max="10000" placeholder="20"></label>
+      </div>
+      <fieldset class="fld"><legend>Schwierigkeit</legend><div class="seg" id="f-schw"></div></fieldset>
+      <label class="fld"><span>Zutaten – eine pro Zeile</span>
+        <textarea id="f-zut" rows="7" maxlength="8000" placeholder="200 g Spaghetti&#10;2 Eier&#10;½ TL Salz&#10;Für die Sauce:&#10;100 ml Sahne"></textarea>
+        <small class="hint">Zeilen mit Doppelpunkt am Ende (z. B. „Für den Teig:“) werden Überschriften.</small>
+      </label>
+      <label class="fld"><span>Zubereitung – ein Schritt pro Zeile</span>
+        <textarea id="f-schr" rows="7" maxlength="12000" placeholder="Nudeln in Salzwasser kochen.&#10;Speck knusprig braten."></textarea>
+      </label>
+      <details class="more" id="f-more">
+        <summary>Tipps, Tags, Quelle &amp; Notiz</summary>
+        <label class="fld"><span>Tipps</span><textarea id="f-tipps" rows="3" maxlength="4000"></textarea></label>
+        <label class="fld"><span>Tags</span><input id="f-tags" type="text" maxlength="300" placeholder="schnell, italienisch (mit Komma trennen)"></label>
+        <label class="fld"><span>Quelle</span><input id="f-quelle" type="text" maxlength="500" placeholder="Name oder https://…"></label>
+        <label class="fld"><span>Eigene Notiz</span><textarea id="f-notiz" rows="3" maxlength="4000"></textarea></label>
+        <label class="fld"><span>Gesamtzeit (Min, falls anders als Vorb. + Kochen)</span><input id="f-ges" type="number" inputmode="numeric" min="0" max="10000"></label>
+      </details>
+    </div>
+    <footer class="sh-foot">
+      <button type="button" id="ed-del" class="btn danger" hidden>Löschen</button>
+      <span class="grow"></span>
+      <button type="button" class="btn" data-close>Abbrechen</button>
+      <button type="submit" id="ed-save" class="btn pri">Speichern</button>
+    </footer>
+  </form>
+</dialog>
+
+<!-- Notiz -->
+<dialog id="note" class="sheet" aria-labelledby="nt-h">
+  <form id="nt-form" method="dialog" class="sh-inner">
+    <header class="sh-head">
+      <h2 id="nt-h">Eigene Notiz</h2>
+      <button type="button" class="ibtn" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <div class="sh-body">
+      <label class="fld"><span class="sr">Notiz</span><textarea id="nt-text" rows="6" maxlength="4000" placeholder="z. B. Beim nächsten Mal weniger Salz"></textarea></label>
+    </div>
+    <footer class="sh-foot"><span class="grow"></span><button type="button" class="btn" data-close>Abbrechen</button><button type="submit" class="btn pri">Speichern</button></footer>
+  </form>
+</dialog>
+
+<!-- Einkaufsliste -->
+<dialog id="shop" class="sheet" aria-labelledby="sp-h">
+  <div class="sh-inner">
+    <header class="sh-head">
+      <h2 id="sp-h">Einkaufsliste</h2>
+      <button type="button" class="ibtn" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <div class="sh-body">
+      <form id="sp-add" class="row">
+        <input id="sp-text" type="text" maxlength="120" placeholder="Eigenes hinzufügen, z. B. 1 l Milch" autocomplete="off" aria-label="Eintrag hinzufügen">
+        <button type="submit" class="btn">+</button>
+      </form>
+      <div class="row">
+        <select id="sp-rez" aria-label="Zutaten eines Rezepts hinzufügen"></select>
+      </div>
+      <p id="sp-src" class="hint"></p>
+      <ul id="sp-list" class="sp-list"></ul>
+      <p id="sp-empty" class="empty small">Noch leer. Im Rezept auf „🛒 Auf die Einkaufsliste“ tippen oder oben ein Rezept wählen.</p>
+      <textarea id="sp-copy" class="copybox" readonly hidden aria-label="Text zum Kopieren"></textarea>
+    </div>
+    <footer class="sh-foot">
+      <button type="button" id="sp-clear" class="btn danger">Leeren</button>
+      <button type="button" id="sp-done" class="btn">Abgehakte weg</button>
+      <span class="grow"></span>
+      <button type="button" id="sp-copy-btn" class="btn pri">Kopieren</button>
+    </footer>
+  </div>
+</dialog>
+
+<!-- Rezept aus Text (claude.use('sample')) -->
+<dialog id="aitext" class="sheet" aria-labelledby="ai-h">
+  <div class="sh-inner">
+    <header class="sh-head">
+      <h2 id="ai-h">Rezept aus Text</h2>
+      <button type="button" class="ibtn" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <div class="sh-body">
+      <p class="hint">Rezept einfügen (Text von einer Webseite, aus einer Nachricht oder abgetippt). Claude ordnet Zutaten, Schritte und Kategorie – du siehst vorher eine Vorschau.</p>
+      <label class="fld"><span class="sr">Rezepttext</span><textarea id="ai-in" rows="9" maxlength="20000" placeholder="Rezepttext hier einfügen …"></textarea></label>
+      <p id="ai-state" class="hint" aria-live="polite"></p>
+      <div id="ai-prev" class="ai-prev" hidden></div>
+    </div>
+    <footer class="sh-foot">
+      <span class="grow"></span>
+      <button type="button" id="ai-edit" class="btn" hidden>Bearbeiten</button>
+      <button type="button" id="ai-go" class="btn pri">✦ Umwandeln</button>
+      <button type="button" id="ai-save" class="btn pri" hidden>Speichern</button>
+    </footer>
+  </div>
+</dialog>
+
+<!-- Menü -->
+<dialog id="menu" class="sheet" aria-labelledby="mn-h">
+  <div class="sh-inner">
+    <header class="sh-head">
+      <h2 id="mn-h">Menü</h2>
+      <button type="button" class="ibtn" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <div class="sh-body">
+      <section class="msec">
+        <h3>Rezepte an Claude schicken</h3>
+        <p class="hint">Schick Claude im Chat ein Rezept – als Text, Foto-Abschrift oder Link – und sag „speichere das in meinen Rezepten“. Es erscheint dann hier, sortiert nach Kategorie.</p>
+      </section>
+      <section class="msec">
+        <h3>Speicherort</h3>
+        <p id="mn-where" class="hint"></p>
+        <button type="button" id="mn-migrate" class="btn" hidden></button>
+      </section>
+      <section class="msec">
+        <h3>Sicherungen</h3>
+        <p id="mn-bk-last" class="hint"></p>
+        <ul id="mn-bk" class="bk-list" hidden></ul>
+        <p class="hint">Einmal am Tag wird automatisch gesichert (online die letzten 3 Tage, dazu Kopien auf diesem Gerät). Wiederherstellen holt fehlende Rezepte zurück und löscht nie etwas.</p>
+      </section>
+      <section class="msec">
+        <h3>Export &amp; Import</h3>
+        <div class="row">
+          <button type="button" id="mn-copy" class="btn">JSON kopieren</button>
+          <button type="button" id="mn-export" class="btn">Als Datei herunterladen</button>
+          <button type="button" id="mn-import" class="btn">Datei einlesen</button>
+          <input id="mn-file" type="file" accept="application/json,.json" hidden>
+        </div>
+        <textarea id="mn-copybox" class="copybox" readonly hidden aria-label="Export zum Kopieren"></textarea>
+      </section>
+    </div>
+  </div>
+</dialog>
+
+<!-- Rückfrage -->
+<dialog id="confirm" class="sheet small" aria-labelledby="cf-msg">
+  <div class="sh-inner">
+    <div class="sh-body"><p id="cf-msg"></p></div>
+    <footer class="sh-foot">
+      <span class="grow"></span>
+      <button type="button" class="btn" id="cf-no">Abbrechen</button>
+      <button type="button" class="btn pri" id="cf-yes">OK</button>
+    </footer>
+  </div>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script type="module">import { versionOf, TEST } from '../versionen.js'; document.getElementById('ver').textContent = (TEST ? 'TEST · ' : '') + 'v' + (versionOf('rezepte') || '1.0');</script>
+<script type="module" src="rezepte.js"></script>
+</body>
+</html>
