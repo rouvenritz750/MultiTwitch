@@ -113,27 +113,152 @@ export function createBroadleafTree(seed = 5, height = 4.5) {
 
 /* ---------- Büsche, Farn, Gras, Bananenstaude, Felsen ---------- */
 
-export function createBush(seed = 1, size = 0.75, flowers = false) {
-  const g = new THREE.Group(), r = rng(seed);
-  const greens = [0x3f9a34, 0x2f7f2c, 0x55b043];
-  const n = 5 + Math.floor(r() * 3);
+/* ---------- Naturgeometrie: Dreiecke mit Eckfarben (gleiche Technik wie die Pflanzen und Felsen in Piraten 2.x) ---------- */
+
+const h3 = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); };
+function noise3(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), xf = x - xi, yf = y - yi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), w = zf * zf * (3 - 2 * zf);
+  const L = (a, b, t) => a + (b - a) * t;
+  const c = (dx, dy, dz) => h3(xi + dx, yi + dy, zi + dz);
+  return L(L(L(c(0, 0, 0), c(1, 0, 0), u), L(c(0, 1, 0), c(1, 1, 0), u), v), L(L(c(0, 0, 1), c(1, 0, 1), u), L(c(0, 1, 1), c(1, 1, 1), u), v), w);
+}
+const sstep = (a, b, t) => { t = Math.min(1, Math.max(0, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
+const C3 = h => new THREE.Color(h);
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+class Tris {
+  constructor() { this.p = []; this.c = []; }
+  tri(a, b, c, ca, cb = ca, cc = ca) { for (const [p, q] of [[a, ca], [b, cb], [c, cc]]) { this.p.push(p.x, p.y, p.z); this.c.push(q.r, q.g, q.b); } }
+  geo() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.computeVertexNormals(); g.computeBoundingSphere();
+    return g;
+  }
+}
+const natSolid = vcMat({ roughness: 0.9 }), natLeaf = vcMat({ roughness: 0.85, side: THREE.DoubleSide });
+// Varianten je Art werden einmal gebaut und geteilt (bake kopiert die Geometrie ohnehin)
+const NCACHE = new Map();
+const natCached = (key, make) => { if (!NCACHE.has(key)) NCACHE.set(key, make()); return NCACHE.get(key); };
+const natPart = (geo, m, s) => { const o = new THREE.Mesh(geo, m); o.scale.setScalar(s); o.castShadow = o.receiveShadow = true; return o; };
+
+// Blattballen: verformte Icosphäre, Farbe je Ecke über col(Position, Richtung)
+function blob(B, ctr, R, sy, seed, col, detail = 1, spiky = 0.35) {
+  const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, d = new THREE.Vector3(), o = seed * 17.3;
+  for (let i = 0; i < p.count; i += 3) {
+    const tri = [];
+    for (let j = 0; j < 3; j++) {
+      d.fromBufferAttribute(p, i + j).normalize();
+      const n1 = noise3(d.x * 1.8 + o, d.y * 1.8, d.z * 1.8), n2 = noise3(d.x * 4.5 + o, d.y * 4.5 + 3, d.z * 4.5);
+      const k = 1 + (n1 - 0.5) * 0.45 + Math.max(0, n2 - 0.62) * spiky * 2;
+      const pos = V3(ctr.x + d.x * R * k, ctr.y + d.y * R * k * sy, ctr.z + d.z * R * k);
+      tri.push([pos, col(pos, d.clone())]);
+    }
+    B.tri(tri[0][0], tri[1][0], tri[2][0], tri[0][1], tri[1][1], tri[2][1]);
+  }
+  g.dispose();
+}
+
+const LEAF_PAL = [
+  { dark: 0x1d4f26, mid: 0x3a8a34, light: 0x9fd055 },
+  { dark: 0x24502a, mid: 0x4a9438, light: 0xbcd85a },
+  { dark: 0x173f2a, mid: 0x2f7a3e, light: 0x7cc25a },
+];
+const FLOWER_PAL = [
+  { petal: 0xe8385a, petal2: 0xf27a92, mid: 0xfff0a0 },   // Hibiskusrot
+  { petal: 0xf28a2e, petal2: 0xf8b860, mid: 0x7a2a10 },   // Orange
+  { petal: 0xf5d03a, petal2: 0xfff090, mid: 0xc8501a },   // Gelb
+  { petal: 0xe86ab0, petal2: 0xf8a8d4, mid: 0xfff2a0 },   // Bougainvillea-Rosa
+  { petal: 0xf6f2ea, petal2: 0xffffff, mid: 0xf2c230 },   // Frangipani-Weiß
+];
+// Blatt: spitze Raute, entlang der Mittelrippe gefaltet (2 Dreiecke), zeigt in Richtung dir
+function leaf(B, at, dir, L, W, c0, c1) {
+  const up = Math.abs(dir.y) > 0.9 ? V3(1, 0, 0) : V3(0, 1, 0);
+  const side = new THREE.Vector3().crossVectors(dir, up).normalize().multiplyScalar(W);
+  const nrm = new THREE.Vector3().crossVectors(side, dir).normalize();
+  const tip = at.clone().addScaledVector(dir, L), mid = at.clone().addScaledVector(dir, L * 0.45).addScaledVector(nrm, -W * 0.35);
+  B.tri(at, mid.clone().add(side), tip, c0, c1, c1); B.tri(at, tip, mid.clone().sub(side), c0, c1, c1);
+}
+// Blüte: fünf Blütenblätter um eine erhabene Mitte, Blickrichtung n
+function flower(B, at, n, R, pal) {
+  const up = Math.abs(n.y) > 0.9 ? V3(1, 0, 0) : V3(0, 1, 0);
+  const u = new THREE.Vector3().crossVectors(n, up).normalize(), v = new THREE.Vector3().crossVectors(n, u);
+  const p1 = C3(pal.petal), p2 = C3(pal.petal2), mc = C3(pal.mid);
+  const P = (a, r, h) => at.clone().addScaledVector(u, Math.cos(a) * r).addScaledVector(v, Math.sin(a) * r).addScaledVector(n, h);
+  for (let i = 0; i < 5; i++) {
+    const a = i / 5 * Math.PI * 2;
+    B.tri(P(a, R * 0.15, 0.02 * R), P(a - 0.62, R * 0.8, R * 0.12), P(a, R, R * 0.22), p1, p2, p2);
+    B.tri(P(a, R * 0.15, 0.02 * R), P(a, R, R * 0.22), P(a + 0.62, R * 0.8, R * 0.12), p1, p2, p2);
+  }
+  B.tri(P(0, R * 0.28, R * 0.24), P(2.1, R * 0.28, R * 0.24), P(4.2, R * 0.28, R * 0.24), mc);
+}
+
+function bushParts(v, flowers) {
+  const r = rng(4100 + v * 13 + (flowers ? 500 : 0)), body = new Tris(), leaves = new Tris(), c = new THREE.Color(), S = 0.75;
+  const pal = LEAF_PAL[v % 3], dark = C3(pal.dark), mid = C3(pal.mid), light = C3(pal.light);
+  const col = (p, d) => { c.copy(dark).lerp(mid, sstep(0, S * 1.1, p.y)).lerp(light, Math.pow(Math.max(0, d.y), 2) * 0.55); c.multiplyScalar(0.9 + noise3(p.x * 3, p.y * 3, p.z * 3) * 0.2); return c.clone(); };
+  // Kern plus viele Laubbüschel auf seiner Oberfläche → unruhige, blättrige Silhouette
+  const sx = 1.25 + r() * 0.35, core = V3(0, S * 0.36, 0), Rc = S * 0.4;
+  const colC = (p, d) => col(p, d).multiplyScalar(0.8);
+  blob(body, core, Rc, 0.8, v * 7, colC, 1, 0.3);
+  const n = 14 + Math.floor(r() * 4), first = body.p.length;
   for (let i = 0; i < n; i++) {
-    const a = r() * Math.PI * 2, d = r() * size * 0.5, rad = size * (0.3 + r() * 0.25);
-    const geo = new THREE.IcosahedronGeometry(rad, 1); const p = geo.attributes.position;
-    for (let k = 0; k < p.count; k++) { const s = 1 + (r() - 0.5) * 0.25; p.setXYZ(k, p.getX(k) * s, p.getY(k) * s * 0.8, p.getZ(k) * s); }
-    geo.computeVertexNormals();
-    const b = mesh(geo, greens[i % 3]); b.position.set(Math.cos(a) * d, rad * 0.75 + r() * size * 0.15, Math.sin(a) * d); g.add(b);
+    const a = i / n * 6.28 * 2.618 + r() * 0.5, el = i < 3 ? 1.1 + r() * 0.4 : -0.15 + r() * 1.1;
+    const d = V3(Math.cos(a) * Math.cos(el) * sx, Math.sin(el) * 0.8, Math.sin(a) * Math.cos(el));
+    const R = S * (0.15 + r() * 0.08), ctr = core.clone().addScaledVector(d, Rc * 0.95);
+    ctr.y = Math.max(ctr.y, R * 0.6);
+    const tk = 0.86 + r() * 0.28;
+    blob(body, ctr, R, 0.85, v * 7 + i + 1, (p, dd) => col(p, dd).multiplyScalar(tk), 0, 0.3);
+  }
+  // Zweige am Fuß
+  const bark = C3(0x4a3424);
+  for (let i = 0; i < 4; i++) {
+    const a = i / 4 * 6.28 + r(), b0 = V3(Math.cos(a) * 0.04, 0, Math.sin(a) * 0.04), b1 = V3(Math.cos(a) * S * 0.3, S * 0.3, Math.sin(a) * S * 0.3), s = V3(-Math.sin(a), 0, Math.cos(a)).multiplyScalar(0.022);
+    body.tri(b0.clone().add(s), b0.clone().sub(s), b1, bark); body.tri(b0.clone().sub(s), b0.clone().add(s), b1, bark);
+  }
+  // Blätter: auf jedem zweiten bis dritten Oberflächendreieck sitzt ein Blatt, schräg nach außen und oben
+  // (wie Schindeln) – das bricht die glatte Kugelform in Laub auf
+  const lc = [[mid, mid.clone().lerp(light, 0.6)], [mid.clone().lerp(light, 0.3), light], [dark.clone().lerp(mid, 0.6), mid.clone().lerp(light, 0.2)]];
+  const spots = [], P = body.p, e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+  for (let i = first; i < P.length; i += 9) {
+    const a = V3(P[i], P[i + 1], P[i + 2]), b = V3(P[i + 3], P[i + 4], P[i + 5]), c2 = V3(P[i + 6], P[i + 7], P[i + 8]);
+    const n = new THREE.Vector3().crossVectors(e1.subVectors(b, a), e2.subVectors(c2, a)).normalize();
+    if (n.y < -0.35 || a.y < S * 0.08) continue;
+    spots.push([a.add(b).add(c2).multiplyScalar(1 / 3), n]);
+  }
+  const outer = spots.filter(([at, n]) => { const d = at.clone().sub(core); return d.length() > Rc * 1.12 && d.normalize().dot(n) > 0.35; });
+  const pick = () => spots[Math.floor(r() * spots.length)], pickOut = () => outer[Math.floor(r() * outer.length)];
+  const nLeaves = flowers ? 60 : 120;
+  for (let i = 0; i < nLeaves; i++) {
+    const [at, n] = pick(), cc = lc[i % 3];
+    const tan = V3(r() - 0.5, 0.9, r() - 0.5).addScaledVector(n, -0.9).normalize();   // entlang der Oberfläche, eher nach oben
+    const dir = tan.addScaledVector(n, 0.45 + r() * 0.3).normalize();
+    const L = S * (0.12 + r() * 0.07);
+    leaf(leaves, at.clone().addScaledVector(n, -L * 0.2), dir, L, L * 0.4, cc[0], cc[1]);
   }
   if (flowers) {
-    const cols = [0xe23a5a, 0xf28a2e, 0xf5d03a, 0xe86ab0];
-    const fc = cols[seed % 4];
-    for (let i = 0; i < 14; i++) {
-      const a = r() * Math.PI * 2, el = r() * 1.2;
-      const f = mesh(new THREE.OctahedronGeometry(size * 0.07), fc);
-      f.position.set(Math.cos(a) * Math.cos(el) * size * 0.55, size * 0.45 + Math.sin(el) * size * 0.45, Math.sin(a) * Math.cos(el) * size * 0.55); g.add(f);
-      const dot = mesh(new THREE.SphereGeometry(size * 0.025, 4, 3), 0xfff2a0); dot.position.copy(f.position).multiplyScalar(1.04); g.add(dot);
+    const fp = FLOWER_PAL[(v + 1) % FLOWER_PAL.length];
+    for (let i = 0; i < 17; i++) {   // Blütendolden aus je drei kleinen Blüten
+      const [at, n] = pickOut(), d = n.clone().add(V3(0, 0.35, 0)).normalize();
+      for (let k = 0; k < 3; k++) {
+        const off = V3(r() - 0.5, r() - 0.5, r() - 0.5).multiplyScalar(S * 0.09);
+        flower(leaves, at.clone().add(off).addScaledVector(n, S * 0.045), d.clone().add(off.clone().multiplyScalar(3)).normalize(), S * (0.035 + r() * 0.025), fp);
+      }
+    }
+    const bud = C3(fp.petal).multiplyScalar(0.85);
+    for (let i = 0; i < 4; i++) {   // Knospen
+      const [at, n] = pick();
+      blob(leaves, at.clone().addScaledVector(n, S * 0.03), S * 0.02, 1.4, 90 + i, () => bud, 0, 0);
     }
   }
+  return { body: body.geo(), leaves: leaves.geo() };
+}
+
+export function createBush(seed = 1, size = 0.75, flowers = false) {
+  const g = new THREE.Group(), v = seed % 6;
+  const parts = natCached('busch' + v + flowers, () => bushParts(v, flowers)), k = size / 0.75;
+  for (const geo of [parts.body, parts.leaves]) { const o = natPart(geo, natLeaf, k); o.rotation.y = seed * 2.4; g.add(o); }   // ein Material → ein Draw-Call
   bake(g);
   g.userData.name = flowers ? 'Blütenbusch' : 'Busch';
   return g;
@@ -151,13 +276,43 @@ export function createFern(seed = 2, size = 0.6) {
   return g;
 }
 
-export function createGrass(seed = 3, size = 0.3) {
-  const g = new THREE.Group(), r = rng(seed);
-  for (let i = 0; i < 9; i++) {
-    const b = mesh(new THREE.ConeGeometry(size * 0.06, size * (0.7 + r() * 0.6), 3), tint(i % 2 ? 0x5fae42 : 0x7cc24e, r, 0.15));
-    const a = r() * Math.PI * 2, d = r() * size * 0.35;
-    b.position.set(Math.cos(a) * d, size * 0.4, Math.sin(a) * d); b.rotation.set((r() - 0.5) * 0.6, 0, (r() - 0.5) * 0.6); g.add(b);
+// Grasbüschel: schmale, sich verjüngende Halme, die sich nach außen biegen (3 Abschnitte, Fuß dunkel, Spitze hell),
+// mehrere Grüntöne, einzelne vergilbte Halme und ein paar Rispen mit Ährchen
+function grassGeo(v) {
+  const r = rng(6300 + v * 17), B = new Tris(), c = new THREE.Color(), H = 1;
+  const greens = [[0x2f6a24, 0x8cc456], [0x3a7a2a, 0xa8d468], [0x24581e, 0x6aae40], [0x4a8a30, 0xc0dc78], [0x6a7a30, 0xd8d088]];
+  const blade = (a, d, h, w, lean, base, tipC, bend = 1) => {
+    const bx = Math.cos(a) * d, bz = Math.sin(a) * d, la = a + (r() - 0.5) * 0.9;
+    const o = V3(Math.cos(la), 0, Math.sin(la)), side = V3(-o.z, 0, o.x).multiplyScalar(w), tw = (r() - 0.5) * 0.8;
+    const P = s => V3(bx, h * (s - lean * 0.35 * s * s * bend), bz).addScaledVector(o, h * lean * s * s);
+    const S = s => side.clone().multiplyScalar(1 - s * 0.85).applyAxisAngle(V3(0, 1, 0), tw * s);
+    const ss = [0, 0.4, 0.75, 1], pts = ss.map(P), cols = ss.map(s => c.copy(base).lerp(tipC, Math.pow(s, 0.8)).clone());
+    for (let i = 0; i < 2; i++) {
+      const a0 = pts[i].clone().add(S(ss[i])), b0 = pts[i].clone().sub(S(ss[i])), a1 = pts[i + 1].clone().add(S(ss[i + 1])), b1 = pts[i + 1].clone().sub(S(ss[i + 1]));
+      B.tri(a0, b0, b1, cols[i], cols[i], cols[i + 1]); B.tri(a0, b1, a1, cols[i], cols[i + 1], cols[i + 1]);
+    }
+    B.tri(pts[2].clone().add(S(0.75)), pts[2].clone().sub(S(0.75)), pts[3], cols[2], cols[2], cols[3]);
+    return pts[3];
+  };
+  for (let i = 0; i < 19; i++) {
+    const g = greens[i % 7 === 6 ? 4 : i % 4], a = r() * 6.28, d = Math.sqrt(r()) * 0.22 * H;
+    blade(a, d, H * (0.55 + r() * 0.55) * (1 - d * 1.2), H * (0.035 + r() * 0.02), 0.25 + r() * 0.5 + d * 1.5, C3(g[0]), C3(g[1]));
   }
+  // Rispen: dünner Halm mit hängenden Ährchen
+  const stem = C3(0x7a8a3a), seed = C3(0xd8c47a), seed2 = C3(0xb89a58);
+  for (let k = 0; k < 3; k++) {
+    const a = k * 2.1 + r(), top = blade(a, 0.05 * H, H * (1.15 + r() * 0.3), H * 0.014, 0.18 + r() * 0.15, stem, C3(0xa8a050), 0.4);
+    for (let j = 0; j < 4; j++) {
+      const p = top.clone().add(V3(0, -j * 0.06 * H, 0)), aa = a + j * 1.9, dd = V3(Math.cos(aa), -0.5, Math.sin(aa)).normalize().multiplyScalar(0.09 * H);
+      const sd = V3(-Math.sin(aa), 0, Math.cos(aa)).multiplyScalar(0.018 * H);
+      B.tri(p.clone().add(sd), p.clone().sub(sd), p.clone().add(dd), seed, seed, seed2);
+    }
+  }
+  return B.geo();
+}
+export function createGrass(seed = 3, size = 0.3) {
+  const g = new THREE.Group(), v = seed % 6;
+  const o = natPart(natCached('gras' + v, () => grassGeo(v)), natLeaf, size); o.rotation.y = seed * 1.7; g.add(o);
   bake(g);
   g.userData.name = 'Grasbüschel';
   return g;
@@ -183,18 +338,72 @@ export function createBanana(seed = 4, height = 1.6) {
   return g;
 }
 
-export function createRock(seed = 1, s = 0.6) {
-  const g = new THREE.Group(), r = rng(seed);
-  const n = 1 + Math.floor(r() * 3);
-  for (let i = 0; i < n; i++) {
-    const geo = new THREE.DodecahedronGeometry(s * (i ? 0.5 + r() * 0.3 : 1), 0); const p = geo.attributes.position;
-    for (let k = 0; k < p.count; k++) p.setXYZ(k, p.getX(k) * (0.8 + r() * 0.4), p.getY(k) * (0.55 + r() * 0.3), p.getZ(k) * (0.8 + r() * 0.4));
-    geo.computeVertexNormals();
-    const m = mesh(geo, tint(r() > 0.5 ? 0x9a948a : 0x7a756d, r, 0.12));
-    m.position.set(i ? (r() - 0.5) * s * 1.8 : 0, s * 0.3, i ? (r() - 0.5) * s * 1.8 : 0); m.rotation.y = r() * 6;
-    g.add(m);
+/* ---------- Felsen ---------- */
+
+const ROCK_PAL = [
+  { base: 0x9a948a, dark: 0x6d675f, fresh: 0xbab4a6 },   // heller Küstengranit
+  { base: 0x6e6b66, dark: 0x4a4744, fresh: 0x8f8b84 },   // dunkler Basalt
+  { base: 0x8f8a7a, dark: 0x625c50, fresh: 0xb2ab98 },   // warmer, gelblicher Granit
+  { base: 0x858a8c, dark: 0x5a5e60, fresh: 0xa8adb0 },   // kühler, grauer Stein
+];
+// Ein Felsbrocken: verformte Icosphäre, an zufälligen Kluftebenen abgeschnitten → flache Bruchflächen,
+// Schichtung, frische (helle) Bruchkanten, Moos und Flechten oben
+function rockPiece(B, seed, at, size, pal, { moss = 0.5, cuts = 5, detail = 2, squash = 0.7 } = {}) {
+  const r = rng(seed), g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, o = seed * 3.7;
+  const sx = 0.9 + r() * 0.4, sz = 0.85 + r() * 0.35, sy = squash * (0.85 + r() * 0.3);
+  const planes = [];
+  for (let i = 0; i < cuts; i++) {
+    const a = r() * 6.28, el = i === 0 ? 1.2 + r() * 0.3 : (r() - 0.3) * 1.1;
+    planes.push({ n: V3(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el)), d: 0.6 + r() * 0.2 });
   }
-  if (r() > 0.5) { const moss = mesh(new THREE.IcosahedronGeometry(s * 0.35, 0), 0x5f9a3a); moss.scale.y = 0.3; moss.position.set(0, s * 0.75, 0); g.add(moss); }
+  const base = C3(pal.base), dark = C3(pal.dark), fresh = C3(pal.fresh), mossC = C3(0x5d8a34), mossL = C3(0x86a84a), lichen = C3(0xa8ab84);
+  const pos = [], d = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    d.fromBufferAttribute(p, i).normalize();
+    const k = 1 + (noise3(d.x * 1.6 + o, d.y * 1.6, d.z * 1.6) - 0.5) * 0.35 + (noise3(d.x * 4 + o, d.y * 4, d.z * 4) - 0.5) * 0.08;
+    const q = V3(d.x * k * sx, d.y * k, d.z * k * sz);
+    for (const pl of planes) { const t = q.dot(pl.n); if (t > pl.d) q.addScaledVector(pl.n, -(t - pl.d)); }
+    q.y *= sy; if (q.y < -0.18) q.y = -0.18 - (q.y + 0.18) * 0.15;
+    pos.push(q.multiplyScalar(size).add(at));
+  }
+  const c = new THREE.Color(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), fn = new THREE.Vector3(), ctr = new THREE.Vector3();
+  for (let i = 0; i < pos.length; i += 3) {
+    const a = pos[i], b = pos[i + 1], cc = pos[i + 2];
+    fn.crossVectors(e1.subVectors(b, a), e2.subVectors(cc, a)).normalize();
+    ctr.copy(a).add(b).add(cc).multiplyScalar(1 / 3);
+    const lc = ctr.clone().sub(at).divideScalar(size);
+    const nz = noise3(ctr.x * 1.3 / size + o, ctr.y * 1.3 / size, ctr.z * 1.3 / size);
+    c.copy(base).lerp(dark, sstep(0.2, -0.6, fn.y) * 0.8);
+    c.lerp(dark, Math.max(0, Math.sin(lc.y * 9 + nz * 3)) * 0.18);
+    const nn = fn.clone(); nn.y /= sy;
+    if (planes.some(pl => Math.abs(nn.normalize().dot(pl.n)) > 0.985)) c.lerp(fresh, 0.55);
+    c.multiplyScalar(0.92 + h3(ctr.x, ctr.y, ctr.z) * 0.16);
+    if (fn.y > 0.45 && moss > 0) {
+      const m = sstep(0.45, 0.85, fn.y) * sstep(0.35, 0.6, nz + moss * 0.35);
+      if (m > 0) c.lerp(nz > 0.6 ? mossL : (nz > 0.45 ? mossC : lichen), Math.min(0.9, m * 1.2));
+    }
+    B.tri(a, b, cc, c.clone());
+  }
+  g.dispose();
+}
+// Felsgruppe: Hauptbrocken, ein bis zwei Nachbarn und Splitter am Fuß
+function rockGeo(v) {
+  const r = rng(8500 + v * 19), B = new Tris(), pal = ROCK_PAL[v % 4];
+  rockPiece(B, 8500 + v * 19, V3(0, 0.12, 0), 1, pal, { moss: 0.3 + (v % 3) * 0.25, cuts: 7 + (v % 3), squash: 0.8 + r() * 0.35 });
+  const n = 1 + Math.floor(r() * 2);
+  for (let i = 0; i < n; i++) {
+    const a = r() * 6.28, d = 0.9 + r() * 0.35, s = 0.3 + r() * 0.22;
+    rockPiece(B, 8600 + v * 19 + i, V3(Math.cos(a) * d, s * 0.1, Math.sin(a) * d), s, pal, { moss: 0.3, cuts: 5, detail: 1 });
+  }
+  for (let i = 0; i < 3; i++) {
+    const a = r() * 6.28, d = 0.85 + r() * 0.6;
+    rockPiece(B, 8700 + v * 19 + i, V3(Math.cos(a) * d, 0, Math.sin(a) * d), 0.08 + r() * 0.07, pal, { moss: 0, cuts: 2, detail: 0, squash: 0.6 });
+  }
+  return B.geo();
+}
+export function createRock(seed = 1, s = 0.6) {
+  const g = new THREE.Group(), v = seed % 8;
+  const o = natPart(natCached('fels' + v, () => rockGeo(v)), natSolid, s * 0.85); o.rotation.y = seed * 2.1; g.add(o);
   bake(g);
   g.userData.name = 'Felsen';
   return g;
