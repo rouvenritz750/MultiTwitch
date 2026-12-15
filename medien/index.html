@@ -56,10 +56,17 @@
       <button type="button" class="ibtn" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </header>
     <div class="sh-body">
-      <label class="fld"><span>Titel</span>
-        <input id="f-titel" name="titel" type="text" required maxlength="160" autocomplete="off" enterkeyhint="done" placeholder="z. B. Dark">
-      </label>
+      <div class="ac" id="f-ac-wrap">
+        <label class="fld" for="f-titel"><span>Titel</span>
+          <input id="f-titel" name="titel" type="text" required maxlength="160" autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="done" placeholder="z. B. Game of Thrones"
+            role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="f-ac" aria-describedby="f-ac-hint">
+        </label>
+        <span id="f-ac-hint" class="sr">Beim Tippen erscheinen Vorschläge. Mit Pfeiltasten auswählen, Eingabe übernimmt.</span>
+        <ul id="f-ac" class="ac-list" role="listbox" aria-label="Vorschläge aus dem Katalog" hidden></ul>
+        <p id="f-ac-n" class="sr" aria-live="polite"></p>
+      </div>
       <p id="f-dupe" class="hint warn" hidden></p>
+      <div id="f-stat" class="sstat-box" hidden></div>
       <fieldset class="fld"><legend>Art</legend>
         <div class="seg" id="f-art"></div>
       </fieldset>
@@ -91,7 +98,21 @@
 
       <details class="more" id="f-info">
         <summary>Infos selbst eintragen</summary>
-        <p class="hint">Werden beim nächsten „Aktualisieren“ durch Infos aus dem Internet ersetzt. Deine Notizen, Bewertung und dein Status bleiben immer erhalten.</p>
+        <p class="hint">„Aktualisieren“ ergänzt oder ersetzt hier, was die Internet-Suche findet – Felder ohne Ergebnis bleiben, wie sie sind. Deine Notizen, Bewertung und dein Status bleiben immer erhalten.</p>
+        <div id="i-serie">
+          <label class="fld"><span>Stand der Serie</span>
+            <select id="i-status">
+              <option value="">– unbekannt –</option>
+              <option value="laufend">Läuft noch</option>
+              <option value="abgeschlossen">Abgeschlossen</option>
+              <option value="abgesetzt">Abgesetzt</option>
+            </select>
+          </label>
+          <div class="two">
+            <label class="fld"><span>Erste Folge (Jahr)</span><input id="i-start" type="number" inputmode="numeric" min="1880" max="2100"></label>
+            <label class="fld"><span>Letzte Folge (Jahr)</span><input id="i-end" type="number" inputmode="numeric" min="1880" max="2100"></label>
+          </div>
+        </div>
         <div class="two">
           <label class="fld"><span>Jahr</span><input id="i-jahr" type="number" inputmode="numeric" min="1900" max="2100"></label>
           <label class="fld"><span>Originaltitel</span><input id="i-orig" type="text" maxlength="160"></label>

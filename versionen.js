@@ -36,6 +36,7 @@ export const MODULE = {
   medien: {
     name: 'Serien & Filme', pfade: ['medien/'],
     verlauf: [
+      { v: '1.1', datum: '2026-12-15', text: 'Vorschläge beim Tippen aus eingebautem Katalog (Serien, Filme, Reality), Stand der Serie (abgeschlossen/läuft/abgesetzt, Staffeln, Jahre) auf jeder Karte, Internet-Abruf löscht keine bekannten Infos mehr' },
       { v: '1.0', datum: '2026-12-15', text: 'Liste für Serien, Filme und Reality mit Notizen, Bewertung, Status, eigenen Listen, Sortierung und Infos aus dem Internet (Ausstrahlung in DE, Staffeln, Streaming, neue Staffel)' },
     ],
   },
