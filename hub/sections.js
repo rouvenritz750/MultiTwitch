@@ -1,0 +1,36 @@
+// Rubriken der Kommandozentrale (Startseite index.html).
+// Neue Rubrik: einen Eintrag in SECTIONS ergänzen – sie erscheint automatisch als Desktop-Symbol,
+// im Startmenü und in der Taskleiste.
+//
+// Felder einer Rubrik:
+//   id     eindeutiger Kurzname (auch für #hash-Links: index.html#spiele)
+//   title  Anzeigename
+//   icon   Symbolname aus hub/icons.js
+//   color  Akzentfarbe der Rubrik
+//   info   ein Satz, was man dort findet
+//   items  Ordner-Rubrik: Liste von Einträgen (gleiche Felder + href + open)
+//   href   App-Rubrik ohne items: Seite, die direkt geöffnet wird
+//   open   'page'   = ganze Seite öffnen (Spiele, 3D-Räume)
+//          'window' = im Fenster der Kommandozentrale (iframe), mit Knopf für Vollbild
+export const SECTIONS = [
+  {
+    id: 'spiele', title: 'Spiele', icon: 'gamepad', color: '#ffb23e',
+    info: 'Alle Spiele. Hier kommen später weitere dazu.',
+    items: [
+      { id: 'piraten', title: 'Piraten-Imperium', icon: 'ship', color: '#ffb23e', href: 'piraten/index.html', open: 'page',
+        info: 'Aufbauspiel: Piratenreich mit Skill-Baum, Flotte, Heer und Eroberung der Kronmarine-Inseln.' },
+    ],
+  },
+  {
+    id: 'test', title: 'Testbereich', icon: 'flask', color: '#3ee0c1',
+    info: 'Labor für 3D-Modelle, Physik und Experimente.',
+    items: [
+      { id: 'testraum', title: '3D-Testraum', icon: 'cube', color: '#3ee0c1', href: 'testraum/index.html', open: 'page',
+        info: 'Alle Modelle der Projekte auf einer Plattform im Meer, frei begehbar.' },
+    ],
+  },
+  {
+    id: 'druck', title: '3D-Druck', icon: 'printer', color: '#9d7cff', href: 'druck/index.html', open: 'window',
+    info: 'Druckprojekte mit allen Dateien und einer 3D-Ansicht jedes Teils.',
+  },
+];
