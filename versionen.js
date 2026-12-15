@@ -37,6 +37,7 @@ export const MODULE = {
   medien: {
     name: 'Serien & Filme', pfade: ['medien/'],
     verlauf: [
+      { v: '1.4', commit: '', datum: '2026-12-15', text: 'Katalog: viele weitere Reality-Formate, auch Nische (RTL+, Joyn, Prime …)' },
       { v: '1.3', datum: '2026-12-15', text: 'Meine Streaming-Anbieter (✓ bei Titeln im eigenen Abo, Filter), „Für dich“: passende Empfehlungen und Neuerscheinungen mit Merkliste und „Kein Interesse“, Vorschläge im Kalender' },
       { v: '1.2', commit: '93982ca', datum: '2026-12-15', text: 'Kompakte Liste (Tippen klappt Infos auf), Kalender für neue Folgen und Staffeln, nur noch Streaming statt TV, Anbieter-Filter, tägliche Sicherung mit Wiederherstellen' },
       { v: '1.1', commit: '0412452', datum: '2026-12-15', text: 'Vorschläge beim Tippen aus eingebautem Katalog (Serien, Filme, Reality), Stand der Serie (abgeschlossen/läuft/abgesetzt, Staffeln, Jahre) auf jeder Karte, Internet-Abruf löscht keine bekannten Infos mehr' },
