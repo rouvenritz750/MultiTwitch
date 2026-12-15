@@ -4,170 +4,186 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Piraten-Imperium</title>
-<meta name="claude:search" content="Ein Aufbauspiel im Stil alter Browser-Städtebauspiele mit Piraten-Thema: eine 3D-Low-Poly-Insel mit Strand, Palmen, Berg und Hafen, auf der man Hütten, Tavernen, Rum-Brennereien und Forts baut und Erträge per Klick einsammelt. Kamera mit Ziehen, Zoomen, Drehen und Kippen.">
+<meta name="claude:search" content="Ein Survival-Aufbauspiel mit Piraten-Thema auf einer 3D-Low-Poly-Insel: Spielfigur in der dritten Person, Bäume, Felsen und Erze von Hand abbauen, Werkzeuge herstellen, Lagerfeuer, Zelte und Werkstätten bauen, Bewohner arbeiten mit, Tag und Nacht mit Hunger, Nachtgegnern und Überfällen der Kronmarine, mit dem Schiff zu anderen Inseln.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Pirata+One&family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
   :root { --wood:#5b3a1f; --wood2:#7a5230; --paper:#f4e6c4; --ink:#2a1a0c; --gold:#f2c230; --sea:#0f5d6e; --red:#b8322a; }
   * { box-sizing:border-box; min-width:0; }
   html,body { margin:0; height:100%; overflow:hidden; background:#0f5d6e; font:15px/1.4 Outfit, system-ui, sans-serif; color:var(--ink); user-select:none; -webkit-user-select:none; }
-  canvas#view { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
-  .hud { position:fixed; left:0; right:0; display:flex; gap:8px; padding:10px; pointer-events:none; align-items:flex-start; flex-wrap:wrap; }
-  .hud > * { pointer-events:auto; }
-  #top { top:0; }
+  canvas#view { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:crosshair; }
+  [hidden] { display:none !important; }
   .plank { background:linear-gradient(var(--wood2),var(--wood)); color:var(--paper); border:2px solid #3a230f; border-radius:10px; box-shadow:0 3px 0 #2a180a, 0 6px 14px #0006; padding:6px 12px; }
   a.plank { text-decoration:none; font-weight:700; display:flex; align-items:center; gap:6px; min-height:44px; }
+  button { font:inherit; }
+  img.ico { width:1.25em; height:1.25em; display:inline-block; vertical-align:-0.28em; }
+  .ok { color:#a8f0a0; } .bad { color:#ffb0a8; } .dim { opacity:.75; }
+  .tool { min-width:44px; min-height:40px; font:700 14px Outfit, sans-serif; cursor:pointer; color:var(--paper); }
+  .tool.off { opacity:.55; } .tool.danger { background:linear-gradient(#a8392e,#7a2119); }
+  .glow { box-shadow:0 0 0 2px var(--gold), 0 3px 0 #2a180a !important; }
+  .pts { font-style:normal; background:var(--gold); color:var(--ink); border-radius:9px; padding:0 6px; margin-left:4px; }
+  :focus-visible { outline:3px solid #fff; }
+
+  /* Kopfleiste */
+  .hud { position:fixed; left:0; right:0; display:flex; gap:8px; padding:10px; pointer-events:none; align-items:flex-start; flex-wrap:wrap; z-index:2; }
+  .hud > * { pointer-events:auto; }
+  #top { top:0; }
   .title { font-family:'Pirata One', Outfit, serif; font-size:28px; line-height:1; color:var(--paper); text-shadow:0 2px 0 #2a180a, 0 0 12px #0008; align-self:center; padding:0 6px; }
-  .res { display:flex; gap:14px; align-items:center; min-height:44px; font-weight:700; font-size:17px; }
-  .res span { display:flex; align-items:center; gap:6px; }
-  .res img { width:24px; height:24px; display:block; filter:drop-shadow(0 1px 0 #0006); }
-  img.ico, .card img.ico, .scard img.ico { width:1.2em; height:1.2em; display:inline-block; vertical-align:-0.25em; margin:0; }
-  .cost { display:inline-flex; flex-wrap:wrap; gap:0 8px; justify-content:center; }
-  .cost > span { white-space:nowrap; }
-  .cost img.ico { margin-right:2px; }
-  .float img.ico { filter:drop-shadow(0 2px 2px #000a); }
-  .lvl img.ico { width:17px; height:17px; vertical-align:-3px; margin-right:3px; }
-  .lvl { display:flex; flex-direction:column; justify-content:center; min-height:44px; min-width:130px; }
-  .lvl b { font-size:14px; } .bar { height:7px; background:#0005; border-radius:4px; overflow:hidden; margin-top:3px; }
-  .bar div { height:100%; background:var(--gold); width:0; transition:width .3s; }
   .spacer { flex:1; }
-  #bottom { bottom:0; justify-content:center; align-items:flex-end; }
-  #build { display:flex; gap:8px; overflow-x:auto; padding:8px; max-width:100%; scroll-snap-type:x mandatory; }
-  .card { flex:none; width:104px; background:var(--paper); border:2px solid #3a230f; border-radius:10px; padding:4px 4px 6px; text-align:center; cursor:pointer; scroll-snap-align:start; box-shadow:0 3px 0 #2a180a; font:inherit; color:var(--ink); }
-  .card img { width:92px; height:70px; display:block; margin:0 auto; }
-  .card b { display:block; font-size:13px; line-height:1.15; }
-  .card small { display:block; font-size:12px; color:#6b4a2a; }
-  .card.sel { outline:3px solid var(--gold); transform:translateY(-4px); }
-  .card.off { opacity:.5; }
-  .card:focus-visible, .tool:focus-visible, a:focus-visible { outline:3px solid #fff; }
-  .tools { display:grid; grid-template-columns:auto auto; gap:8px; position:fixed; left:10px; bottom:172px; z-index:2; }
-  .tool { min-width:44px; min-height:44px; font:700 14px Outfit, sans-serif; cursor:pointer; }
-  .tool.on { background:linear-gradient(#c84236,#8e2119); }
-  #tip { position:fixed; pointer-events:none; background:var(--paper); border:2px solid #3a230f; border-radius:8px; padding:6px 10px; font-size:14px; display:none; box-shadow:0 4px 10px #0005; max-width:240px; }
-  #msg { position:fixed; top:74px; left:50%; transform:translateX(-50%); padding:8px 16px; display:none; font-weight:600; text-align:center; }
-  .float { position:fixed; white-space:nowrap; pointer-events:none; font:700 18px Outfit, sans-serif; color:#fff; text-shadow:0 2px 3px #000a; transition:transform 1.2s ease-out, opacity 1.2s; }
-  #camdock { position:fixed; right:10px; bottom:180px; display:flex; flex-direction:column; align-items:flex-end; gap:8px; pointer-events:none; }
-  #help { font-size:13px; color:#fff; text-shadow:0 1px 3px #000; text-align:right; pointer-events:none; }
-  #camctl { display:grid; grid-template-columns:repeat(3, 48px); gap:4px; padding:6px; pointer-events:auto; }
-  #camctl button { min-width:44px; min-height:44px; padding:0; font:700 18px Outfit, sans-serif; color:var(--paper); cursor:pointer; touch-action:manipulation; }
-  #camctl button.pre { font-size:12px; line-height:1.1; }
-  #camctl .head { grid-column:span 2; font-size:14px; }
-  #camctl .needle { display:inline-block; font-size:13px; line-height:1; }
-  #camctl .needle::before { content:'▲'; display:block; color:#ff8a7a; font-size:11px; }
-  #camctl button:focus-visible { outline:3px solid #fff; }
-  #camctl.shut > :not(.keep) { display:none; }
-  .sep{flex:none;width:2px;background:#3a230f66;margin:0 4px;align-self:stretch}
-  #isles { position:fixed; left:10px; top:72px; display:flex; flex-direction:column; gap:6px; }
-  .isle { font:inherit; color:var(--paper); text-align:left; cursor:pointer; padding:5px 10px; min-height:44px; min-width:150px; }
-  .isle b { display:block; font-size:14px; } .isle small { display:block; font-size:12px; opacity:.9; }
-  .isle.navy { background:linear-gradient(#2c4f94,#1f3a72); border-color:#13264d; }
-  .isle.own { background:linear-gradient(#3f8a45,#2f6b34); border-color:#1d4421; }
-  #threat { position:fixed; right:10px; top:72px; font-size:13px; text-align:right; max-width:300px; cursor:pointer; }
-  #threat .alarm { color:#ffb0a8; font-weight:700; animation:blink 1s infinite; }
-  @keyframes blink { 50% { opacity:.45 } }
-  #isle-panel, #house-panel { position:fixed; left:180px; top:72px; width:300px; color:var(--paper); }
-  #isle-panel h3, #house-panel h3 { margin:2px 0 6px; font-family:'Pirata One', serif; font-size:26px; font-weight:400; }
-  #isle-panel p, #house-panel p { margin:6px 0; font-size:14px; } #isle-panel small, #house-panel small { opacity:.85; }
-  #isle-panel .ok, #house-panel .ok { color:#a8f0a0; } #isle-panel .bad, #house-panel .bad { color:#ffb0a8; }
-  #isle-panel .tool, #house-panel .tool { width:100%; color:var(--paper); margin-top:4px; } #isle-panel .tool.off, #house-panel .tool.off { opacity:.55; }
-  #isle-panel .x, #house-panel .x { position:absolute; right:6px; top:6px; background:none; border:0; color:var(--paper); font-size:18px; cursor:pointer; min-width:36px; min-height:36px; }
-  #diff { position:fixed; inset:0; background:#0009; display:grid; place-items:center; z-index:8; }
-  #diff .box { max-width:520px; width:calc(100% - 24px); color:var(--paper); padding:16px; }
-  #diff h2 { font-family:'Pirata One', serif; font-weight:400; font-size:32px; margin:0 0 4px; }
+  .clock { display:flex; align-items:center; gap:8px; min-height:44px; font-weight:700; }
+  .clock b { font-size:18px; } #sunmoon { font-size:20px; color:var(--gold); }
+  .lvl { display:flex; flex-direction:column; justify-content:center; min-height:44px; min-width:130px; text-align:left; cursor:pointer; }
+  .lvl b { font-size:14px; } .lvl small { font-size:12px; opacity:.9; }
+  .bar { height:7px; background:#0005; border-radius:4px; overflow:hidden; margin-top:3px; }
+  .bar div { height:100%; background:var(--gold); width:0; transition:width .3s; }
+
+  /* Ziele */
+  #quest { position:fixed; left:10px; top:72px; width:300px; color:var(--paper); z-index:2; pointer-events:auto; }
+  #quest:empty { display:none; }
+  #quest b { display:block; font-size:16px; } #quest p { margin:2px 0 0; font-size:13px; opacity:.9; } #quest small { opacity:.75; font-size:12px; }
+  #quest .x, .win .x { position:absolute; right:4px; top:2px; background:none; border:0; color:var(--paper); font-size:20px; cursor:pointer; min-width:36px; min-height:36px; }
+  #quest .qtoggle { background:none; border:0; color:var(--paper); cursor:pointer; font-size:13px; min-height:30px; }
+  #quest:has(.qtoggle) { width:auto; padding:2px 8px; }
+
+  /* Leben & Hunger (unten links; hier ist später Platz für eine Touch-Steuerung darüber) */
+  #vitals { position:fixed; left:10px; bottom:10px; width:230px; display:grid; gap:6px; z-index:2; }
+  .vital { display:grid; grid-template-columns:28px 1fr 52px; align-items:center; gap:6px; font-weight:700; font-size:13px; }
+  .vital img { width:26px; height:26px; }
+  .vbar { height:12px; background:#0006; border-radius:6px; overflow:hidden; border:1px solid #2a180a; }
+  .vbar div { height:100%; transition:width .25s; }
+  #hpbar { background:linear-gradient(#ff6a6a,#c22a2a); } #hgbar { background:linear-gradient(#f2c890,#c9884a); }
+  #vitals.starving #hgbar { background:#ff5a3a; animation:blink 0.8s infinite; }
+  @keyframes blink { 50% { opacity:.4 } }
+
+  /* Schnellleiste */
+  #hotbar { position:fixed; left:50%; bottom:10px; transform:translateX(-50%); display:flex; gap:5px; padding:6px; z-index:2;
+    background:#2a180acc; border:2px solid #3a230f; border-radius:12px; box-shadow:0 6px 14px #0006; }
+  .slot { position:relative; width:54px; height:54px; display:grid; place-items:center; background:#f4e6c41a; border:2px solid #f4e6c433; border-radius:8px; cursor:pointer; color:var(--paper); padding:0; }
+  .slot img.ico { width:36px; height:36px; vertical-align:0; }
+  .slot kbd { position:absolute; left:3px; top:1px; font:700 10px Outfit; opacity:.7; }
+  .slot em { position:absolute; right:3px; bottom:1px; font:700 13px Outfit; font-style:normal; text-shadow:0 1px 2px #000; }
+  .slot.sel { border-color:var(--gold); background:#f2c23033; box-shadow:0 0 0 2px #f2c23066; }
+  .slot.food:hover, .slot:hover { background:#f4e6c433; }
+  .slot.empty { cursor:default; opacity:.5; }
+  .slot.bag { font-size:24px; margin-left:6px; }
+
+  /* Menüknöpfe unten rechts */
+  #menu { position:fixed; right:10px; bottom:10px; display:flex; gap:6px; z-index:2; }
+  #help { position:fixed; right:10px; bottom:72px; width:300px; font-size:13px; z-index:3; }
+  #help h4 { margin:0 0 4px; font-family:'Pirata One', serif; font-weight:400; font-size:22px; }
+  #help dl { display:grid; grid-template-columns:auto 1fr; gap:2px 10px; margin:0; } #help dt { font-weight:700; color:var(--gold); } #help dd { margin:0; }
+
+  /* Meldungen, Ziel-Hinweis, Treffer */
+  #msg { position:fixed; top:74px; left:50%; transform:translateX(-50%); padding:8px 16px; font-weight:600; text-align:center; z-index:4; max-width:min(640px, 90vw); }
+  .float { position:fixed; white-space:nowrap; pointer-events:none; font:700 17px Outfit, sans-serif; color:#fff; text-shadow:0 2px 3px #000a; transition:transform 1.2s ease-out, opacity 1.2s; z-index:3; }
+  .float img.ico { filter:drop-shadow(0 2px 2px #000a); } .float .dmg { color:#ff8a8a; }
+  #target { position:fixed; transform:translate(-50%, -100%); pointer-events:none; background:#2a180acc; color:var(--paper); border-radius:8px; padding:3px 10px; text-align:center; font-size:13px; z-index:2; min-width:110px; }
+  #target b, #target small { display:block; } #target small.key { color:var(--gold); }
+  #target .hp { display:block; height:5px; background:#0007; border-radius:3px; overflow:hidden; margin:2px 0; } #target .hp i { display:block; height:100%; background:#ff6a5a; }
+  #hurt { position:fixed; inset:0; pointer-events:none; box-shadow:inset 0 0 120px 40px #c0101066; opacity:0; z-index:1; }
+  #hurt.on { animation:hurt .5s; } @keyframes hurt { 0% { opacity:1 } 100% { opacity:0 } }
+  #buildbar { position:fixed; left:50%; bottom:84px; transform:translateX(-50%); display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:center; z-index:2; font-size:14px; }
+  .cost { display:inline-flex; flex-wrap:wrap; gap:0 8px; } .cost > span { white-space:nowrap; } .cost .miss { color:#ffb0a8; } .cost small { font-size:11px; }
+
+  /* Fenster */
+  .win { position:fixed; left:50%; top:72px; transform:translateX(-50%); width:min(860px, calc(100% - 20px)); max-height:calc(100% - 160px); overflow-y:auto; z-index:5; }
+  .win h3 { margin:2px 0 6px; font-family:'Pirata One', serif; font-weight:400; font-size:28px; }
+  .win h4 { margin:12px 0 6px; font-size:15px; border-bottom:1px solid #f4e6c444; padding-bottom:2px; }
+  .win p { margin:4px 0; font-size:14px; }
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(64px, 1fr)); gap:6px; margin:6px 0; }
+  .cell { position:relative; background:#0003; border:1px solid #f4e6c433; border-radius:8px; padding:4px 2px; color:var(--paper); cursor:pointer; text-align:center; }
+  .cell img.ico { width:34px; height:34px; display:block; margin:0 auto; }
+  .cell em { position:absolute; right:4px; top:2px; font-style:normal; font-weight:700; font-size:13px; text-shadow:0 1px 2px #000; }
+  .cell small { display:block; font-size:10px; line-height:1.1; opacity:.85; }
+  .cell:hover { background:#f4e6c422; }
+  .recipe { display:grid; grid-template-columns:40px 1fr auto; gap:8px; align-items:center; padding:5px 0; border-bottom:1px dashed #f4e6c433; font-size:14px; }
+  .recipe img.big { width:38px; height:38px; } .recipe.off { opacity:.8; } .recipe .tool { font-size:13px; padding:4px 8px; }
+  .two { display:flex; gap:6px; } .two .tool { flex:1; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; margin-top:8px; }
+  .card { background:var(--paper); border:2px solid #3a230f; border-radius:10px; padding:4px 6px 6px; text-align:center; cursor:pointer; box-shadow:0 3px 0 #2a180a; color:var(--ink); }
+  .card img, .card .noimg { width:100%; aspect-ratio:184/140; display:block; }
+  .card b { display:block; font-size:14px; } .card small { display:block; font-size:12px; color:#6b4a2a; }
+  .card .cost { justify-content:center; font-weight:700; } .card .cost .miss { color:#b8322a; } .card small.bad { color:#b8322a; font-weight:700; }
+  .card small.info { font-size:11px; line-height:1.2; margin-top:2px; }
+  .card.off { opacity:.62; } .card:hover { transform:translateY(-2px); }
+  .tiers { margin:6px 0; padding-left:0; list-style:none; display:grid; gap:4px; }
+  .tiers li { background:#0003; border-radius:6px; padding:4px 8px; opacity:.6; font-size:13px; } .tiers li small { display:block; }
+  .tiers li.done { opacity:.85; } .tiers li.cur { opacity:1; outline:2px solid var(--gold); }
+  .jobs { font-size:13px; margin:4px 0; padding-left:18px; }
+  .trees { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; }
+  .tree { border-top:4px solid var(--c); background:#0002; border-radius:8px; padding:6px; }
+  .tree h4 { margin:0; border:0; color:var(--c); filter:brightness(1.4); } .tree > small { display:block; font-size:12px; opacity:.8; }
+  .skill { background:#0003; border:1px solid #f4e6c433; border-radius:8px; padding:6px; margin-top:8px; font-size:13px; }
+  .skill b, .skill small { display:block; } .skill small { line-height:1.25; opacity:.9; }
+  .skill .tool { width:100%; min-height:34px; margin-top:4px; }
+  .skill.own { border-color:var(--gold); background:#f2c23022; } .skill.need, .skill.lvl { opacity:.6; }
+  .route { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; font-size:14px; padding:6px 0; border-bottom:1px dashed #f4e6c433; }
+  .route small { opacity:.85; } .route .ctl { margin-left:auto; }
+  #w-bld { width:min(420px, calc(100% - 20px)); } #w-bld .tool { width:100%; margin-top:6px; }
+
+  /* Sturz, Schwierigkeit, Laden */
+  #death, #diff { position:fixed; inset:0; background:#000a; display:grid; place-items:center; z-index:8; }
+  #death .box, #diff .box { max-width:520px; width:calc(100% - 24px); color:var(--paper); padding:16px; }
+  #death h2, #diff h2 { font-family:'Pirata One', serif; font-weight:400; font-size:34px; margin:0 0 4px; }
+  #death .tool { margin-top:10px; width:100%; }
   #diff .opts { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
   #diff .opt { font:inherit; color:var(--paper); text-align:left; cursor:pointer; padding:10px; }
   #diff .opt b { display:block; font-size:17px; } #diff .opt small { display:block; font-size:13px; opacity:.9; }
   #diff .opt:hover { filter:brightness(1.15); }
-  .side { position:fixed; right:10px; top:178px; bottom:180px; width:min(560px, calc(100% - 200px)); overflow-y:auto; color:var(--paper); z-index:3; }
-  .side h3 { margin:2px 0 4px; font-family:'Pirata One', serif; font-weight:400; font-size:28px; }
-  .side h4 { margin:12px 0 6px; font-size:15px; border-bottom:1px solid #f4e6c444; padding-bottom:2px; }
-  .side p { margin:4px 0; font-size:14px; } .side .bad { color:#ffb0a8; } .side .ok { color:#a8f0a0; }
-  .side .x { position:absolute; right:6px; top:6px; background:none; border:0; color:var(--paper); font-size:18px; cursor:pointer; min-width:36px; min-height:36px; }
-  .side > .tool { width:100%; color:var(--paper); margin-top:4px; } .side > .tool.off { opacity:.55; }
-  #skills { width:min(760px, calc(100% - 200px)); }
-  .trees { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; }
-  .tree { border-top:4px solid var(--c); background:#0002; border-radius:8px; padding:6px; }
-  .tree h4 { margin:0; border:0; color:var(--c); filter:brightness(1.4); } .tree > small { display:block; font-size:12px; opacity:.8; margin-bottom:6px; }
-  .skill { position:relative; background:#0003; border:1px solid #f4e6c433; border-radius:8px; padding:6px; margin-top:12px; font-size:13px; }
-  .skill + .skill::before { content:''; position:absolute; left:50%; top:-13px; height:12px; border-left:2px solid #f4e6c455; }
-  .skill b { display:block; } .skill small { display:block; line-height:1.25; opacity:.9; }
-  .skill .tool { width:100%; color:var(--paper); min-height:36px; margin-top:4px; }
-  .skill.own { border-color:var(--gold); background:#f2c23022; } .skill.need, .skill.lvl { opacity:.6; }
-  .tiers { margin:6px 0; padding-left:0; list-style:none; display:grid; gap:4px; }
-  .tiers li { background:#0003; border-radius:6px; padding:4px 8px; opacity:.6; font-size:13px; } .tiers li small { display:block; }
-  .tiers li.done { opacity:.85; } .tiers li.cur { opacity:1; outline:2px solid var(--gold); }
-  .two { display:flex; gap:4px; } .two .tool { flex:1; }
-  .tool .pts img.ico { width:15px; height:15px; vertical-align:-3px; margin-right:2px; }
-  .tool .pts { font-style:normal; background:var(--gold); color:var(--ink); border-radius:9px; padding:0 6px; margin-left:4px; }
-  .tool.glow { box-shadow:0 0 0 2px var(--gold), 0 3px 0 #2a180a; }
-  button.lvl { font:inherit; color:var(--paper); text-align:left; cursor:pointer; } button.lvl small { font-size:12px; opacity:.9; }
-  .srow { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
-  .scard { position:relative; background:#0003; border:1px solid #f4e6c433; border-radius:8px; padding:6px; text-align:center; font-size:13px; }
-  .scard img { width:100%; height:auto; aspect-ratio:184/140; display:block; }
-  .scard b { display:block; } .scard small { display:block; opacity:.9; line-height:1.25; }
-  .scard .tool { margin-top:4px; width:100%; color:var(--paper); min-height:36px; }
-  .scard.off .tool { opacity:.55; } .scard em { position:absolute; top:4px; right:6px; font-style:normal; font-weight:700; background:var(--gold); color:var(--ink); border-radius:10px; padding:0 6px; }
-  .route { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:center; font-size:14px; padding:4px 0; border-bottom:1px dashed #f4e6c433; }
-  .route .ctl { margin-left:auto; display:flex; gap:6px; align-items:center; } .route .tool { min-width:36px; min-height:36px; color:var(--paper); padding:0; }
-  [hidden] { display:none !important; }
   #load { position:fixed; inset:0; display:grid; place-items:center; background:#0f5d6e; color:var(--paper); font-family:'Pirata One', serif; font-size:34px; z-index:9; }
-  @media (max-width:640px){ .title{font-size:22px} .res{gap:8px;font-size:15px} #help{display:none} #camctl{grid-template-columns:repeat(3, 46px)} .lvl{min-width:100px}
-    #isles{top:118px} .isle{min-width:0;padding:4px 8px} .isle small{display:none} #threat{top:118px;max-width:170px;font-size:12px}
-    #isle-panel{left:10px;right:10px;width:auto;top:auto;bottom:180px} #fleet,.side{left:10px;right:10px;width:auto;top:118px} .trees{grid-template-columns:1fr 1fr} .srow{grid-template-columns:1fr 1fr} #diff .opts{grid-template-columns:1fr} }
+  @media (max-width:760px) { .title { font-size:22px } .cols { grid-template-columns:1fr } .trees { grid-template-columns:1fr 1fr } #diff .opts { grid-template-columns:1fr }
+    #quest { top:118px; width:240px } .slot { width:44px; height:44px } .slot img.ico { width:28px; height:28px } #vitals { bottom:76px; width:200px } #menu { bottom:76px } }
 </style>
 </head>
 <body>
 <div id="load">Die Insel taucht auf …</div>
 <canvas id="view"></canvas>
-<div id="camdock">
-  <div id="help">Ziehen: Karte bewegen · Rad/Pinch oder +/−: Zoom<br>Rechte/mittlere Maustaste oder Alt+Ziehen: drehen und kippen<br>Q/E: drehen · ↑/↓ oder T/G: kippen · N: Norden<br>Zwei Finger: zoomen, verdrehen = drehen, hoch/runter = kippen<br>R: Gebäude drehen · Esc: abbrechen<br>Inseln links: hinfliegen, besiedeln, erobern<br>Wege: Karte wählen, gedrückt halten und ziehen</div>
-  <div id="camctl" class="plank" role="group" aria-label="Kamera">
-    <button class="plank head keep" data-cam="toggle" aria-expanded="true" title="Kamera-Steuerung ein-/ausklappen">Kamera</button>
-    <button class="plank keep" data-cam="north" title="Nach Norden ausrichten (N)" aria-label="Kamera nach Norden ausrichten"><span class="needle">N</span></button>
-    <button class="plank" data-step="left" title="Nach links drehen (Q)" aria-label="Kamera nach links drehen">⟲</button>
-    <button class="plank" data-step="up" title="Steiler kippen, mehr von oben (↑ oder T)" aria-label="Kamera steiler kippen">▲</button>
-    <button class="plank" data-step="right" title="Nach rechts drehen (E)" aria-label="Kamera nach rechts drehen">⟳</button>
-    <button class="plank" data-step="out" title="Herauszoomen (−)" aria-label="Herauszoomen">−</button>
-    <button class="plank" data-step="down" title="Flacher kippen, mehr zum Horizont (↓ oder G)" aria-label="Kamera flacher kippen">▼</button>
-    <button class="plank" data-step="in" title="Hineinzoomen (+)" aria-label="Hineinzoomen">+</button>
-    <button class="plank pre" data-cam="top" title="Ansicht: Draufsicht von oben" aria-label="Ansicht Draufsicht">Drauf&shy;sicht</button>
-    <button class="plank pre" data-cam="tilt" title="Ansicht: schräg von oben (Standard)" aria-label="Ansicht Schräg">Schräg</button>
-    <button class="plank pre" data-cam="low" title="Ansicht: bodennah, nah am Dorf" aria-label="Ansicht Bodennah">Boden&shy;nah</button>
-  </div>
-</div>
+<div id="hurt"></div>
 <div class="hud" id="top">
   <a class="plank" href="../index.html">← Zentrale</a>
   <div class="title">Piraten-Imperium <small id="ver" style="font:600 11px Outfit,sans-serif;opacity:.7;vertical-align:super"></small></div>
   <div class="spacer"></div>
-  <div class="plank res">
-    <span title="Gold"><img src="icons/gold.svg" alt="Gold"><em id="r-gold">0</em></span>
-    <span title="Holz"><img src="icons/holz.svg" alt="Holz"><em id="r-holz">0</em></span>
-    <span title="Rum"><img src="icons/rum.svg" alt="Rum"><em id="r-rum">0</em></span>
-  </div>
-  <div class="plank lvl"><b><img class="ico" src="icons/ruhm.svg" alt="Ruhm"><span id="lvl">Stufe 1</span></b><div class="bar"><div id="xp"></div></div></div>
-  <button class="plank lvl" id="t-village" title="Siedlungsstufe und Häuser"><b id="tier">Piratenlager</b><small><img class="ico" src="icons/einwohner.svg" alt=""><span id="pop">0 Einwohner</span></small></button>
+  <div class="plank clock" title="Tageszeit: nachts kommen Krabben und Skelettpiraten"><span id="sunmoon">☀</span><span id="day">Tag 1</span><b id="clock">07:00</b></div>
+  <div class="plank lvl" title="Ruhm: Stufe und Fortschritt"><b><img class="ico" src="icons/ruhm.svg" alt="Ruhm"> <span id="lvl">Stufe 1</span></b><div class="bar"><div id="xp"></div></div></div>
+  <button class="plank lvl" id="t-village" title="Dorf: Stufen, Bewohner, Aufstieg (V)"><b id="tier">Strandlager</b><small><img class="ico" src="icons/einwohner.svg" alt=""> <span id="pop">0 Bewohner</span></small></button>
+  <button class="plank tool" id="t-skills" title="Skill-Baum (K)">Skills</button>
 </div>
-<div id="msg" class="plank"></div>
-<div id="tip"></div>
-<div id="isles" aria-label="Inseln"></div>
-<div id="threat" class="plank"></div>
-<div id="isle-panel" class="plank" hidden></div>
-<div id="house-panel" class="plank" hidden></div>
-<div id="fleet" class="plank side" hidden></div>
-<div id="army" class="plank side" hidden></div>
-<div id="skills" class="plank side" hidden></div>
-<div id="village" class="plank side" hidden></div>
-<div id="diff" hidden><div class="plank box"><h2>Kronmarine</h2><p></p><div class="opts"></div></div></div>
-<div class="hud" id="bottom">
-  <div class="tools">
-    <button class="plank tool" id="t-skills" title="Skill-Baum">Skills</button>
-    <button class="plank tool" id="t-army" title="Truppen, Kriegsmaschinen, Landungen">Heer</button>
-    <button class="plank tool" id="t-fleet" title="Schiffe bauen, Handelsrouten">Flotte</button>
-    <button class="plank tool" id="t-demolish" title="Gebäude abreißen">Abreißen</button>
-    <button class="plank tool" id="t-reset" title="Neues Spiel">Neu</button>
-  </div>
-  <div id="build"></div>
+<div id="quest" class="plank"></div>
+<div id="vitals" class="plank">
+  <div class="vital" title="Leben"><img src="icons/herz.svg" alt="Leben"><div class="vbar"><div id="hpbar"></div></div><span id="hpnum">100</span></div>
+  <div class="vital" title="Hunger: essen mit F oder in der Leiste"><img src="icons/hunger.svg" alt="Hunger"><div class="vbar"><div id="hgbar"></div></div><span id="hgnum">100</span></div>
 </div>
+<div id="hotbar" aria-label="Schnellleiste"></div>
+<div id="menu">
+  <button class="plank tool" id="t-inv" title="Inventar und Handwerk (I oder Tab)">Inventar</button>
+  <button class="plank tool" id="t-build" title="Baumenü (B)">Bauen</button>
+  <button class="plank tool" data-act="help" title="Steuerung (H)">?</button>
+</div>
+<div id="help" class="plank" hidden>
+  <h4>Steuerung</h4>
+  <dl>
+    <dt>WASD / Pfeile</dt><dd>laufen (Shift: rennen)</dd>
+    <dt>Maus ziehen</dt><dd>Kamera drehen · Rad: zoomen</dd>
+    <dt>Leertaste / Klick</dt><dd>abbauen, angeln, angreifen (halten = weiter)</dd>
+    <dt>E</dt><dd>Gebäude, Steg, Beutel benutzen</dd>
+    <dt>I / Tab</dt><dd>Inventar und Handwerk</dd>
+    <dt>B</dt><dd>Baumenü · R drehen · Esc abbrechen</dd>
+    <dt>F · 1–9</dt><dd>essen · Schnellleiste</dd>
+    <dt>V · K · H</dt><dd>Dorf · Skills · diese Hilfe</dd>
+  </dl>
+</div>
+<div id="buildbar" class="plank" hidden></div>
+<div id="target" hidden></div>
+<div id="msg" class="plank" hidden></div>
+<div id="w-inv" class="plank win" hidden></div>
+<div id="w-build" class="plank win" hidden></div>
+<div id="w-village" class="plank win" hidden></div>
+<div id="w-skills" class="plank win" hidden></div>
+<div id="w-sea" class="plank win" hidden></div>
+<div id="w-bld" class="plank win" hidden></div>
+<div id="death" hidden><div class="plank box"><h2>Gestürzt!</h2><p></p><button class="plank tool">Im Dorf aufwachen</button></div></div>
+<div id="diff" hidden><div class="plank box"><h2>Gestrandet</h2><p></p><div class="opts"></div></div></div>
 
 <script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js" } }</script>
 <script type="module">import { versionOf, TEST } from '../versionen.js'; document.getElementById('ver').textContent = (TEST ? 'TEST · ' : '') + 'v' + versionOf('piraten');</script>

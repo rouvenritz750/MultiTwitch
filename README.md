@@ -12,7 +12,14 @@ Statische Seite ohne Build-Schritt. Lokal starten: `python3 -m http.server` und 
 | `hub/backdrop.js` | Animierter Hintergrund (Radar, Raster, Punkte-Globus) |
 | `hub/icons.js` | Eigene SVG-Symbole für Rubriken (`icon(name, farbe)`) |
 | `medien/` | Serien & Filme: eigene Liste mit Status, Bewertung, Notizen, eigenen Listen; Infos zu TV-Terminen, Streaming und neuen Staffeln in Deutschland per Websuche (`claude.use("sample")`); gespeichert online (`claude.use("db")`, Sammlung `medien`) oder sonst im Browser, Export/Import als JSON |
-| `piraten/` | Piraten-Imperium: Aufbauspiel auf einer 3D-Insel |
+| `piraten/` | Piraten-Imperium: Survival-Aufbauspiel auf einer 3D-Insel – eigene Figur steuern, Bäume/Steine/Erze abbauen, Werkzeuge craften (Hände → Stein → Eisen), Dorf bauen, Tag/Nacht mit Nachtgegnern, Hunger, Überfälle der Kronmarine, Schiff zu anderen Inseln. Steuerung: WASD/Pfeile laufen, Shift rennen, Maus ziehen dreht, Mausrad zoomt, Leertaste/Klick abbauen/angreifen, E benutzen, I/Tab Inventar & Handwerk, B Baumenü (R drehen, Esc abbrechen), F essen, 1–9 Hotbar, V Dorf, K Skills, H Hilfe. Spielstand in localStorage `piraten-survival-v2` |
+| `piraten/game.js` | Hauptschleife, Spielstand, Spielfigur, Kamera, Eingabe |
+| `piraten/data.js` | Gegenstände, abbaubare Ressourcen, Rezepte, Gebäude, Schwierigkeitsgrade |
+| `piraten/world.js` | Inselwelt, Ressourcen-Knoten (Abbau, Respawn), Tag/Nacht |
+| `piraten/village.js` | Bauen mit Vorschau, Gebäude, Dorfbewohner (sammeln automatisch), Siedlungsstufen |
+| `piraten/enemies.js` | Nachtgegner (Krabben, Skelettpiraten), Überfälle der Kronmarine, Wachtürme |
+| `piraten/sea.js` | Schiff, Seekarte, Fahrten zu anderen Inseln |
+| `piraten/ui.js`, `piraten/models.js` | Oberfläche (Hotbar, Inventar, Crafting, Baumenü, Quests) und eigene Modelle (Spieler, Gegner, Ressourcen, Dorfbauten) |
 | `testraum/` | Begehbarer Testraum mit allen 3D-Modellen (WASD + Maus, Touch-Joystick) |
 | `shared/kit.js` | Baukasten: Materialien, Fenster, Türen, Dächer, Wände, Requisiten, Piratenfigur, `bake()` |
 | `shared/nature.js` | Palmen, Mangobaum, Büsche, Farne, Gras, Bananen, Felsen (gleicher Maßstab wie die Gebäude) |
@@ -22,7 +29,7 @@ Statische Seite ohne Build-Schritt. Lokal starten: `python3 -m http.server` und 
 | `shared/navy.js` | Kronmarine (Gegenspieler): Kutter, Fregatte, Linienschiff, Festung, Außenposten, Matrosen |
 | `shared/ships.js` | Schiffe der Piraten: Fleute, Kauffahrer (Handel), Kaperbrigantine, Schwarze Galeone (Krieg), Truppenschiff, Pferdetransporter |
 | `shared/people.js` | Figuren: Dorfbewohner, Truppen (Entermann, Musketier, Kanonier, Offizier, Fahnenträger), Pferd, Reiter, Katapult, Mörser, Brandraketen |
-| `piraten/progress.js` | Skill-Baum, Siedlungsstufen, Hausstufen und Truppenwerte |
+| `piraten/progress.js` | Skill-Baum, Siedlungsstufen, Hausstufen, Quests |
 | `shared/islands.js` | weitere Inseln (Palmenatoll, Rumfelsen, Goldsand, Kronfeste) auf dem gemeinsamen Bauraster |
 | `shared/models.js` | Insel, Wasser, Himmel, Licht |
 | `shared/catalog.js` | Verzeichnis aller Modelle nach Themen mit Codes (G1, N3 …) |
