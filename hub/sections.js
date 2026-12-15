@@ -22,6 +22,8 @@ export const SECTIONS = [
     items: [
       { id: 'piraten', title: 'Piraten-Imperium', icon: 'ship', color: '#ffb23e', href: 'piraten/index.html', open: 'page',
         info: 'Aufbauspiel: Piratenreich mit Skill-Baum, Flotte, Heer und Eroberung der Kronmarine-Inseln.' },
+      { id: 'maeh', title: 'Mäh-Imperium', icon: 'star', color: '#9cc95a', href: 'maeh/index.html', open: 'page', // ganze Seite: Spielstand im Online-Speicher
+        info: 'Gemütliches Mäh-Spiel: Gras pflücken und mähen, Schafe halten, Kundenaufträge und neue Gebiete.' },
     ],
   },
   {

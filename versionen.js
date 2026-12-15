@@ -8,11 +8,18 @@ export const MODULE = {
   zentrale: {
     name: 'Kommandozentrale', pfade: ['index.html', 'hub/', 'versionen.js'],
     verlauf: [
-      { v: '1.4', datum: '2026-12-15', text: 'Serien & Filme öffnet als ganze Seite (Online-Speicher und Suche)' },
+      { v: '1.5', datum: '2026-12-15', text: 'Neues Spiel „Mäh-Imperium“ unter Spiele' },
+      { v: '1.4', commit: 'bb05fd3', datum: '2026-12-15', text: 'Serien & Filme öffnet als ganze Seite (Online-Speicher und Suche)' },
       { v: '1.3', commit: '20d21fc', datum: '2026-12-15', text: 'Neue Rubrik „Serien & Filme“ mit eigenem Symbol' },
       { v: '1.2', commit: '043a90c', datum: '2026-12-15', text: 'Versionsnummern für alle Bereiche, Versionsübersicht in den Einstellungen' },
       { v: '1.1', commit: 'aaa2755', datum: '2026-12-15', text: 'Einstellungen (Farben, Hintergrund, Größen), Fenster an allen Kanten verstellbar, Handy und Tablet' },
       { v: '1.0', commit: '7536ae5', datum: '2026-12-15', text: 'Kommandozentrale als Startseite: Desktop, Startmenü, Fenster, Taskleiste' },
+    ],
+  },
+  maeh: {
+    name: 'Mäh-Imperium', pfade: ['maeh/'],
+    verlauf: [
+      { v: '1.0', datum: '2026-12-15', text: 'Spiel übernommen und in die Kommandozentrale eingebaut (Knopf zur Zentrale, Spielstand im Online-Speicher)' },
     ],
   },
   piraten: {
