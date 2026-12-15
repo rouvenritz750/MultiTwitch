@@ -33,3 +33,15 @@ git commit -am "[piraten 1.7] Rücksprung auf 1.4"
 Version finden: Hash steht in `versionen.js`, sonst `git log --grep='\[piraten 1.4\]'`.
 Unterschied zweier Versionen: `git diff 40b3942 5aabf9a -- piraten/`.
 Einfach Claude sagen: „Setz das Piratenspiel auf Version 1.4 zurück.“
+
+## Test-Kopie und Live-Version
+Es gibt zwei veröffentlichte Seiten:
+
+| Seite | Zweck |
+|---|---|
+| Kommandozentrale | **Live** – stabil, ändert sich erst nach Freigabe |
+| Kommandozentrale (Test) | **Test** – jedes Update landet zuerst hier, mit Hinweis „TESTVERSION“ |
+
+Ablauf bei jedem Update: fertig bauen → auf die **Test-Seite** veröffentlichen (dort `TEST = true` in
+`versionen.js`) → testen → nach Freigabe dieselben Dateien auf die **Live-Seite** (mit `TEST = false`).
+Beide Seiten haben eigene Daten (z. B. die Serien-Liste): Testeinträge landen nicht in der echten Liste.
