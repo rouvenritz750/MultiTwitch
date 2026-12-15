@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import {
   mesh, box, cyl, W, rng, tint, fire, smoke, createBarrel, createCrate, createSack, createChest, flagPole, bake,
-  figureLegs, finishFigure, collectUpdates, thatchRoof, lantern, rope, beamBetween,
+  figureLegs, finishFigure, collectUpdates, thatchRoof, lantern, rope, beamBetween, vcMat, glow, mat,
 } from '../shared/kit.js';
 import { createBush, createBanana, createRock } from '../shared/nature.js';
 import { COMMON, STYLE } from '../shared/style.js';
@@ -51,71 +51,353 @@ export function createPlayer() {
   return g;
 }
 
-// Werkzeugmodelle für die Hand. kind: Gegenstands-Schlüssel aus data.js
-const HEAD = { stein: 0x8f8a80, eisen: 0xb8bcc2 };
-export function handTool(kind) {
-  const g = new THREE.Group();
-  const handle = (len = 0.5) => g.add(box(0.03, len, 0.03, W.pale, 0.02, -0.3 - len / 2 + 0.05, 0));
-  const mat = kind.startsWith('eisen') ? HEAD.eisen : HEAD.stein;
-  if (kind === 'steinaxt' || kind === 'eisenaxt') {
-    handle(); g.add(box(0.05, 0.13, 0.16, mat, 0.02, -0.68, 0.06));
-    if (kind === 'steinaxt') g.add(box(0.06, 0.05, 0.06, W.rope, 0.02, -0.66, 0));
-  } else if (kind === 'steinhacke' || kind === 'eisenhacke') {
-    handle(); const h = box(0.04, 0.05, 0.34, mat, 0.02, -0.68, 0); g.add(h);
-    for (const s of [-1, 1]) { const tip = mesh(new THREE.ConeGeometry(0.025, 0.08, 4), mat); tip.rotation.x = s * Math.PI / 2; tip.position.set(0.02, -0.68, s * 0.2); g.add(tip); }
-  } else if (kind === 'speer') {
-    g.add(box(0.025, 0.95, 0.025, W.pale, 0.02, -0.5, 0));
-    const tip = mesh(new THREE.ConeGeometry(0.035, 0.14, 4), HEAD.stein); tip.rotation.x = Math.PI; tip.position.set(0.02, -1.03, 0); g.add(tip);
-  } else if (kind === 'saebel') {
-    g.add(box(0.05, 0.04, 0.12, W.gold, 0.02, -0.34, 0));
-    const blade = box(0.015, 0.46, 0.05, 0xd8dde2, 0.02, -0.6, 0.01); blade.rotation.x = 0.08; g.add(blade);
-  } else if (kind === 'angel') {
-    const rod = cyl(0.01, 0.016, 1.3, W.dark, 5, 0.02, -0.9, 0); g.add(rod);
-  } else if (kind === 'fackel') {
-    g.add(cyl(0.025, 0.035, 0.5, W.dark, 5, 0.02, -0.52, 0));
-    const f = fire(0.02, -0.8, 0, 0.6); f.rotation.x = Math.PI; g.add(f);
+/* ---------- Werkzeuge in der Hand ---------- */
+// Alle Teile eines Werkzeugs werden je Materialart zu einem Mesh zusammengeführt (Vertex-Farben,
+// flatShading): matt (Holz, Stein, Leder), Metall (glänzend), Glas und Flamme. Ein Werkzeug hat damit
+// höchstens vier Draw-Calls. Lage: entlang der Armachse (–y), Hand bei y = –0,3, Schneiden zeigen
+// nach –x (beim Hieb von oben nach vorn ist das die vorauseilende Seite).
+const TOOL_MAT = {};
+const toolMat = k => TOOL_MAT[k] ||= ({
+  matte: () => vcMat(),
+  metal: () => vcMat({ roughness: 0.32, metalness: 0.35 }),
+  glass: () => new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.45, roughness: 0.1, emissive: 0xffa040, emissiveIntensity: 0.7, depthWrite: false }),
+}[k]());
+const _o3 = new THREE.Object3D(), _q = new THREE.Quaternion(), _up = V(0, 1, 0);
+class Parts {
+  constructor() { this.k = {}; }
+  // Geometrie mit Farbe (Zahl oder vorhandenes color-Attribut) und Lage aufnehmen
+  add(geo, color, kind = 'matte', p = [0, 0, 0], r = [0, 0, 0], s = 1) {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    _o3.position.set(...p); _o3.rotation.set(...r);
+    if (typeof s === 'number') _o3.scale.setScalar(s); else _o3.scale.set(...s);
+    _o3.updateMatrix(); g.applyMatrix4(_o3.matrix);
+    for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'color') g.deleteAttribute(a);
+    if (!g.attributes.color) {
+      const c = new THREE.Color(color), n = g.attributes.position.count, a = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    }
+    (this.k[kind] ||= []).push(g); return this;
   }
-  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  box(w, h, d, c, kind, p, r) { return this.add(new THREE.BoxGeometry(w, h, d), c, kind, p, r); }
+  cyl(rt, rb, h, sides, c, kind, p, r) { return this.add(new THREE.CylinderGeometry(rt, rb, h, sides), c, kind, p, r); }
+  // Zylinder von Punkt a nach b (Radius ra bei a, rb bei b)
+  seg(a, b, ra, rb, sides, c, kind = 'matte') {
+    const d = b.clone().sub(a), geo = new THREE.CylinderGeometry(rb, ra, d.length(), sides);
+    geo.translate(0, d.length() / 2, 0);
+    geo.applyQuaternion(_q.setFromUnitVectors(_up, d.normalize())); geo.translate(a.x, a.y, a.z);
+    return this.add(geo, c, kind);
+  }
+  ball(p, rad, c, kind = 'matte', detail = 0) { return this.add(new THREE.IcosahedronGeometry(rad, detail), c, kind, [p.x, p.y, p.z]); }
+  tube(pts, r, c, kind = 'metal', sides = 4) { return this.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 2, r, sides), c, kind); }
+  // Bänder um einen Stiel (Schnur- oder Lederwicklung), leicht schräg wie gewickelt
+  wraps(y0, y1, n, rad, c, x = 0, kind = 'matte') {
+    const h = Math.abs(y1 - y0) / n;
+    for (let i = 0; i < n; i++) this.add(new THREE.CylinderGeometry(rad, rad, h * 0.72, 6, 1, true), c, kind, [x, y0 + (y1 - y0) * (i + 0.5) / n, 0], [0, 0, (i % 2 ? 1 : -1) * 0.12]);
+    return this;
+  }
+  // Stiel mit Maserung (dunklere, leicht vorstehende Faserstreifen)
+  haft(y0, y1, r0, r1, wood, grain) {
+    this.cyl(r1, r0, Math.abs(y0 - y1), 6, wood, 'matte', [0, (y0 + y1) / 2, 0]);
+    const L = Math.abs(y0 - y1), rm = (r0 + r1) / 2;
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.1 + 0.4, len = L * (0.35 + 0.15 * i), yc = (y0 + y1) / 2 + (i - 1) * L * 0.18;
+      this.box(0.004, len, 0.006, grain, 'matte', [Math.cos(a) * rm * 0.93, yc, Math.sin(a) * rm * 0.93], [0, -a, 0]);
+    }
+    return this;
+  }
+  // schräg über Kopf und Stiel gewickelte Bänder (Kreuzbindung)
+  lash(y, rad, c, x = 0, n = 2) {
+    for (let i = 0; i < n; i++) for (const a of [-0.8, 0.8]) this.add(new THREE.CylinderGeometry(rad, rad, 0.011, 8, 1, true), c, 'matte', [x, y + (i - (n - 1) / 2) * 0.016, 0], [0, 0, a]);
+    return this;
+  }
+  build(target, x = 0.02) {
+    const out = {};
+    for (const [k, list] of Object.entries(this.k)) {
+      const geo = mergeGeometries(list); geo.computeVertexNormals(); geo.computeBoundingSphere();
+      const m = new THREE.Mesh(geo, toolMat(k)); m.position.x = x;
+      m.castShadow = k !== 'glass'; m.receiveShadow = true; target.add(m); out[k] = m;
+    }
+    return out;
+  }
+}
+const _col = new THREE.Color();
+// Klinge/Keil aus Querschnitten: Stationen {s: Rücken, e: Schneide, h: halbe Dicke}, Profil [[u, k, Farbe]]
+// von Rücken (u = 0) bis Schneide (u = 1, k = 0); N = Dickenrichtung. Ergibt scharfe Facetten an der Schneide.
+function bladeGeo(st, prof, N = V(0, 0, 1)) {
+  const rings = st.map(({ s, e, h }) => {
+    const top = prof.map(([u, k, c]) => [s.clone().lerp(e, u).addScaledVector(N, k * h), c]);
+    const bot = prof.slice().reverse().map(([u, k, c]) => [s.clone().lerp(e, u).addScaledVector(N, -k * h), c]);
+    return [...top, ...bot];
+  });
+  const P = [], C = [], tri = (a, b, c, inside) => {
+    const n = b[0].clone().sub(a[0]).cross(c[0].clone().sub(a[0]));
+    if (n.lengthSq() < 1e-14) return;
+    if (n.dot(a[0].clone().add(b[0]).add(c[0]).multiplyScalar(1 / 3).sub(inside)) < 0) [b, c] = [c, b];
+    for (const v of [a, b, c]) { P.push(v[0].x, v[0].y, v[0].z); _col.set(v[1]); C.push(_col.r, _col.g, _col.b); }
+  };
+  const ctr = ring => ring.reduce((m, v) => m.add(v[0]), V(0, 0, 0)).multiplyScalar(1 / ring.length);
+  const m = rings[0].length;
+  for (let i = 0; i < rings.length - 1; i++) {
+    const A = rings[i], B = rings[i + 1], mid = ctr(A).add(ctr(B)).multiplyScalar(0.5);
+    for (let k = 0; k < m; k++) { const k1 = (k + 1) % m; tri(A[k], A[k1], B[k1], mid); tri(A[k], B[k1], B[k], mid); }
+  }
+  for (const [ring, nb] of [[rings[0], rings[1]], [rings.at(-1), rings.at(-2)]]) {
+    const c = [ctr(ring), ring[0][1]], inside = ctr(nb);
+    for (let k = 0; k < m; k++) tri(c, ring[k], ring[(k + 1) % m], inside);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
   return g;
 }
+// Spitze aus Ringen entlang einer Kurve (Hacken-Spitzen): Radius fällt zum Ende auf 0
+function spikeGeo(pts, r0, sides, col, col2 = col, pow = 1) {
+  const B = new Nat(), c1 = C3(col), c2 = C3(col2);
+  tube(B, pts, sides, t => r0 * Math.pow(1 - t, pow) + 0.0015, (t, k) => (k % 2 ? c1 : c2), () => 0);
+  return B.geo();
+}
+
+// Säbelklinge (gebogen, einschneidig, Rückenspitze) samt Korbgefäß – auch für den Skelettpiraten
+function sabreParts(P, c, L = 0.47) {
+  const st = [], n = 10;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, ctr = V(0.07 * t * t * L / 0.47, -0.375 - L * t, 0);
+    const d = V(0.14 * t * L / 0.47, -L, 0).normalize(), nn = V(-d.y, d.x, 0);       // nn zeigt zum Rücken (+x)
+    let w = 0.046 * (1 - 0.12 * t), sb = 0.45, eb = 0.55;
+    if (t > 0.78) { const k = (t - 0.78) / 0.22; sb = 0.45 * (1 - k) ** 1.6; eb = 0.55 * (1 - k * k); w *= 1; }
+    if (i === n) { sb = -0.12; eb = 0.12; w = 0.03; }
+    st.push({ s: ctr.clone().addScaledVector(nn, w * sb), e: ctr.clone().addScaledVector(nn, -w * eb), h: i === n ? 0.0004 : 0.0055 * (1 - 0.45 * t) });
+  }
+  P.add(bladeGeo(st, [[0, 1, c.steel], [0.1, 1, c.steel], [0.15, 0.45, c.fuller], [0.4, 0.45, c.fuller], [0.46, 1, c.steel], [0.66, 0.8, c.steel], [1, 0, c.edge]]), 0, 'metal');
+  // Fehlschärfe/Ricasso am Gefäß
+  P.box(0.03, 0.03, 0.013, c.steel, 'metal', [0.004, -0.38, 0]);
+  // Stichblatt (Schalenblatt) und Parierstange mit eingerolltem Ende
+  P.cyl(0.046, 0.04, 0.012, 8, c.guard, 'metal', [-0.008, -0.367, 0], [0, 0, 0.08]);
+  P.add(new THREE.CylinderGeometry(0.046, 0.046, 0.012, 8), c.guard, 'metal', [-0.008, -0.367, 0], [0, 0, 0.08], [1, 1, 0.72]);
+  P.tube([V(0.03, -0.366, 0), V(0.058, -0.372, 0), V(0.07, -0.39, 0), V(0.058, -0.4, 0)], 0.005, c.guard);
+  // Korb: Griffbügel vorn plus zwei Seitenspangen
+  P.tube([V(-0.045, -0.365, 0), V(-0.068, -0.33, 0), V(-0.064, -0.27, 0), V(-0.042, -0.228, 0), V(-0.012, -0.212, 0)], 0.0055, c.guard);
+  for (const s of [-1, 1]) P.tube([V(-0.03, -0.364, s * 0.028), V(-0.06, -0.335, s * 0.024), V(-0.066, -0.3, s * 0.006), V(-0.065, -0.29, 0)], 0.004, c.guard);
+  // Griff mit Drahtwicklung und Knauf
+  P.cyl(0.0135, 0.015, 0.14, 6, c.grip, 'matte', [0, -0.295, 0]);
+  for (let i = 0; i < 7; i++) P.cyl(0.0152, 0.0158, 0.006, 6, c.wire, 'metal', [0, -0.355 + i * 0.019, 0], [0, 0, 0.25]);
+  P.cyl(0.017, 0.013, 0.014, 6, c.guard, 'metal', [0, -0.364, 0]);
+  P.ball(V(0, -0.215, 0), 0.02, c.guard, 'metal'); P.cyl(0.004, 0.006, 0.01, 4, c.guard, 'metal', [0, -0.198, 0]);
+}
+
+const STONE = { base: 0x8a857b, light: 0xaaa597, edge: 0xc9c4b6, dark: 0x6e6a62 };
+const IRON = { steel: 0xaeb5bd, light: 0xc9d0d8, edge: 0xf2f6fa, dark: 0x70767e, fuller: 0x8d959f };
+export function handTool(kind) {
+  const g = new THREE.Group(), P = new Parts();
+  const wood = 0xb48a58, grain = 0x80592f, darkWood = 0x8e6236, leather = 0x5a3a22, cord = W.rope;
+  if (kind === 'steinaxt') {
+    P.haft(-0.2, -0.8, 0.016, 0.019, wood, grain).cyl(0.023, 0.02, 0.025, 6, darkWood, 'matte', [0, -0.805, 0]);
+    P.wraps(-0.24, -0.4, 5, 0.019, leather);
+    // Steinklinge: dick am Stiel, gerader Keil, der nach vorn zur gebogenen Schneide spitz zuläuft
+    P.add(bladeGeo([
+      { s: V(0.028, -0.67, 0), e: V(-0.17, -0.6, 0), h: 0.022 },
+      { s: V(0.042, -0.705, 0), e: V(-0.21, -0.705, 0), h: 0.036 },
+      { s: V(0.028, -0.74, 0), e: V(-0.17, -0.81, 0), h: 0.022 },
+    ], [[0, 0.6, STONE.dark], [0.1, 1, STONE.base], [0.55, 0.6, STONE.base], [0.56, 0.6, STONE.light], [1, 0, STONE.edge]]), 0);
+    // Schnurbindung: Wicklungen über und unter dem Kopf, Kreuzbindung um Stein und Stiel
+    P.wraps(-0.61, -0.635, 3, 0.021, cord).wraps(-0.775, -0.805, 3, 0.021, cord);
+    P.lash(-0.705, 0.042, cord, 0.012, 1);
+  } else if (kind === 'steinhacke') {
+    P.haft(-0.2, -0.82, 0.016, 0.02, wood, grain).cyl(0.024, 0.021, 0.022, 6, darkWood, 'matte', [0, -0.825, 0]);
+    P.wraps(-0.24, -0.42, 6, 0.019, leather);
+    // Steinkopf: lange, leicht zur Hand gebogene Spitze nach vorn, stumpfes Ende hinten
+    P.add(spikeGeo(bezier(V(0.02, -0.72, 0), V(-0.08, -0.73, 0), V(-0.17, -0.71, 0), V(-0.25, -0.655, 0), 6), 0.034, 5, STONE.base, STONE.light, 0.85), 0);
+    P.add(spikeGeo(bezier(V(0, -0.72, 0), V(0.04, -0.722, 0), V(0.07, -0.72, 0), V(0.095, -0.712, 0), 3), 0.034, 5, STONE.base, STONE.dark, 0.5), 0);
+    // Lederbindung über Kreuz, Wicklungen und ein Holzkeil unter dem Kopf
+    P.wraps(-0.66, -0.688, 3, 0.022, leather).wraps(-0.752, -0.78, 3, 0.022, leather);
+    P.lash(-0.72, 0.04, 0x6b4428, 0, 1);
+    P.add(new THREE.ConeGeometry(0.014, 0.05, 4), darkWood, 'matte', [-0.024, -0.775, 0], [0, Math.PI / 4, 0]);
+    P.box(0.012, 0.012, 0.03, cord, 'matte', [0.02, -0.765, 0]);
+  } else if (kind === 'eisenaxt') {
+    P.haft(-0.2, -0.75, 0.016, 0.018, 0xa0703f, 0x6e4a26).cyl(0.022, 0.019, 0.022, 6, darkWood, 'matte', [0, -0.212, 0]);
+    P.wraps(-0.25, -0.42, 6, 0.0185, leather);
+    // Öhr mit Nacken, Holzkeil oben
+    P.cyl(0.027, 0.027, 0.08, 6, IRON.dark, 'metal', [0, -0.705, 0]);
+    P.box(0.03, 0.04, 0.036, IRON.steel, 'metal', [0.036, -0.705, 0]);
+    P.box(0.008, 0.012, 0.03, 0x7a5530, 'matte', [0, -0.75, 0]);
+    // geschwungenes Blatt: schmaler Hals am Öhr, Horn oben, langer Bart unten, sehr dünne Schneide
+    const st = [
+      [V(-0.15, -0.59, 0), V(-0.158, -0.588, 0), 0.0015],
+      [V(-0.085, -0.648, 0), V(-0.172, -0.618, 0), 0.008],
+      [V(-0.022, -0.676, 0), V(-0.184, -0.665, 0), 0.014],
+      [V(-0.022, -0.722, 0), V(-0.186, -0.72, 0), 0.014],
+      [V(-0.07, -0.752, 0), V(-0.178, -0.775, 0), 0.01],
+      [V(-0.112, -0.795, 0), V(-0.158, -0.825, 0), 0.006],
+      [V(-0.136, -0.85, 0), V(-0.14, -0.852, 0), 0.0015],
+    ].map(([s, e, h]) => ({ s, e, h }));
+    P.add(bladeGeo(st, [[0, 1, IRON.steel], [0.55, 0.55, IRON.steel], [0.8, 0.3, IRON.light], [1, 0, IRON.edge]]), 0, 'metal');
+  } else if (kind === 'eisenhacke') {
+    P.haft(-0.2, -0.78, 0.016, 0.019, 0xa0703f, 0x6e4a26).cyl(0.022, 0.019, 0.022, 6, darkWood, 'matte', [0, -0.212, 0]);
+    P.wraps(-0.25, -0.43, 6, 0.0185, leather);
+    // Tülle mit zwei Ringen um den Stiel
+    P.cyl(0.026, 0.026, 0.085, 6, IRON.dark, 'metal', [0, -0.72, 0]);
+    P.cyl(0.03, 0.03, 0.012, 6, IRON.steel, 'metal', [0, -0.676, 0]).cyl(0.03, 0.03, 0.012, 6, IRON.steel, 'metal', [0, -0.764, 0]);
+    P.box(0.008, 0.012, 0.03, 0x7a5530, 'matte', [0, -0.785, 0]);
+    // Spitze nach vorn (vierkantig, zur Hand gebogen)
+    P.add(spikeGeo(bezier(V(-0.02, -0.72, 0), V(-0.1, -0.725, 0), V(-0.18, -0.71, 0), V(-0.255, -0.66, 0), 6), 0.024, 4, IRON.steel, IRON.light, 0.9), 0, 'metal');
+    // Breitseite nach hinten: flache Hackenschneide, quer zum Stiel
+    P.add(bladeGeo([
+      { s: V(0.02, -0.72, -0.02), e: V(0.165, -0.692, -0.042), h: 0.015 },
+      { s: V(0.02, -0.72, 0), e: V(0.172, -0.69, 0), h: 0.016 },
+      { s: V(0.02, -0.72, 0.02), e: V(0.165, -0.692, 0.042), h: 0.015 },
+    ], [[0, 1, IRON.steel], [0.6, 0.55, IRON.steel], [0.85, 0.25, IRON.light], [1, 0, IRON.edge]], V(0, 1, 0)), 0, 'metal');
+  } else if (kind === 'speer') {
+    g.add(box(0.025, 0.95, 0.025, W.pale, 0.02, -0.5, 0));
+    const tip = mesh(new THREE.ConeGeometry(0.035, 0.14, 4), HEAD_STONE); tip.rotation.x = Math.PI; tip.position.set(0.02, -1.03, 0); g.add(tip);
+  } else if (kind === 'saebel') {
+    sabreParts(P, { steel: IRON.light, edge: 0xffffff, fuller: IRON.fuller, guard: W.gold, grip: 0x2a1a10, wire: 0xd9b25a });
+  } else if (kind === 'angel') {
+    // kurze Rute (≈ 1,5 m), Korkgriff, Rolle, Ringe, Schnur mit Pose und Haken
+    const cork = 0xcaa06c, cane = 0x7a5a32, thread = 0x9a2a22, line = 0xf2f2ea;
+    P.cyl(0.016, 0.016, 0.014, 6, 0x2a2420, 'matte', [0, -0.213, 0]);
+    P.cyl(0.0145, 0.0155, 0.15, 6, cork, 'matte', [0, -0.295, 0]);
+    for (const y of [-0.255, -0.335]) P.cyl(0.0157, 0.0157, 0.004, 6, 0x9a7a52, 'matte', [0, y, 0]);
+    P.cyl(0.012, 0.012, 0.045, 6, IRON.dark, 'metal', [0, -0.392, 0]);
+    // Rolle auf der Unterseite (–x): Fuß, Spule mit Schnur, Kurbel
+    P.box(0.022, 0.03, 0.008, IRON.dark, 'metal', [-0.018, -0.392, 0]);
+    P.cyl(0.026, 0.026, 0.018, 8, IRON.steel, 'metal', [-0.045, -0.392, 0], [Math.PI / 2, 0, 0]);
+    P.cyl(0.021, 0.021, 0.02, 8, line, 'matte', [-0.045, -0.392, 0], [Math.PI / 2, 0, 0]);
+    P.box(0.006, 0.03, 0.005, IRON.dark, 'metal', [-0.045, -0.4, 0.013]);
+    P.cyl(0.005, 0.005, 0.014, 5, 0x2a2420, 'matte', [-0.045, -0.414, 0.02], [Math.PI / 2, 0, 0]);
+    // Rutenschaft, verjüngt, mit Ringen und Bindungen
+    P.cyl(0.003, 0.0085, 0.4, 5, cane, 'matte', [0, -0.615, 0]);
+    const rings = [[-0.47, 0.011], [-0.56, 0.009], [-0.65, 0.0075], [-0.73, 0.0065], [-0.805, 0.0055]];
+    const pts = [V(-0.045, -0.37, 0)];
+    for (const [y, rr] of rings) {
+      const rodR = 0.0085 - (y + 0.415) / -0.4 * 0.0055, x = -(rodR + rr + 0.002);
+      P.add(new THREE.TorusGeometry(rr, 0.0022, 3, 6), IRON.light, 'metal', [x, y, 0], [Math.PI / 2, 0, 0]);
+      P.box(0.004, 0.012, 0.0025, IRON.light, 'metal', [x + rr, y, 0]);
+      P.cyl(rodR + 0.0015, rodR + 0.0015, 0.014, 5, thread, 'matte', [0, y, 0]);
+      pts.push(V(x, y, 0));
+    }
+    // Schnur durch die Ringe, an der Spitze hängend; Pose (rot/weiß) und Haken
+    pts.push(V(-0.006, -0.818, 0), V(-0.01, -0.85, 0.004));
+    P.tube(pts, 0.0011, line, 'matte', 3);
+    P.add(new THREE.ConeGeometry(0.011, 0.014, 6), 0xc8302a, 'matte', [-0.01, -0.857, 0.004], [Math.PI, 0, 0]);
+    P.add(new THREE.ConeGeometry(0.011, 0.016, 6), 0xf4f0e4, 'matte', [-0.01, -0.872, 0.004]);
+    P.seg(V(-0.01, -0.88, 0.004), V(-0.01, -0.91, 0.004), 0.0011, 0.0011, 3, line);
+    P.add(new THREE.TorusGeometry(0.007, 0.0013, 3, 6, Math.PI * 1.3), IRON.light, 'metal', [-0.004, -0.915, 0.004], [0, 0, Math.PI * 0.75]);
+  } else if (kind === 'fackel') {
+    // Handlaterne: hängt am Bügel in der Hand und pendelt sich immer senkrecht aus
+    const hang = new THREE.Group(); hang.position.set(0.02, -0.3, 0); g.add(hang);
+    const iron = 0x3a3a3e, brass = 0xc08a3a;
+    P.add(new THREE.TorusGeometry(0.042, 0.0035, 3, 8, Math.PI), iron, 'metal', [0, -0.046, 0]);
+    P.ball(V(0, -0.004, 0), 0.008, iron, 'metal');
+    P.cyl(0.014, 0.016, 0.022, 6, iron, 'metal', [0, -0.048, 0]).cyl(0.019, 0.019, 0.006, 6, iron, 'metal', [0, -0.036, 0]);
+    P.add(new THREE.ConeGeometry(0.066, 0.032, 4), brass, 'metal', [0, -0.073, 0], [0, Math.PI / 4, 0]);
+    P.box(0.096, 0.01, 0.096, iron, 'metal', [0, -0.092, 0]);
+    for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) P.box(0.009, 0.118, 0.009, iron, 'metal', [a * 0.043, -0.152, b * 0.043]);
+    for (const s of [-1, 1]) {
+      P.box(0.004, 0.11, 0.004, iron, 'metal', [s * 0.0445, -0.152, 0]); P.box(0.004, 0.11, 0.004, iron, 'metal', [0, -0.152, s * 0.0445]);
+      P.box(0.09, 0.004, 0.004, iron, 'metal', [0, -0.15, s * 0.0445]); P.box(0.004, 0.004, 0.09, iron, 'metal', [s * 0.0445, -0.15, 0]);
+    }
+    P.box(0.104, 0.014, 0.104, brass, 'metal', [0, -0.216, 0]);
+    P.cyl(0.03, 0.036, 0.012, 8, iron, 'metal', [0, -0.228, 0]);
+    P.cyl(0.011, 0.012, 0.045, 6, 0xf2e6c8, 'matte', [0, -0.187, 0]);
+    P.cyl(0.022, 0.024, 0.008, 6, brass, 'metal', [0, -0.205, 0]);
+    P.box(0.082, 0.112, 0.082, 0xffe2a0, 'glass', [0, -0.152, 0]);
+    const parts = P.build(hang, 0);
+    const flameMat = new THREE.MeshStandardMaterial({ color: 0xffd27a, emissive: 0xffb040, emissiveIntensity: 2.4, flatShading: true });
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.009, 0.03, 5), flameMat); flame.position.y = -0.149; hang.add(flame);
+    const core = new THREE.Mesh(new THREE.ConeGeometry(0.004, 0.014, 4), glow(0xfff2c0, 3)); core.position.y = -0.155; hang.add(core);
+    const wq = new THREE.Quaternion();
+    parts.metal.onBeforeRender = () => {
+      // senkrecht ausrichten (gegen die Drehung von Arm und Figur) und flackern
+      hang.parent.getWorldQuaternion(wq); hang.quaternion.copy(wq.invert()); hang.updateMatrixWorld(true);
+      const t = performance.now() / 1000, k = 1 + Math.sin(t * 13) * 0.12 + Math.sin(t * 7.3) * 0.08;
+      flame.scale.set(1, k, 1); flameMat.emissiveIntensity = 2 + k * 0.6; parts.glass.material.emissiveIntensity = 0.55 + k * 0.2;
+    };
+  }
+  if (kind !== 'fackel') P.build(g);
+  g.traverse(o => { if (o.isMesh) o.castShadow = o.material.transparent ? false : true; });
+  return g;
+}
+const HEAD_STONE = 0x8f8a80;
 
 /* ---------- Nachtgegner ---------- */
 
-// Riesenkrabbe: kriecht seitwärts, kneift mit den Scheren
+// Riesenkrabbe: kriecht seitwärts, kneift mit den Scheren. Glieder hängen an Gelenken (Kugelgelenke an
+// jedem Knick, Segmente beginnen im Inneren von Panzer bzw. Gelenkkugel), damit in keiner Pose Lücken entstehen.
 export function createCrab(seed = 1) {
   const r = rng(seed), g = new THREE.Group(), body = new THREE.Group(); g.add(body);
-  const shell = tint(0xd2552e, r, 0.1), dark = 0x8a2f1a;
-  const geo = new THREE.IcosahedronGeometry(0.28, 1); geo.scale(1, 0.45, 1.25);
-  const sh = mesh(geo, shell); sh.position.y = 0.2; body.add(sh);
-  const top = mesh(new THREE.IcosahedronGeometry(0.16, 0), 0xe8794a); top.scale.set(1, 0.4, 1.3); top.position.y = 0.3; body.add(top);
-  for (const s of [-1, 1]) {
-    const stalk = cyl(0.012, 0.012, 0.14, dark, 4, 0.2, 0.3, s * 0.07); body.add(stalk);
-    const eye = mesh(new THREE.SphereGeometry(0.03, 5, 4), 0x111111); eye.position.set(0.2, 0.38, s * 0.07); body.add(eye);
+  const shell = tint(0xd2552e, r, 0.1), dark = 0x8a2f1a, light = 0xe8794a, belly = 0xe9b48a, tip = 0x3a1a10;
+  const B = new Parts();
+  // Panzer: breit und flach, helle Oberseite, Bauchplatte, gezackter Vorderrand
+  B.add(new THREE.IcosahedronGeometry(0.28, 1), shell, 'matte', [0, 0.2, 0], [0, 0, 0], [1, 0.45, 1.25]);
+  B.add(new THREE.IcosahedronGeometry(0.17, 0), light, 'matte', [-0.01, 0.29, 0], [0, 0, 0], [1, 0.38, 1.35]);
+  B.add(new THREE.IcosahedronGeometry(0.22, 0), belly, 'matte', [0, 0.14, 0], [0, 0, 0], [1, 0.3, 1.2]);
+  for (let i = -3; i <= 3; i++) {
+    if (i === 0) continue;
+    const a = i * 0.32, x = Math.cos(a) * 0.27, z = Math.sin(a) * 0.33;
+    B.seg(V(x * 0.95, 0.21, z * 0.95), V(x * 1.17, 0.235, z * 1.12), 0.02, 0.002, 4, dark);
   }
+  B.box(0.04, 0.05, 0.1, dark, 'matte', [0.255, 0.17, 0]);                         // Mundwerkzeuge
+  for (const s of [-1, 1]) {
+    B.seg(V(0.18, 0.24, s * 0.06), V(0.24, 0.37, s * 0.085), 0.016, 0.012, 5, dark);
+    B.ball(V(0.24, 0.38, s * 0.085), 0.03, 0x111111, 'matte', 1);
+  }
+  B.build(body, 0);
+  // Laufbeine: je Seite 4, Hüfte im Panzer, Knie mit Gelenkkugel, Unterschenkel mit dunkler Spitze
   const legs = [], claws = [];
-  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
-    const leg = new THREE.Group(); leg.position.set(-0.12 + i * 0.1, 0.18, s * 0.28); body.add(leg);
-    const a = box(0.04, 0.04, 0.22, dark, 0, 0, s * 0.1); a.rotation.x = s * -0.5; leg.add(a);
-    const b = box(0.035, 0.18, 0.035, shell, 0, -0.1, s * 0.2); leg.add(b);
-    leg.userData.s = s; leg.userData.i = i; legs.push(leg);
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) {
+    const x = 0.09 - i * 0.085, zs = 0.35 * Math.sqrt(1 - (x / 0.28) ** 2);
+    const hip = new THREE.Group(); hip.position.set(x, 0.19, s * zs * 0.7); body.add(hip);
+    const dx = (x + 0.04) * 0.55, K = V(dx, 0.11, s * (zs * 0.3 + 0.13)), F = V(dx * 1.7, -0.19, s * (zs * 0.3 + 0.27));
+    const H = new Parts();
+    H.seg(V(-dx * 0.2, -0.01, -s * 0.03), K, 0.03, 0.024, 5, shell);
+    H.build(hip, 0);
+    const knee = new THREE.Group(); knee.position.copy(K); hip.add(knee);
+    const Kp = new Parts();
+    Kp.ball(V(0, 0, 0), 0.03, dark);
+    const F2 = F.clone().sub(K), mid = F2.clone().multiplyScalar(0.55).add(V(0, 0.015, s * 0.01));
+    Kp.seg(V(0, 0, 0), mid, 0.024, 0.019, 5, light);
+    Kp.ball(mid, 0.02, shell);
+    Kp.seg(mid, F2.clone().add(V(0, 0.012, 0)), 0.019, 0.009, 5, shell);
+    Kp.seg(F2.clone().add(V(0, 0.012, 0)), F2, 0.009, 0.002, 4, tip);
+    Kp.build(knee, 0);
+    hip.userData = { s, i, knee }; legs.push(hip);
   }
+  // Scheren: Schulter im Panzer, Oberarm, Gelenk, Handgelenk, große Schere mit festem und beweglichem Finger
   for (const s of [-1, 1]) {
-    const c = new THREE.Group(); c.position.set(0.25, 0.22, s * 0.2); body.add(c);
-    c.add(box(0.16, 0.06, 0.06, shell, 0.08, 0, 0));
-    const pin = mesh(new THREE.IcosahedronGeometry(0.08, 0), shell); pin.scale.set(1.3, 0.8, 0.9); pin.position.set(0.22, 0.02, 0); c.add(pin);
-    const jaw = box(0.12, 0.03, 0.04, dark, 0.3, -0.03, 0); c.add(jaw);
+    const c = new THREE.Group(); c.position.set(0.17, 0.19, s * 0.17); body.add(c);
+    const A = new Parts(), E = V(0.1, 0.02, s * 0.13), Wr = E.clone().add(V(0.09, 0.035, -s * 0.06)), palm = Wr.clone().add(V(0.075, 0.005, 0));
+    A.seg(V(-0.03, 0, -s * 0.02), E, 0.034, 0.03, 5, shell).ball(E, 0.036, dark);
+    A.seg(E, Wr, 0.03, 0.033, 5, shell).ball(Wr, 0.037, dark);
+    A.add(new THREE.IcosahedronGeometry(0.075, 1), shell, 'matte', [palm.x, palm.y, palm.z], [0, s * 0.3, 0], [1.3, 0.85, 0.8]);
+    A.add(new THREE.IcosahedronGeometry(0.05, 0), light, 'matte', [palm.x - 0.01, palm.y + 0.03, palm.z], [0, 0, 0], [1.3, 0.6, 0.9]);
+    const fx = palm.clone().add(V(0.085, -0.02, 0));
+    A.seg(fx, fx.clone().add(V(0.085, 0.012, 0)), 0.03, 0.012, 5, shell).seg(fx.clone().add(V(0.085, 0.012, 0)), fx.clone().add(V(0.115, 0.03, 0)), 0.012, 0.002, 4, tip);
+    for (let k = 0; k < 3; k++) A.add(new THREE.ConeGeometry(0.008, 0.02, 4), belly, 'matte', [fx.x + 0.02 + k * 0.03, fx.y + 0.024, fx.z]);
+    A.build(c, 0);
+    const jaw = new THREE.Group(); jaw.position.copy(palm).add(V(0.075, 0.03, 0)); c.add(jaw);
+    const J = new Parts();
+    J.ball(V(0, 0, 0), 0.026, dark);
+    J.seg(V(0, 0, 0), V(0.09, 0.0, 0), 0.026, 0.012, 5, light).seg(V(0.09, 0, 0), V(0.12, -0.022, 0), 0.012, 0.002, 4, tip);
+    J.build(jaw, 0);
     c.userData.jaw = jaw; claws.push(c);
   }
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
   let snap = -9, dead = null;
-  g.userData.walk = t => { legs.forEach(l => { l.rotation.z = Math.sin(t * 14 + l.userData.i * 2 + (l.userData.s > 0 ? 0 : Math.PI)) * 0.4; }); body.position.y = Math.abs(Math.sin(t * 14)) * 0.02; };
-  g.userData.idle = t => { legs.forEach(l => { l.rotation.z *= 0.9; }); claws.forEach((c, i) => { c.rotation.y = Math.sin(t * 2 + i) * 0.1; }); };
+  g.userData.walk = t => {
+    legs.forEach(l => {
+      const { s, i, knee } = l.userData, ph = t * 14 + i * 1.6 + (s > 0 ? 0 : Math.PI), lift = Math.max(0, Math.sin(ph));
+      l.rotation.x = s * lift * 0.35; l.rotation.y = Math.cos(ph) * 0.22; knee.rotation.x = s * lift * 0.25;
+    });
+    body.position.y = Math.abs(Math.sin(t * 14)) * 0.02;
+  };
+  g.userData.idle = t => { legs.forEach(l => { l.rotation.x *= 0.9; l.rotation.y *= 0.9; l.userData.knee.rotation.x *= 0.9; }); claws.forEach((c, i) => { c.rotation.y = Math.sin(t * 2 + i) * 0.1; }); };
   g.userData.attack = () => { snap = performance.now() / 1000; return true; };
   g.userData.hit = () => { body.rotation.x = 0.3; };
   g.userData.die = () => { dead = performance.now() / 1000; };
   g.userData.update = t => {
     const k = t - snap;
-    claws.forEach((c, i) => { const up = k < 0.4 ? Math.sin(k / 0.4 * Math.PI) : 0; c.rotation.z = up * 0.8; c.userData.jaw.rotation.z = -up * 0.6 + Math.sin(t * 6 + i) * 0.05; });
+    claws.forEach((c, i) => { const up = k < 0.4 ? Math.sin(k / 0.4 * Math.PI) : 0; c.rotation.z = up * 0.8; c.userData.jaw.rotation.z = 0.12 + up * 0.5 - (k > 0.25 && k < 0.45 ? 0.12 : 0) + Math.sin(t * 6 + i) * 0.05; });
     body.rotation.x *= 0.85;
     if (dead) { const d = Math.min(1, (t - dead) / 0.6); body.rotation.x = d * Math.PI; body.position.y = Math.sin(d * Math.PI) * 0.3 + d * 0.15; }
   };
@@ -123,31 +405,104 @@ export function createCrab(seed = 1) {
   return g;
 }
 
-// Skelettpirat: Knochen, zerschlissenes Kopftuch, rostiger Säbel; kommt nur nachts aus dem Sand
+// Skelettpirat: Schädel mit Unterkiefer und Zähnen, Rippen, Dreispitz mit Totenkopf, Augenklappe,
+// zerrissenes Hemd und offene Weste, Gürtel mit Schnalle, Kniebundhose, Holzbein, Haken und Entersäbel.
+// Kommt nur nachts aus dem Sand.
 export function createSkeleton(seed = 1) {
   const r = rng(seed), g = new THREE.Group(), arms = [];
-  const bone = tint(0xe8e0c8, r, 0.08), dark = 0x2a2420, rag = [0x5a2a2a, 0x3a4a5a, 0x4a4030][seed % 3];
-  const { legs } = figureLegs(g, bone, 0x3a2e24);
-  g.add(box(0.06, 0.3, 0.06, bone, -0.03, 0.58, 0));            // Wirbelsäule
-  for (let i = 0; i < 4; i++) g.add(box(0.13, 0.025, 0.24 - i * 0.02, bone, 0.02, 0.66 - i * 0.06, 0)); // Rippen
-  g.add(box(0.12, 0.08, 0.22, bone, 0, 0.44, 0));               // Becken
-  g.add(box(0.14, 0.1, 0.28, rag, -0.005, 0.4, 0));              // Lumpen
+  const bone = tint(0xe8e0c8, r, 0.08), boneD = 0xbdb398, dark = 0x2a2420;
+  const vest = [0x6a2424, 0x2f4458, 0x4a4030][seed % 3], shirt = 0xcfc3a4, pants = 0x3d342a;
+  // Beine: links Knochenbein, rechts Holzbein; zerfranste Kniebundhose
+  const legs = [];
   for (const s of [-1, 1]) {
-    const sh = new THREE.Group(); sh.position.set(0, 0.7, s * 0.15); g.add(sh);
-    sh.add(box(0.045, 0.28, 0.045, bone, 0, -0.13, 0)); sh.add(box(0.06, 0.05, 0.06, bone, 0, -0.3, 0));
+    const hip = new THREE.Group(); hip.position.set(0, 0.42, s * 0.07); g.add(hip);
+    hip.add(box(0.11, 0.19, 0.11, pants, 0, -0.085, 0));
+    for (let k = 0; k < 3; k++) { const f = box(0.035, 0.05, 0.01, pants, -0.035 + k * 0.035, -0.19, s * 0.05 - (k - 1) * 0.004); f.rotation.x = (k - 1) * 0.3; hip.add(f); }
+    const knee = new THREE.Group(); knee.position.y = -0.18; hip.add(knee);
+    if (s < 0) {
+      knee.add(mesh(new THREE.IcosahedronGeometry(0.032, 0), bone));
+      knee.add(box(0.036, 0.16, 0.036, bone, 0, -0.09, 0)); knee.add(box(0.016, 0.15, 0.016, boneD, -0.016, -0.09, 0.016));
+      knee.add(box(0.05, 0.035, 0.05, bone, 0.005, -0.18, 0));
+      knee.add(box(0.1, 0.025, 0.06, bone, 0.035, -0.205, 0));
+      for (let k = -1; k <= 1; k++) knee.add(box(0.03, 0.018, 0.014, bone, 0.095, -0.208, k * 0.02));
+    } else {
+      knee.add(cyl(0.045, 0.04, 0.05, 0x6b4a2a, 6, 0, -0.015, 0));
+      knee.add(cyl(0.028, 0.018, 0.17, 0x8a6236, 6, 0, -0.12, 0));
+      knee.add(cyl(0.048, 0.048, 0.014, 0x3a2e24, 6, 0, -0.03, 0));
+      knee.add(cyl(0.022, 0.024, 0.02, 0x3a3a3e, 6, 0, -0.2, 0));
+    }
+    hip.userData.knee = knee; legs.push(hip);
+  }
+  // Becken, Wirbelsäule, Rippen und Brustbein (vorne zwischen der offenen Weste sichtbar)
+  g.add(box(0.06, 0.3, 0.05, boneD, -0.045, 0.6, 0));
+  for (let i = 0; i < 4; i++) {
+    const w = 0.24 - i * 0.025, y = 0.69 - i * 0.055;
+    g.add(box(0.12, 0.022, w, bone, 0.01, y, 0));
+    for (const s of [-1, 1]) g.add(box(0.03, 0.022, 0.03, bone, 0.06, y - 0.006, s * (w / 2 - 0.02)));
+  }
+  g.add(box(0.025, 0.17, 0.03, bone, 0.07, 0.63, 0));
+  g.add(box(0.03, 0.03, 0.3, bone, 0, 0.735, 0));                                  // Schlüsselbeine
+  // zerrissenes Hemd hinten, offene Weste an den Seiten, zerfranster Saum
+  g.add(box(0.05, 0.3, 0.25, shirt, -0.07, 0.6, 0));
+  for (const s of [-1, 1]) {
+    g.add(box(0.15, 0.27, 0.05, vest, -0.005, 0.6, s * 0.115));
+    g.add(box(0.02, 0.24, 0.012, 0xb8903a, 0.07, 0.6, s * 0.094));                     // Westensaum
+    for (let k = 0; k < 3; k++) { const t = box(0.04, 0.06, 0.045, vest, -0.05 + k * 0.045, 0.45, s * 0.115); t.rotation.z = (k - 1) * 0.35; t.rotation.x = s * 0.15; g.add(t); }
+    const fl = box(0.05, 0.06, 0.01, shirt, -0.1, 0.44, s * 0.06); fl.rotation.y = 0.4 * s; g.add(fl);
+  }
+  // Gürtel mit großer Schnalle und Schärpe
+  g.add(box(0.15, 0.045, 0.27, 0x2b1a0e, 0, 0.47, 0));
+  g.add(box(0.012, 0.05, 0.06, W.gold, 0.08, 0.47, 0)); g.add(box(0.014, 0.022, 0.03, 0x2b1a0e, 0.081, 0.47, 0));
+  const sash = box(0.03, 0.09, 0.04, 0xa3302a, 0.06, 0.41, 0.09); sash.rotation.x = -0.25; g.add(sash);
+  for (const s of [-1, 1]) {
+    const sh = new THREE.Group(); sh.position.set(0, 0.7, s * 0.16); g.add(sh);
+    sh.add(box(0.085, 0.1, 0.085, shirt, 0, -0.04, 0));                             // Hemdärmel (zerrissen)
+    const tear = box(0.03, 0.04, 0.086, shirt, 0.02, -0.1, 0); tear.rotation.z = 0.4; sh.add(tear);
+    sh.add(box(0.04, 0.15, 0.04, bone, 0, -0.08, 0));
+    sh.add(mesh(new THREE.IcosahedronGeometry(0.03, 0), bone)); sh.children.at(-1).position.y = -0.155;
+    sh.add(box(0.018, 0.13, 0.018, bone, 0, -0.225, -0.012)); sh.add(box(0.018, 0.13, 0.018, boneD, 0, -0.225, 0.012));
+    if (s < 0) {
+      // Haken statt Hand
+      sh.add(cyl(0.032, 0.026, 0.055, 0x5a3a22, 6, 0, -0.29, 0));
+      sh.add(cyl(0.008, 0.008, 0.05, 0x8a8f96, 5, 0, -0.335, 0));
+      const hook = mesh(new THREE.TorusGeometry(0.03, 0.007, 4, 8, Math.PI * 1.25), mat(0x9aa0a8, { metalness: 0.5, roughness: 0.35 }));
+      hook.position.set(0.03, -0.36, 0); hook.rotation.z = Math.PI; sh.add(hook);
+    } else {
+      sh.add(box(0.05, 0.04, 0.055, bone, 0, -0.3, 0));
+      for (let k = -1; k <= 1; k++) sh.add(box(0.035, 0.012, 0.012, bone, 0.025, -0.32, k * 0.017));
+    }
     arms.push(sh);
   }
-  const head = new THREE.Group(); head.position.y = 0.84; g.add(head);
-  head.add(box(0.17, 0.16, 0.16, bone, 0, 0, 0));
-  head.add(box(0.1, 0.05, 0.12, bone, 0.04, -0.1, 0));           // Kiefer
-  for (const s of [-1, 1]) head.add(box(0.02, 0.045, 0.045, dark, 0.083, 0.02, s * 0.04));
-  head.add(box(0.02, 0.03, 0.02, dark, 0.083, -0.03, 0));
-  head.add(box(0.175, 0.05, 0.17, rag, -0.005, 0.07, 0)); head.add(box(0.04, 0.04, 0.1, rag, -0.1, 0.04, 0.05));
-  // rostiger Säbel
-  arms[1].add(box(0.02, 0.36, 0.045, 0x8a6a4a, 0.03, -0.5, 0)); arms[1].add(box(0.05, 0.03, 0.09, 0x5a4a3a, 0.03, -0.33, 0));
+  // rostiger Entersäbel in der rechten Hand
+  const S = new Parts();
+  sabreParts(S, { steel: 0x9a8a78, edge: 0xc8bba8, fuller: 0x6e5a48, guard: 0x7a5a2a, grip: 0x2a1a10, wire: 0x8a6a3a }, 0.4);
+  S.build(arms[1]);
   arms[1].rotation.z = 0.3; arms[1].userData.hold = true;
-  // glühende Augen
-  for (const s of [-1, 1]) { const e = mesh(new THREE.SphereGeometry(0.014, 4, 3), new THREE.MeshBasicMaterial({ color: 0x7affc8 })); e.position.set(0.09, 0.02, s * 0.04); e.userData.noBake = true; head.add(e); }
+  // Schädel: Hirnschale, Wangenknochen, Oberkiefer mit Zähnen, Unterkiefer leicht offen
+  const head = new THREE.Group(); head.position.y = 0.85; g.add(head);
+  head.add(box(0.16, 0.13, 0.15, bone, -0.005, 0.02, 0));
+  head.add(box(0.12, 0.05, 0.13, bone, 0.02, -0.055, 0));
+  for (const s of [-1, 1]) head.add(box(0.06, 0.03, 0.02, bone, 0.05, -0.03, s * 0.07));
+  for (let k = -2; k <= 2; k++) head.add(box(0.012, 0.02, 0.016, 0xf4efe0, 0.081, -0.085, k * 0.019));
+  const jaw = new THREE.Group(); jaw.position.set(-0.02, -0.08, 0); jaw.rotation.z = -0.18; head.add(jaw);
+  jaw.add(box(0.11, 0.025, 0.11, bone, 0.04, -0.03, 0));
+  for (const s of [-1, 1]) jaw.add(box(0.025, 0.05, 0.02, bone, -0.005, -0.01, s * 0.05));
+  for (let k = -2; k <= 2; k++) jaw.add(box(0.012, 0.018, 0.016, 0xf4efe0, 0.088, -0.012, k * 0.018));
+  head.add(box(0.02, 0.045, 0.045, dark, 0.074, 0.005, -0.04));                    // Augenhöhle
+  head.add(box(0.02, 0.03, 0.02, dark, 0.074, -0.035, 0));                         // Nasenloch
+  // Augenklappe mit Band
+  head.add(box(0.016, 0.052, 0.05, 0x111111, 0.082, 0.005, 0.04));
+  const band = box(0.168, 0.012, 0.158, 0x111111, -0.004, 0.03, 0); band.rotation.x = -0.3; head.add(band);
+  // Dreispitz (Spitze nach vorn) mit Goldborte und Totenkopf
+  const hat = mesh(new THREE.ConeGeometry(0.21, 0.13, 3), 0x1c1715); hat.position.y = 0.145; hat.rotation.y = Math.PI / 6; head.add(hat);
+  head.add(box(0.165, 0.035, 0.16, 0x1c1715, -0.005, 0.095, 0));
+  const brim = mesh(new THREE.TorusGeometry(0.17, 0.012, 3, 3), W.gold); brim.rotation.set(Math.PI / 2, 0, Math.PI / 6); brim.position.y = 0.082; head.add(brim);
+  const badge = new THREE.Group(); badge.position.set(0.075, 0.13, 0); badge.rotation.z = 0.69; head.add(badge);
+  for (const a of [-0.75, 0.75]) { const b = box(0.008, 0.075, 0.012, 0xf1ece0, 0.002, -0.004, 0); b.rotation.x = a; badge.add(b); }
+  badge.add(box(0.012, 0.036, 0.038, 0xf1ece0, 0.006, 0.006, 0)); badge.add(box(0.012, 0.014, 0.022, 0xf1ece0, 0.006, -0.016, 0));
+  for (const s of [-1, 1]) badge.add(box(0.006, 0.011, 0.01, 0x111111, 0.013, 0.01, s * 0.009));
+  // glühendes Auge
+  const e = mesh(new THREE.SphereGeometry(0.014, 4, 3), new THREE.MeshBasicMaterial({ color: 0x7affc8 })); e.position.set(0.078, 0.005, -0.04); e.userData.noBake = true; head.add(e);
   g.userData.name = 'Skelettpirat';
   g.userData.parts = { legs, arms, head };
   finishFigure(g, { seed, weapon: 'sword' });
