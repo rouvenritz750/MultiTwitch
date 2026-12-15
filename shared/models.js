@@ -1,5 +1,5 @@
 // Gemeinsame, prozedural erzeugte 3D-Modelle (Low-Poly) für alle Projekte.
-// Wird von der Lobby, dem Piraten-Spiel und dem Testraum genutzt.
+// Wird vom Piraten-Spiel und dem Testraum genutzt.
 import * as THREE from 'three';
 
 import { mat, rng, fbm } from './kit.js';

@@ -1,14 +1,16 @@
-# Projekt-Lobby
+# Kommandozentrale
 
 Statische Seite ohne Build-Schritt. Lokal starten: `python3 -m http.server` und `http://localhost:8000` öffnen
 (ES-Module brauchen einen Webserver, `file://` reicht nicht).
 
 | Pfad | Inhalt |
 |---|---|
-| `index.html` | Lobby mit allen Projekten (Liste `PROJECTS`) |
+| `index.html` | Kommandozentrale: Startseite als Desktop mit Symbolen, Startmenü, Fenstern und Taskleiste |
+| `hub/sections.js` | Rubriken der Kommandozentrale (Liste `SECTIONS`) – hier neue Rubriken eintragen |
+| `hub/hub.js`, `hub/hub.css` | Desktop-Logik (Fenster, Startmenü, Hash-Links wie `index.html#spiele`) und Gestaltung |
+| `hub/icons.js` | Eigene SVG-Symbole für Rubriken (`icon(name, farbe)`) |
 | `piraten/` | Piraten-Imperium: Aufbauspiel auf einer 3D-Insel |
 | `testraum/` | Begehbarer Testraum mit allen 3D-Modellen (WASD + Maus, Touch-Joystick) |
-| `multitwitch.html` | Multi-Twitch-Viewer |
 | `shared/kit.js` | Baukasten: Materialien, Fenster, Türen, Dächer, Wände, Requisiten, Piratenfigur, `bake()` |
 | `shared/nature.js` | Palmen, Mangobaum, Büsche, Farne, Gras, Bananen, Felsen (gleicher Maßstab wie die Gebäude) |
 | `shared/buildings.js` | Alle Gebäude (Kontor, Hütte, Holzfäller, Brennerei, Taverne, Fischer, Wachturm, Fort, Leuchtturm, Steg) |
@@ -28,6 +30,9 @@ Statische Seite ohne Build-Schritt. Lokal starten: `python3 -m http.server` und 
 | `vendor/pixelfx/` | Auswahl aus pixelfx 0.3.1, 20 Effekte (MIT, siehe NOTICE.md) |
 
 Maßstab: 1 Einheit ≈ 2 m (Tür ≈ 0,95, Pirat 0,9, Palme 5–7).
+
+Neue Rubrik: in `hub/sections.js` einen Eintrag in `SECTIONS` ergänzen (Ordner mit `items` oder App mit `href`, `open: 'page'` oder `'window'`) –
+sie erscheint automatisch als Desktop-Symbol, im Startmenü, in der Taskleiste und als Fenster. Symbolnamen stehen in `hub/icons.js`.
 
 Neues Modell: in `shared/catalog.js` unter einem Thema eintragen – es erscheint automatisch im Testraum in der passenden Reihe.
 Im Testraum kann man Objekte anklicken, eine Anweisung notieren und alle Notizen als Text für Claude kopieren.

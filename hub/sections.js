@@ -5,7 +5,8 @@
 // Felder einer Rubrik:
 //   id     eindeutiger Kurzname (auch für #hash-Links: index.html#spiele)
 //   title  Anzeigename
-//   icon   Symbolname aus hub/icons.js
+//   icon   Symbolname aus hub/icons.js (z. B. gamepad, flask, cube, printer, ship, folder, tool, chart, book,
+//          music, camera, globe, map, terminal, star, radar, anchor); unbekannte Namen → allgemeines Symbol
 //   color  Akzentfarbe der Rubrik
 //   info   ein Satz, was man dort findet
 //   items  Ordner-Rubrik: Liste von Einträgen (gleiche Felder + href + open)
