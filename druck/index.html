@@ -69,7 +69,7 @@
 <div id="drop" hidden><div>Dateien hier ablegen<br><small>STL, OBJ oder 3MF – bleibt auf diesem Gerät</small></div></div>
 
 <script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js" } }</script>
-<script type="module">import { versionOf } from '../versionen.js'; document.getElementById('ver').textContent = 'v' + versionOf('druck');</script>
+<script type="module">import { versionOf, TEST } from '../versionen.js'; document.getElementById('ver').textContent = (TEST ? 'TEST · ' : '') + 'v' + versionOf('druck');</script>
 <script type="module" src="druck.js"></script>
 </body>
 </html>

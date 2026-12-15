@@ -200,7 +200,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script type="module">import { versionOf } from '../versionen.js'; document.getElementById('ver').textContent = 'v' + versionOf('medien');</script>
+<script type="module">import { versionOf, TEST } from '../versionen.js'; document.getElementById('ver').textContent = (TEST ? 'TEST · ' : '') + 'v' + versionOf('medien');</script>
 <script type="module" src="medien.js"></script>
 </body>
 </html>

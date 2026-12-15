@@ -368,3 +368,8 @@ kbd { font: 600 0.75rem var(--head); padding: 0 5px; border: 1px solid var(--lin
 .ver-log b { color: inherit; }
 .versions { padding: 0 20px 28px; }
 .ver-item summary .tag { align-self: center; }
+
+/* Test-Kopie */
+.test-flag { position: fixed; z-index: 9999; top: env(safe-area-inset-top, 0); left: 50%; transform: translateX(-50%);
+  background: #ffb23e; color: #1a1205; font: 700 0.75rem var(--head); letter-spacing: .12em; text-transform: uppercase;
+  padding: 4px 14px; border-radius: 0 0 10px 10px; pointer-events: none; box-shadow: 0 2px 10px #0006; white-space: nowrap; }

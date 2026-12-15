@@ -4,7 +4,7 @@ import { SECTIONS } from './sections.js';
 import { icon } from './icons.js';
 import { loadSettings, saveSettings, clearSettings, DEFAULTS, theme, settingsBody, readField } from './settings.js';
 import { createBackdrop } from './backdrop.js';
-import { MODULE, versionOf } from '../versionen.js';
+import { MODULE, versionOf, TEST } from '../versionen.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -510,6 +510,8 @@ function versionsHtml() {
   </section>`;
 }
 { const t = document.querySelector('.brand-title'); if (t && versionOf('zentrale')) t.insertAdjacentHTML('beforeend', ` <span class="brand-ver">v${esc(versionOf('zentrale'))}</span>`); }
+if (TEST) { document.body.classList.add('is-test'); document.title = 'TEST · ' + document.title;
+  document.body.insertAdjacentHTML('afterbegin', '<div class="test-flag" role="note">TESTVERSION – Änderungen hier sind noch nicht live</div>'); }
 
 // ---------- Einstellungen-Fenster ----------
 function renderSettings(w, focusSel) {

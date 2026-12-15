@@ -50,3 +50,5 @@ export const MODULE = {
 };
 for (const m of Object.values(MODULE)) { m.version = m.verlauf[0].v; m.datum = m.verlauf[0].datum; }
 export const versionOf = id => MODULE[id]?.version || null;
+// true nur in der Test-Kopie (wird beim Veröffentlichen der Test-Seite gesetzt, im Repo immer false)
+export const TEST = false;
