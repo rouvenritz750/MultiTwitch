@@ -7,8 +7,9 @@ import {
   mesh, box, cyl, W, rng, tint, fire, smoke, createBarrel, createCrate, createSack, createChest, flagPole, bake,
   figureLegs, finishFigure, collectUpdates, thatchRoof, lantern, rope, beamBetween,
 } from '../shared/kit.js';
-import { createPalm, createBroadleafTree, createBush, createGrass, createFern, createBanana, createRock } from '../shared/nature.js';
+import { createBush, createBanana, createRock } from '../shared/nature.js';
 import { COMMON, STYLE } from '../shared/style.js';
+import { mergeGeometries } from '../vendor/three/addons/utils/BufferGeometryUtils.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const finish = (g, name) => { g.userData.name = name; bake(g); return collectUpdates(g); };
@@ -154,17 +155,492 @@ export function createSkeleton(seed = 1) {
   return g;
 }
 
+/* ---------- Natur nach echten Vorbildern (Version 2.2) ----------
+   Kurzanalyse der Vorbilder (Fotos/Beschreibungen, alles hier prozedural nachgebaut, keine fremden Modelle):
+   - Kokospalme: unverzweigter, schlanker Stamm, am Fuß leicht verdickt, meist schräg/gebogen zum Licht
+     bzw. zum Meer. Blattnarben als Ringe (oben und unten dichter, in der Mitte weiter). Krone aus
+     ~25–35 gefiederten Wedeln: junge stehen steil, ältere bogen aus und hängen, die ältesten sind braun
+     und hängen am Stamm. Fiederblättchen hängen V-förmig nach unten, Wedel werden zur Spitze heller.
+     Kokosnüsse sitzen in Büscheln direkt unter der Krone.
+   - Tropischer Laubbaum (Regenbaum, Mango): kurzer, kräftiger Stamm mit Wurzelanläufen, gabelt sich
+     früh in 3–4 schräg aufsteigende Hauptäste, die sich noch einmal teilen. Krone schirm-/kuppelförmig,
+     breiter als hoch, aus mehreren Blattballen. Licht: Oberseiten gelbgrün, innen und unten dunkel
+     blaugrün. Rinde graubraun, unten dunkler, Moosspuren am Fuß.
+   - Felsen: Küstengranit bricht entlang von Klüften in große, flache Facetten mit scharfen Kanten
+     (frische Bruchflächen heller), Basalt dunkler und kantiger. Oberseiten tragen Moos/Flechten in
+     Flecken (grün bis graugrün), Unterseiten und Spalten liegen dunkler im Schatten.
+     Erze: rostbraune Adern und dunkle, metallisch glänzende Knollen (Eisen), Gold in Quarzadern mit
+     weißen Kristallen.
+   - Wiese: nie einfarbig – große Flecken in mehreren Grüntönen, trockene, gelblichere Stellen,
+     ein ausgefranster Übergang zum Sand, Trampelerde um Lager und Wege, Blumen wachsen in Gruppen
+     einer Farbe. Gras: dunkler Halm-Fuß, helle Spitzen, wiegt in Böen, die über die Fläche wandern.
+   - Stilisiert/Low-Poly: klare Silhouette vor Detail, Blattmassen als Volumen (verformte Icosphären),
+     Licht/Schatten über Vertex-Farben statt Texturen, Windstärke als Vertex-Attribut
+     (Stamm 0 → Spitzen 1), Gras instanziert mit Wind im Vertex-Shader.
+   Leistung: je Art wenige Varianten, deren Geometrien geteilt werden; ein Material für alle Pflanzen;
+   Wind läuft komplett im Vertex-Shader (kein JavaScript pro Baum). */
+
+// gemeinsamer Wind-Takt (world.js setzt WIND.value = Zeit)
+export const WIND = { value: 0 };
+const WIND_GLSL = `
+uniform float uWind;
+vec2 windAt(vec2 p) {
+  float gust = 0.55 + 0.45 * sin(uWind * 0.55 + p.x * 0.045 + p.y * 0.035);
+  return vec2(sin(uWind * 1.7 + p.x * 0.5 + p.y * 0.23), 0.55 * cos(uWind * 1.3 + p.x * 0.31 + p.y * 0.47)) * gust;
+}`;
+// Wind im Vertex-Shader: verschiebt Weltposition um windAt() * Gewicht
+function windy(m, weight, decl, key, bothUp = false) {
+  m.onBeforeCompile = sh => {
+    if (bothUp) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;', 'float faceDirection = 1.0;'));
+    sh.uniforms.uWind = WIND;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\n' + WIND_GLSL + decl)
+      .replace('#include <project_vertex>', `vec4 mvPosition = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  mvPosition = instanceMatrix * mvPosition;
+#endif
+  mvPosition = modelMatrix * mvPosition;
+  mvPosition.xz += windAt(mvPosition.xz) * (${weight});
+  mvPosition = viewMatrix * mvPosition;
+  gl_Position = projectionMatrix * mvPosition;`);
+  };
+  m.customProgramCacheKey = () => key;
+  return m;
+}
+const NAT = {
+  solid: windy(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 }), 'wind', '\nattribute float wind;', 'nat-solid'),
+  leaf: windy(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, side: THREE.DoubleSide }), 'wind', '\nattribute float wind;', 'nat-leaf'),
+  stone: new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 }),
+  iron: new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.35, metalness: 0.65 }),
+  gold: new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.3, metalness: 0.6, emissive: 0x5a3a00, emissiveIntensity: 0.6 }),
+};
+
+// Rauschen im Raum (für Formen und Farben, deterministisch)
+const h3 = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); };
+function noise3(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), xf = x - xi, yf = y - yi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), w = zf * zf * (3 - 2 * zf);
+  const L = (a, b, t) => a + (b - a) * t;
+  const c = (dx, dy, dz) => h3(xi + dx, yi + dy, zi + dz);
+  return L(L(L(c(0, 0, 0), c(1, 0, 0), u), L(c(0, 1, 0), c(1, 1, 0), u), v), L(L(c(0, 0, 1), c(1, 0, 1), u), L(c(0, 1, 1), c(1, 1, 1), u), v), w);
+}
+const sstep = (a, b, t) => { t = Math.min(1, Math.max(0, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
+const C3 = h => new THREE.Color(h);
+
+// Sammelt Dreiecke mit Farbe und Windgewicht und baut daraus eine BufferGeometry
+class Nat {
+  constructor() { this.p = []; this.c = []; this.w = []; }
+  v(p, c, w = 0) { this.p.push(p.x, p.y, p.z); this.c.push(c.r, c.g, c.b); this.w.push(w); }
+  tri(a, b, c, ca, cb = ca, cc = ca, wa = 0, wb = wa, wc = wa) { this.v(a, ca, wa); this.v(b, cb, wb); this.v(c, cc, wc); }
+  geo() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('wind', new THREE.Float32BufferAttribute(this.w, 1));
+    g.computeVertexNormals(); g.computeBoundingSphere();
+    return g;
+  }
+}
+const merged = (...bs) => { const g = mergeGeometries(bs.map(b => b.geo())); g.computeBoundingSphere(); return g; };
+
+// Röhre entlang einer Punktfolge (Stämme, Äste). rad(t, Winkel), col(t, Winkel, Ring), wind(t)
+function tube(B, pts, sides, rad, col, wind, cap = true) {
+  const n = pts.length, rings = [], ts = [];
+  let ref = new THREE.Vector3(1, 0, 0.3).normalize();
+  for (let i = 0; i < n; i++) {
+    const T = pts[Math.min(n - 1, i + 1)].clone().sub(pts[Math.max(0, i - 1)]).normalize();
+    const N = ref.clone().addScaledVector(T, -ref.dot(T));
+    if (N.lengthSq() < 1e-6) N.set(0, 0, 1); N.normalize();
+    const Bn = new THREE.Vector3().crossVectors(T, N); ref = N;
+    const t = i / (n - 1), ring = [];
+    for (let k = 0; k < sides; k++) {
+      const a = k / sides * Math.PI * 2, r = rad(t, a);
+      ring.push(pts[i].clone().addScaledVector(N, Math.cos(a) * r).addScaledVector(Bn, Math.sin(a) * r));
+    }
+    rings.push(ring); ts.push(t);
+  }
+  for (let i = 0; i < n - 1; i++) for (let k = 0; k < sides; k++) {
+    const k1 = (k + 1) % sides, a = rings[i][k], b = rings[i][k1], c = rings[i + 1][k1], d = rings[i + 1][k];
+    const ca = col(ts[i], k, i), cb = col(ts[i + 1], k, i), w0 = wind(ts[i]), w1 = wind(ts[i + 1]);
+    B.tri(a, b, c, ca, ca, cb, w0, w0, w1); B.tri(a, c, d, ca, cb, cb, w0, w1, w1);
+  }
+  if (cap) { const e = pts[n - 1], ring = rings[n - 1], c = col(1, 0, n - 1), w = wind(1); for (let k = 0; k < sides; k++) B.tri(ring[k], ring[(k + 1) % sides], e, c, c, c, w, w, w); }
+}
+const bezier = (a, b, c, d, n) => { const cv = new THREE.CubicBezierCurve3(a, b, c, d); return cv.getPoints(n); };
+
+// Blattballen / Busch-Kugel: verformte Icosphäre, Farbe je Ecke über col(Position, Richtung)
+function blob(B, ctr, R, sy, seed, col, wind, detail = 1, spiky = 0.35) {
+  const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, d = new THREE.Vector3(), o = seed * 17.3;
+  for (let i = 0; i < p.count; i += 3) {
+    const tri = [];
+    for (let j = 0; j < 3; j++) {
+      d.fromBufferAttribute(p, i + j).normalize();
+      const n1 = noise3(d.x * 1.8 + o, d.y * 1.8, d.z * 1.8), n2 = noise3(d.x * 4.5 + o, d.y * 4.5 + 3, d.z * 4.5);
+      const k = 1 + (n1 - 0.5) * 0.45 + Math.max(0, n2 - 0.62) * spiky * 2;
+      const pos = new THREE.Vector3(ctr.x + d.x * R * k, ctr.y + d.y * R * k * sy, ctr.z + d.z * R * k);
+      tri.push([pos, col(pos, d.clone()), wind(pos)]);
+    }
+    B.tri(tri[0][0], tri[1][0], tri[2][0], tri[0][1], tri[1][1], tri[2][1], tri[0][2], tri[1][2], tri[2][2]);
+  }
+  g.dispose();
+}
+
+const VARIANTS = 6, CACHE = new Map();
+const cached = (key, make) => { if (!CACHE.has(key)) CACHE.set(key, make()); return CACHE.get(key); };
+function natMesh(geo, m, scale = 1) {
+  const o = new THREE.Mesh(geo, m); o.scale.setScalar(scale); o.castShadow = true; o.receiveShadow = true; return o;
+}
+
+/* ---------- Laubbaum (Regenbaum/Mango) ---------- */
+
+const LEAF_PAL = [
+  { dark: 0x1d4f26, mid: 0x3a8a34, light: 0x9fd055 },     // sattes Grün
+  { dark: 0x24502a, mid: 0x4a9438, light: 0xbcd85a },     // gelblich, sonnig
+  { dark: 0x173f2a, mid: 0x2f7a3e, light: 0x7cc25a },     // tief blaugrün
+];
+function broadleafGeo(v) {
+  const r = rng(2100 + v * 31), H = 4.2, trunk = new Nat(), crown = new Nat();
+  const pal = LEAF_PAL[v % 3], dark = C3(pal.dark), mid = C3(pal.mid), light = C3(pal.light);
+  const bark = C3(0x6a4a32), barkD = C3(0x3d2a1c), barkL = C3(0x8a6a4c), moss = C3(0x4f6a2a), c = new THREE.Color();
+  const barkCol = (t, k, i) => { c.copy(barkD).lerp(bark, sstep(0, 0.35, t)); if ((k + i) % 3 === 0) c.lerp(barkL, 0.35); if (t < 0.12 && k % 4 < 2) c.lerp(moss, 0.45 * (1 - t / 0.12)); return c.clone(); };
+  const lean = new THREE.Vector3((r() - 0.5) * 0.5, 0, (r() - 0.5) * 0.5);
+  const forkY = H * (0.34 + r() * 0.08), fork = new THREE.Vector3(lean.x, forkY, lean.z);
+  const R0 = H * 0.062;
+  // Stamm mit Wurzelanläufen
+  const buttress = 4 + Math.floor(r() * 2), bOff = r() * 6;
+  tube(trunk, bezier(new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(0, forkY * 0.4, 0), new THREE.Vector3(lean.x * 0.4, forkY * 0.75, lean.z * 0.4), fork, 7), 8,
+    (t, a) => R0 * (1 - t * 0.35) * (1 + 0.9 * Math.pow(Math.max(0, Math.cos(a * buttress + bOff)), 3) * Math.pow(1 - t, 6)), barkCol, () => 0, false);
+  // Hauptäste, die sich noch einmal teilen → Enden tragen die Blattballen
+  const ends = [], nb = 3 + (r() > 0.5 ? 1 : 0), a0 = r() * 6.28;
+  for (let i = 0; i < nb; i++) {
+    const az = a0 + i / nb * Math.PI * 2 + (r() - 0.5) * 0.5, el = 0.55 + r() * 0.35, L = H * (0.3 + r() * 0.08);
+    const dir = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el));
+    const end = fork.clone().addScaledVector(dir, L); end.y += L * 0.15;
+    const mid1 = fork.clone().addScaledVector(dir, L * 0.45); mid1.y -= L * 0.05;
+    tube(trunk, bezier(fork, mid1, end.clone().lerp(mid1, 0.3), end, 4), 6, t => R0 * (0.62 - t * 0.34), barkCol, t => t * 0.03);
+    for (let s = -1; s <= 1; s += 2) {
+      const az2 = az + s * (0.45 + r() * 0.3), l2 = H * (0.13 + r() * 0.06);
+      const tip = end.clone().add(new THREE.Vector3(Math.cos(az2) * l2, l2 * (0.5 + r() * 0.5), Math.sin(az2) * l2));
+      tube(trunk, [end, end.clone().lerp(tip, 0.5).add(new THREE.Vector3(0, 0.05, 0)), tip], 5, t => R0 * (0.28 - t * 0.16), barkCol, t => 0.03 + t * 0.03);
+      ends.push(tip);
+    }
+  }
+  // Krone: Ballen an den Astenden plus eine zentrale Kuppel
+  const top = Math.max(...ends.map(e => e.y)) + H * 0.25, bot = Math.min(...ends.map(e => e.y)) - H * 0.12;
+  const cx = ends.reduce((s, e) => s + e.x, 0) / ends.length, cz = ends.reduce((s, e) => s + e.z, 0) / ends.length;
+  const Rc = Math.max(...ends.map(e => Math.hypot(e.x - cx, e.z - cz))) + H * 0.2;
+  let bk = 1;
+  const leafCol = (p, d) => {
+    const h = sstep(bot, top, p.y), rad = Math.min(1, Math.hypot(p.x - cx, p.z - cz) / Rc);
+    c.copy(dark).lerp(mid, 0.25 + h * 0.75);
+    c.lerp(light, Math.pow(Math.max(0, d.y), 1.3) * (0.45 + 0.5 * h));
+    c.multiplyScalar(bk * (0.8 + 0.25 * rad) * (0.92 + noise3(p.x * 2.1, p.y * 2.1, p.z * 2.1) * 0.2));
+    return c.clone();
+  };
+  const leafWind = p => 0.04 + 0.06 * sstep(bot, top, p.y);
+  ends.forEach((e, i) => (bk = 0.9 + r() * 0.22) && blob(crown, e.clone().add(new THREE.Vector3(0, H * 0.07, 0)), H * (0.19 + r() * 0.06), 0.75, v * 10 + i, leafCol, leafWind, 1));
+  bk = 1.05;
+  blob(crown, new THREE.Vector3(cx, top - H * 0.17, cz), H * 0.3, 0.62, v * 10 + 9, leafCol, leafWind, 1);
+  for (let i = 0; i < 3; i++) { const a = r() * 6.28; blob(crown, new THREE.Vector3(cx + Math.cos(a) * Rc * 0.45, top - H * 0.24, cz + Math.sin(a) * Rc * 0.45), H * 0.2, 0.7, v * 10 + 20 + i, leafCol, leafWind, 1); }
+  // Blüten (Flammenbaum-Variante) oder Mangos
+  if (v % 3 === 1) {
+    const fl = C3(0xe8552e), fl2 = C3(0xf59a2e);
+    for (let i = 0; i < 26; i++) {
+      const e = ends[i % ends.length], a = r() * 6.28, R = H * 0.17;
+      const p = e.clone().add(new THREE.Vector3(Math.cos(a) * R * 0.8, H * 0.06 + R * 0.55 * r(), Math.sin(a) * R * 0.8));
+      const s = H * 0.03, w = leafWind(p);
+      crown.tri(p.clone().add(new THREE.Vector3(-s, 0, 0)), p.clone().add(new THREE.Vector3(s, 0, s * 0.3)), p.clone().add(new THREE.Vector3(0, s * 1.4, -s * 0.2)), i % 2 ? fl : fl2, fl, fl2, w, w, w);
+    }
+  } else if (v % 3 === 0) {
+    const m1 = C3(0x9ab83a), m2 = C3(0xe8a23a);
+    for (let i = 0; i < 6; i++) {
+      const e = ends[i % ends.length], p = e.clone().add(new THREE.Vector3((r() - 0.5) * 0.4, -H * 0.05, (r() - 0.5) * 0.4));
+      blob(crown, p, H * 0.025, 1.3, 50 + i, () => (i % 2 ? m1 : m2), () => leafWind(p), 0, 0);
+    }
+  }
+  return merged(trunk, crown);
+}
+
+/* ---------- Kokospalme ---------- */
+
+function palmGeo(v) {
+  const r = rng(1100 + v * 37), H = 5, trunk = new Nat(), fronds = new Nat(), c = new THREE.Color();
+  const lean = H * (0.12 + r() * 0.2), dir = r() * 6.28;
+  const top = new THREE.Vector3(Math.cos(dir) * lean, H, Math.sin(dir) * lean);
+  const pts = bezier(new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(0, H * 0.35, 0), new THREE.Vector3(top.x * 0.55, H * 0.72, top.z * 0.55), top, 22);
+  const ringL = C3(0x9a7a58), ringM = C3(0x7d6046), ringD = C3(0x4f3b2a), base = C3(0x5e4836);
+  // Blattnarben: dunkle, leicht vorstehende Ringe, oben und unten dichter
+  const ringAt = t => { const k = t * 14 + Math.sin(t * Math.PI) * 2.2; return k - Math.floor(k); };
+  tube(trunk, pts, 7,
+    (t, a) => H * (0.034 + 0.03 * Math.pow(1 - t, 5) - 0.008 * t) * (ringAt(t) < 0.18 ? 1.08 : 1) * (1 + 0.04 * Math.cos(a * 3)),
+    (t, k) => { c.copy(ringAt(t) < 0.18 ? ringD : (k % 2 ? ringL : ringM)); if (t < 0.1) c.lerp(base, 1 - t / 0.1); return c.clone(); },
+    t => t * t * 0.05, false);
+  // Blattansatz und Kokosnüsse
+  const crownC = C3(0x6a6a2a), crownD = C3(0x4a4a22);
+  blob(trunk, top.clone().add(new THREE.Vector3(0, -0.05, 0)), H * 0.055, 1.1, 7, (p, d) => (d.y > 0 ? crownC : crownD), () => 0.05, 0, 0.2);
+  const nuts = 3 + Math.floor(r() * 3), nut = [C3(0x6f8a2a), C3(0x5b3d1f), C3(0x8a9a3a)];
+  for (let i = 0; i < nuts; i++) {
+    const a = i / nuts * 6.28 + r(), p = top.clone().add(new THREE.Vector3(Math.cos(a) * H * 0.05, -H * 0.045 - r() * H * 0.02, Math.sin(a) * H * 0.05));
+    blob(trunk, p, H * 0.032, 1.05, 20 + i, (q, d) => nut[i % 3].clone().multiplyScalar(0.8 + 0.25 * Math.max(0, d.y)), () => 0.05, 0, 0);
+  }
+  // Wedel: Mittelrippe als Bogen, Fiederblättchen hängen V-förmig
+  const n = 12 + Math.floor(r() * 3), fBase = C3(0x2a6a26), fMid = C3(0x3f8f30), fTip = C3(0x8cc84a), rachis = C3(0xa8a050);
+  const dryC = C3(0x9a7038), dryT = C3(0xc2a060);
+  for (let i = 0; i < n + 3; i++) {
+    const dry = i >= n, az = i * 2.39996 + r() * 0.3;
+    const L = H * (dry ? 0.36 : 0.36 + r() * 0.12), rise = dry ? -0.9 : (i < 4 ? 0.85 : 0.35) + r() * 0.3, droop = dry ? 0.4 : (i < 4 ? 0.55 : 0.95) + r() * 0.35;
+    const hd = new THREE.Vector3(Math.cos(az), 0, Math.sin(az)), side = new THREE.Vector3(-hd.z, 0, hd.x);
+    const P = s => top.clone().addScaledVector(hd, L * s * (dry ? 0.5 : 1)).add(new THREE.Vector3(0, L * (rise * s - droop * s * s) + (dry ? -L * 0.25 * s : 0), 0));
+    const segs = 9;
+    for (let k = 0; k < segs; k++) {
+      const s0 = k / segs, s1 = (k + 1) / segs, p0 = P(s0), p1 = P(s1);
+      const w0 = Math.pow(s0, 1.4) * 0.16, w1 = Math.pow(s1, 1.4) * 0.16;
+      const tng = p1.clone().sub(p0).normalize();
+      // Mittelrippe als schmales Band
+      const rw = H * 0.008 * (1 - s0);
+      fronds.tri(p0.clone().addScaledVector(side, rw), p0.clone().addScaledVector(side, -rw), p1, dry ? dryC : rachis, dry ? dryC : rachis, dry ? dryC : rachis, w0, w0, w1);
+      if (s0 < 0.08) continue;
+      const len = L * 0.3 * Math.pow(Math.sin(Math.PI * Math.min(1, s0 * 0.95 + 0.08)), 0.7), hang = 0.55 + s0 * 0.5;
+      for (const sd of [1, -1]) {
+        const out = side.clone().multiplyScalar(sd * Math.cos(hang)).add(new THREE.Vector3(0, -Math.sin(hang), 0)).addScaledVector(tng, 0.45).normalize();
+        const tip = p0.clone().lerp(p1, 0.5).addScaledVector(out, len), wt = Math.pow(s0, 1.4) * 0.16 + 0.03;
+        const cb = dry ? dryC : c.copy(fBase).lerp(fMid, s0).clone(), ct = dry ? dryT : c.copy(fMid).lerp(fTip, 0.4 + s0 * 0.6).clone();
+        fronds.tri(p0, p1, tip, cb, cb, ct, w0, w1, wt);
+        // zweites, etwas versetztes Blättchen für dichtere Wedel (nur im breiten Mittelteil)
+        if (s0 > 0.7) continue;
+        const tip2 = p1.clone().addScaledVector(out, len * 0.9).add(new THREE.Vector3(0, -len * 0.08, 0));
+        fronds.tri(p0.clone().lerp(p1, 0.5), p1, tip2, cb, cb, ct, (w0 + w1) / 2, w1, wt);
+      }
+    }
+  }
+  return { trunk: trunk.geo(), fronds: fronds.geo() };
+}
+
+/* ---------- Büsche, Farne, hohes Gras ---------- */
+
+function bushGeo(v, berries = false) {
+  const r = rng(4100 + v * 13 + (berries ? 500 : 0)), B = new Nat(), c = new THREE.Color(), S = 0.75;
+  const pal = LEAF_PAL[(v + 1) % 3], dark = C3(pal.dark), mid = C3(pal.mid), light = C3(pal.light);
+  const col = (p, d) => { c.copy(dark).lerp(mid, sstep(0, S * 1.1, p.y)).lerp(light, Math.pow(Math.max(0, d.y), 2) * 0.55); c.multiplyScalar(0.9 + noise3(p.x * 3, p.y * 3, p.z * 3) * 0.2); return c.clone(); };
+  const n = 4 + Math.floor(r() * 3);
+  for (let i = 0; i < n; i++) {
+    const a = r() * 6.28, d = i ? S * (0.25 + r() * 0.3) : 0, R = S * (i ? 0.3 + r() * 0.15 : 0.45);
+    blob(B, new THREE.Vector3(Math.cos(a) * d, R * 0.7 + (i ? 0 : S * 0.1), Math.sin(a) * d), R, 0.85, v * 7 + i, col, p => Math.max(0, p.y) * 0.05, 1, 0.5);
+  }
+  if (berries) {
+    const bc = [C3(0xc8283c), C3(0x8a2a6a), C3(0xe0405a)];
+    for (let i = 0; i < 11; i++) {
+      const a = r() * 6.28, el = r() * 1.0, R = S * 0.5;
+      const p = new THREE.Vector3(Math.cos(a) * Math.cos(el) * R, S * 0.32 + Math.sin(el) * R * 0.75, Math.sin(a) * Math.cos(el) * R);
+      for (let j = 0; j < 2; j++) blob(B, p.clone().add(new THREE.Vector3((j - 0.5) * 0.05, -j * 0.02, (j % 2) * 0.04)), 0.04, 1, 60 + i * 3 + j, (q, d) => bc[(i + j) % 3].clone().multiplyScalar(0.75 + 0.4 * Math.max(0, d.y)), () => 0.03, 0, 0);
+    }
+  }
+  return B.geo();
+}
+// Grashalm-Büschel (auch Ziergras): Halm = Viereck + Spitze, Fuß dunkel, Spitze hell, biegt sich nach außen
+function bladeTuft(B, r, n, H, rad, base, tipC, windK) {
+  const c = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    const a = r() * 6.28, d = Math.sqrt(r()) * rad, h = H * (0.55 + r() * 0.65), w = H * (0.07 + r() * 0.04);
+    const bx = Math.cos(a) * d, bz = Math.sin(a) * d, lean = 0.2 + r() * 0.55 + d / rad * 0.3, la = a + (r() - 0.5) * 0.8;
+    const o = new THREE.Vector3(Math.cos(la), 0, Math.sin(la)), side = new THREE.Vector3(-o.z, 0, o.x).multiplyScalar(w);
+    const P = s => new THREE.Vector3(bx, h * s, bz).addScaledVector(o, h * lean * s * s);
+    const p0 = P(0), p1 = P(0.55), p3 = P(1), s1 = side.clone().multiplyScalar(0.7);
+    const c1 = c.copy(base).lerp(tipC, 0.55).clone(), W1 = 0.3 * windK;
+    B.tri(p0.clone().add(side), p0.clone().sub(side), p1.clone().sub(s1), base, base, c1, 0, 0, W1);
+    B.tri(p0.clone().add(side), p1.clone().sub(s1), p1.clone().add(s1), base, c1, c1, 0, W1, W1);
+    B.tri(p1.clone().add(s1), p1.clone().sub(s1), p3, c1, c1, tipC, W1, W1, windK);
+  }
+}
+// Farnwedel: gebogene Rippe mit gegenständigen, kleiner werdenden Fiedern
+function fernFrond(B, az, L, rise, col0, col1, windK) {
+  const hd = new THREE.Vector3(Math.cos(az), 0, Math.sin(az)), side = new THREE.Vector3(-hd.z, 0, hd.x), c = new THREE.Color();
+  const P = s => hd.clone().multiplyScalar(L * s).add(new THREE.Vector3(0, L * (rise * s - 0.9 * s * s) + 0.02, 0));
+  const segs = 8;
+  for (let k = 0; k < segs; k++) {
+    const s0 = k / segs, s1 = (k + 1) / segs, p0 = P(s0), p1 = P(s1), w0 = s0 * s0 * windK, w1 = s1 * s1 * windK;
+    const len = L * 0.22 * Math.sin(Math.PI * Math.min(1, s0 * 0.9 + 0.12)), cc = c.copy(col0).lerp(col1, s0).clone();
+    for (const sd of [1, -1]) {
+      const tip = p0.clone().lerp(p1, 0.6).addScaledVector(side, sd * len).add(new THREE.Vector3(0, -len * 0.25, 0)).addScaledVector(hd, len * 0.35);
+      B.tri(p0, p1, tip, col0, cc, col1, w0, w1, (w0 + w1) / 2 + 0.01);
+    }
+  }
+}
+function tallGrassGeo(v) {
+  const r = rng(6100 + v * 11), B = new Nat();
+  bladeTuft(B, r, 16, 0.6, 0.22, C3(0x2f6a24), C3(0xb9d86a), 0.12);
+  bladeTuft(B, r, 5, 0.75, 0.1, C3(0x4a7a2a), C3(0xd8cf80), 0.14);   // ein paar trockene Rispen
+  const f0 = C3(0x245e22), f1 = C3(0x78b844);
+  for (let i = 0; i < 6; i++) fernFrond(B, i / 6 * 6.28 + v, 0.42 + r() * 0.12, 0.9, f0, f1, 0.06);
+  return B.geo();
+}
+
+/* ---------- Felsen, Kiesel, Erze ---------- */
+
+const ROCK_PAL = [
+  { base: 0x9a948a, dark: 0x6d675f, fresh: 0xbab4a6 },   // heller Küstengranit
+  { base: 0x6e6b66, dark: 0x4a4744, fresh: 0x8f8b84 },   // dunkler Basalt
+  { base: 0x8f8a7a, dark: 0x625c50, fresh: 0xb2ab98 },   // warmer, gelblicher Granit
+  { base: 0x858a8c, dark: 0x5a5e60, fresh: 0xa8adb0 },   // kühler, grauer Stein
+];
+// Ein Felsbrocken: verformte Icosphäre, an zufälligen Kluftebenen abgeschnitten → flache Bruchflächen
+function rockPiece(B, seed, at, size, pal, { moss = 0.5, cuts = 5, detail = 2, squash = 0.7, ore = null } = {}) {
+  const r = rng(seed), g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, o = seed * 3.7;
+  const sx = 0.9 + r() * 0.4, sz = 0.85 + r() * 0.35, sy = squash * (0.85 + r() * 0.3);
+  const planes = [];
+  for (let i = 0; i < cuts; i++) {
+    const a = r() * 6.28, el = i === 0 ? 1.2 + r() * 0.3 : (r() - 0.3) * 1.1;
+    planes.push({ n: new THREE.Vector3(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el)), d: 0.6 + r() * 0.2 });
+  }
+  const veins = ore ? [0, 1].map(() => ({ n: new THREE.Vector3(r() - 0.5, (r() - 0.5) * 0.6, r() - 0.5).normalize(), d: (r() - 0.5) * 0.6 })) : [];
+  const base = C3(pal.base), dark = C3(pal.dark), fresh = C3(pal.fresh), mossC = C3(0x5d8a34), mossL = C3(0x86a84a), lichen = C3(0xa8ab84);
+  const pos = [], d = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    d.fromBufferAttribute(p, i).normalize();
+    const k = 1 + (noise3(d.x * 1.6 + o, d.y * 1.6, d.z * 1.6) - 0.5) * 0.35 + (noise3(d.x * 4 + o, d.y * 4, d.z * 4) - 0.5) * 0.08;
+    const q = new THREE.Vector3(d.x * k * sx, d.y * k, d.z * k * sz);
+    for (const pl of planes) { const t = q.dot(pl.n); if (t > pl.d) q.addScaledVector(pl.n, -(t - pl.d)); }
+    q.y *= sy; if (q.y < -0.18) q.y = -0.18 - (q.y + 0.18) * 0.15;
+    pos.push(q.multiplyScalar(size).add(at));
+  }
+  const c = new THREE.Color(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), fn = new THREE.Vector3(), ctr = new THREE.Vector3();
+  for (let i = 0; i < pos.length; i += 3) {
+    const a = pos[i], b = pos[i + 1], cc = pos[i + 2];
+    fn.crossVectors(e1.subVectors(b, a), e2.subVectors(cc, a)).normalize();
+    ctr.copy(a).add(b).add(cc).multiplyScalar(1 / 3);
+    const lc = ctr.clone().sub(at).divideScalar(size);
+    const nz = noise3(ctr.x * 1.3 / size + o, ctr.y * 1.3 / size, ctr.z * 1.3 / size);
+    c.copy(base).lerp(dark, sstep(0.2, -0.6, fn.y) * 0.8);                       // Unterseiten im Schatten
+    c.lerp(dark, Math.max(0, Math.sin(lc.y * 9 + nz * 3)) * 0.18);                 // Schichtung
+    const nn = fn.clone(); nn.y /= sy;
+    if (planes.some(pl => Math.abs(nn.normalize().dot(pl.n)) > 0.985)) c.lerp(fresh, 0.55);   // frische Bruchfläche
+    c.multiplyScalar(0.92 + h3(ctr.x, ctr.y, ctr.z) * 0.16);
+    let ov = false;
+    if (ore) for (const vn of veins) { const t = Math.abs(lc.dot(vn.n) - vn.d); if (t < 0.075) { c.copy(t < 0.035 ? ore.core : ore.edge).multiplyScalar(0.9 + h3(ctr.z, ctr.x, 1) * 0.2); ov = true; break; } }
+    if (!ov && fn.y > 0.45 && moss > 0) {
+      const m = sstep(0.45, 0.85, fn.y) * sstep(0.35, 0.6, nz + moss * 0.35);
+      if (m > 0) c.lerp(nz > 0.6 ? mossL : (nz > 0.45 ? mossC : lichen), Math.min(0.9, m * 1.2));
+    }
+    B.tri(a, b, cc, c.clone());
+  }
+  g.dispose();
+  return pos;
+}
+function rockGeo(v, ore = null) {
+  const r = rng(8100 + v * 19 + (ore ? 300 : 0)), B = new Nat(), pal = ROCK_PAL[ore ? (ore.pal ?? 1) : v % 4];
+  const S = 1;
+  rockPiece(B, 8100 + v * 19, new THREE.Vector3(0, S * 0.12, 0), S, pal, { moss: ore ? 0.15 : 0.35 + (v % 3) * 0.25, cuts: 7 + (v % 3), squash: 0.66 + r() * 0.2, ore });
+  const n = 1 + Math.floor(r() * 2);
+  for (let i = 0; i < n; i++) {
+    const a = r() * 6.28, d = S * (0.9 + r() * 0.35), s = S * (0.3 + r() * 0.2);
+    rockPiece(B, 8200 + v * 19 + i, new THREE.Vector3(Math.cos(a) * d, s * 0.1, Math.sin(a) * d), s, pal, { moss: 0.3, cuts: 5, detail: 1, ore: ore && i === 0 ? ore : null });
+  }
+  for (let i = 0; i < 4; i++) {   // Splitter am Fuß
+    const a = r() * 6.28, d = S * (0.85 + r() * 0.6);
+    rockPiece(B, 8300 + v * 19 + i, new THREE.Vector3(Math.cos(a) * d, 0, Math.sin(a) * d), S * (0.08 + r() * 0.07), pal, { moss: 0, cuts: 2, detail: 0, squash: 0.6 });
+  }
+  return B.geo();
+}
+// Kristalle und Knollen der Erzbrocken (eigenes, glänzendes Material)
+function oreCrystalGeo(v, kind) {
+  const r = rng(9100 + v * 23 + (kind === 'gold' ? 77 : 0)), B = new Nat(), c = new THREE.Color();
+  const cols = kind === 'gold' ? [C3(0xf2c230), C3(0xffe07a), C3(0xd99a1a)] : [C3(0x5a5250), C3(0x7a6a64), C3(0x8a4a2a)];
+  const quartz = [C3(0xf2f0ea), C3(0xd8e4ea)];
+  const n = kind === 'gold' ? 4 : 5;
+  for (let g = 0; g < n; g++) {
+    const a = g / n * 6.28 + r() * 0.8, el = 0.25 + r() * 0.75, R = 0.78;
+    const base = new THREE.Vector3(Math.cos(a) * Math.cos(el) * R * 1.05, 0.12 + Math.sin(el) * R * 0.55, Math.sin(a) * Math.cos(el) * R * 1.05);
+    const nrm = base.clone().setY(base.y * 1.6).normalize();
+    const cnt = 2 + Math.floor(r() * 3);
+    for (let k = 0; k < cnt; k++) {
+      const quartzy = kind === 'gold' && k > 0;
+      const dir = nrm.clone().add(new THREE.Vector3(r() - 0.5, r() - 0.3, r() - 0.5).multiplyScalar(0.8)).normalize();
+      const len = (quartzy ? 0.22 : 0.14) + r() * 0.12, w = quartzy ? 0.045 : 0.06 + r() * 0.03;
+      const p0 = base.clone().addScaledVector(dir, -0.05);
+      if (quartzy || (kind === 'iron' && k === 0 && g % 2)) {
+        // sechseckiger Kristall mit Spitze
+        const col0 = quartzy ? quartz[k % 2] : cols[0];
+        tube(B, [p0, p0.clone().addScaledVector(dir, len)], 6, () => w, (t, kk) => c.copy(col0).multiplyScalar(kk % 2 ? 0.85 : 1).clone(), () => 0, false);
+        const top = p0.clone().addScaledVector(dir, len), tip = top.clone().addScaledVector(dir, w * 1.8);
+        const ring = []; const ax = new THREE.Vector3(1, 0, 0); if (Math.abs(dir.x) > 0.9) ax.set(0, 0, 1);
+        const N = ax.clone().addScaledVector(dir, -ax.dot(dir)).normalize(), Bn = new THREE.Vector3().crossVectors(dir, N);
+        for (let s = 0; s < 6; s++) { const an = s / 6 * 6.28; ring.push(top.clone().addScaledVector(N, Math.cos(an) * w).addScaledVector(Bn, Math.sin(an) * w)); }
+        for (let s = 0; s < 6; s++) B.tri(ring[s], ring[(s + 1) % 6], tip, c.copy(col0).multiplyScalar(1.05).clone());
+      } else {
+        // Erzknolle / Nugget
+        blob(B, base.clone().addScaledVector(dir, 0.03 + k * 0.05).add(new THREE.Vector3((r() - 0.5) * 0.12, 0, (r() - 0.5) * 0.12)), 0.07 + r() * 0.05, 0.8, g * 5 + k + v * 31,
+          (p, d) => cols[(g + k) % 3].clone().multiplyScalar(0.8 + 0.35 * Math.max(0, d.y)), () => 0, 0, 0.6);
+      }
+    }
+  }
+  return B.geo();
+}
+const ORE = {
+  iron: { core: C3(0x7a3a22), edge: C3(0xa0603e), pal: 1 },
+  gold: { core: C3(0xe8b020), edge: C3(0xe8e2d0), pal: 0 },
+};
+function pebblesGeo(v) {
+  const r = rng(7100 + v * 7), B = new Nat();
+  const pals = [{ base: 0xb8b0a0, dark: 0x8a8274, fresh: 0xd0c8b8 }, { base: 0x8e8a84, dark: 0x6a6660, fresh: 0xa8a49c }, { base: 0xa89a84, dark: 0x7a6e5c, fresh: 0xc4b8a2 }];
+  const n = 3 + (v % 3);
+  for (let i = 0; i < n; i++) {
+    const a = r() * 6.28, d = i ? 0.12 + r() * 0.22 : 0, s = (i ? 0.08 : 0.15) + r() * 0.06;
+    rockPiece(B, 7100 + v * 7 + i, new THREE.Vector3(Math.cos(a) * d, s * 0.25, Math.sin(a) * d), s, pals[(v + i) % 3], { moss: 0, cuts: 2, detail: 1, squash: 0.55 });
+  }
+  return B.geo();
+}
+
 /* ---------- Abbaubare Rohstoffe ---------- */
 
-function berryBush(seed) {
-  const g = createBush(seed, 0.75), r = rng(seed + 5);
-  for (let i = 0; i < 12; i++) {
-    const a = r() * Math.PI * 2, el = r() * 1.1;
-    const b = mesh(new THREE.SphereGeometry(0.05, 5, 4), i % 3 ? 0xc23a4a : 0x6a3a8a);
-    b.position.set(Math.cos(a) * Math.cos(el) * 0.42, 0.35 + Math.sin(el) * 0.35, Math.sin(a) * Math.cos(el) * 0.42); g.add(b);
-  }
-  bake(g); return g;
+function natNode(name, ...meshes) { const g = new THREE.Group(); meshes.forEach(m => g.add(m)); g.userData.name = name; return g; }
+function berryBush(seed, size) {
+  const geo = cached('beeren' + seed % VARIANTS, () => bushGeo(seed % VARIANTS, true));
+  return natNode('Beerenbusch', natMesh(geo, NAT.solid, size));
 }
+
+/* ---------- Wiese: instanzierte Grasbüschel, Blumen, Steinchen, Farne ---------- */
+
+// Gras: Normalen zeigen nach oben (wirkt wie Teil des Bodens), Farbe: Vertex-Verlauf × Instanzfarbe
+const grassMat = windy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), 'wind', '\nattribute float wind;', 'nat-grass', true);
+// Blumen: nur die (weißen) Blütenblätter nehmen die Instanzfarbe an, Stiel und Mitte bleiben
+const flowerMat = windy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }), 'wind', '\nattribute float wind;', 'nat-flower', true);
+{
+  const prev = flowerMat.onBeforeCompile;
+  flowerMat.onBeforeCompile = sh => {
+    prev(sh);
+    sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', THREE.ShaderChunk.color_vertex.replace('vColor.rgb *= instanceColor.rgb;', 'vColor.rgb *= mix(vec3(1.0), instanceColor.rgb, step(2.95, color.r + color.g + color.b));'));
+  };
+}
+const upNormals = g => { const n = g.attributes.normal; for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0); return g; };
+export function meadowParts() {
+  return cached('wiese', () => {
+    const r = rng(515);
+    const tuft = new Nat(); bladeTuft(tuft, r, 11, 0.26, 0.14, C3(0x4a8a32), C3(0xa2cc62), 0.14);
+    const fl = new Nat(), stem = C3(0x4a8a34), white = C3(0xffffff), mid = C3(0xf5d23a);
+    for (let k = 0; k < 3; k++) {   // drei Blüten auf unterschiedlich hohen Stielen
+      const a = k * 2.1, d = k ? 0.07 : 0, h = 0.2 + k * 0.05 - (k === 2 ? 0.09 : 0);
+      const b = new THREE.Vector3(Math.cos(a) * d, 0, Math.sin(a) * d), top = b.clone().add(new THREE.Vector3(0.02, h, 0.01)), s = new THREE.Vector3(0.012, 0, 0.012);
+      fl.tri(b.clone().add(s), b.clone().sub(s), top, stem, stem, stem, 0, 0, 0.12);
+      const R = 0.08 - k * 0.01;
+      for (let i = 0; i < 5; i++) {
+        const a0 = i / 5 * 6.28, a1 = a0 + 0.9;
+        fl.tri(top, top.clone().add(new THREE.Vector3(Math.cos(a0) * R, 0.012, Math.sin(a0) * R)), top.clone().add(new THREE.Vector3(Math.cos(a1) * R, 0.012, Math.sin(a1) * R)), white, white, white, 0.12, 0.13, 0.13);
+      }
+      const ctr = top.clone().add(new THREE.Vector3(0, 0.018, 0));
+      for (let i = 0; i < 3; i++) { const a0 = i / 3 * 6.28; fl.tri(ctr, ctr.clone().add(new THREE.Vector3(Math.cos(a0) * 0.015, -0.01, Math.sin(a0) * 0.015)), ctr.clone().add(new THREE.Vector3(Math.cos(a0 + 2.1) * 0.015, -0.01, Math.sin(a0 + 2.1) * 0.015)), mid, mid, mid, 0.12, 0.12, 0.12); }
+      bladeTuft(fl, r, 2, 0.12, 0.04, C3(0x3d7a2c), C3(0x8ac25a), 0.08);
+    }
+    const peb = new Nat();
+    rockPiece(peb, 77, new THREE.Vector3(0, 0.02, 0), 0.1, { base: 0xdedad4, dark: 0xa8a49e, fresh: 0xeeeae4 }, { moss: 0, cuts: 2, detail: 0, squash: 0.55 });
+    const fern = new Nat(), f0 = C3(0x235a22), f1 = C3(0x7ab846);
+    for (let i = 0; i < 7; i++) fernFrond(fern, i / 7 * 6.28 + r() * 0.3, 0.42 + r() * 0.12, 0.95, f0, f1, 0.07);
+    return {
+      tuft: upNormals(tuft.geo()), flower: upNormals(fl.geo()), pebble: peb.geo(), fern: fern.geo(),
+      grassMat, flowerMat, stoneMat: NAT.stone, fernMat: NAT.leaf,
+    };
+  });
+}
+
 function sugarCane(seed) {
   const g = new THREE.Group(), r = rng(seed);
   for (let i = 0; i < 7; i++) {
@@ -173,17 +649,6 @@ function sugarCane(seed) {
     const leaf = box(0.02, 0.5, 0.08, 0x5fae42, x + 0.1, h - 0.1, z); leaf.rotation.z = -0.7; leaf.rotation.y = a; g.add(leaf);
   }
   bake(g); return g;
-}
-function oreRock(seed, color, size) {
-  const g = createRock(seed, size), r = rng(seed + 9);
-  const ore = new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.4, metalness: 0.5, emissive: color, emissiveIntensity: color === 0xf2c230 ? 0.25 : 0.05 });
-  for (let i = 0; i < 7; i++) {
-    const a = r() * Math.PI * 2, el = 0.2 + r() * 0.9;
-    const c = mesh(new THREE.OctahedronGeometry(size * (0.12 + r() * 0.08)), ore);
-    c.position.set(Math.cos(a) * Math.cos(el) * size * 0.72, size * 0.3 + Math.sin(el) * size * 0.45, Math.sin(a) * Math.cos(el) * size * 0.72);
-    c.rotation.set(r() * 3, r() * 3, 0); g.add(c);
-  }
-  return g;
 }
 function driftwood(seed) {
   const g = new THREE.Group(), r = rng(seed);
@@ -211,19 +676,21 @@ function buriedChest(seed) {
   const cross2 = box(0.5, 0.02, 0.07, 0xa3302a, 0.6, 0.02, 0.4); cross2.rotation.y = -0.8; g.add(cross2);
   return g;
 }
-// Modell eines Rohstoff-Knotens (seed sorgt für Abwechslung)
+// Modell eines Rohstoff-Knotens (seed sorgt für Abwechslung). Gleiche Art + Variante teilen sich die Geometrie;
+// r() wird je Art genauso oft gezogen wie früher, damit die Rohstoffe an denselben Stellen liegen.
 export function createNode(type, seed, r = Math.random) {
+  const v = seed % VARIANTS;
   switch (type) {
-    case 'palme': return createPalm(1000 + seed, 4.4 + r() * 1.8);
-    case 'baum': return createBroadleafTree(2000 + seed, 3.6 + r() * 1.3);
+    case 'palme': { const h = 4.4 + r() * 1.8, g = cached('palme' + v, () => palmGeo(v)); return natNode('Kokospalme', natMesh(g.trunk, NAT.solid, h / 5), natMesh(g.fronds, NAT.leaf, h / 5)); }
+    case 'baum': { const h = 3.6 + r() * 1.3; return natNode('Laubbaum', natMesh(cached('baum' + v, () => broadleafGeo(v)), NAT.solid, h / 4.2)); }
     case 'banane': return createBanana(3000 + seed, 1.3 + r() * 0.5);
-    case 'busch': return createBush(4000 + seed, 0.6 + r() * 0.35);
-    case 'beeren': return berryBush(5000 + seed);
-    case 'gras': { const g = createGrass(6000 + seed, 0.55); const f = createFern(6500 + seed, 0.45); f.position.x = 0.15; g.add(f); return g; }
-    case 'kiesel': { const g = new THREE.Group(); for (let i = 0; i < 3; i++) { const k = createRock(7000 + seed * 3 + i, 0.14 + r() * 0.08); k.position.set((r() - 0.5) * 0.5, -0.03, (r() - 0.5) * 0.5); g.add(k); } return g; }
-    case 'fels': return createRock(8000 + seed, 0.8 + r() * 0.5);
-    case 'eisen': return oreRock(9000 + seed, 0xb5652d, 0.85);
-    case 'gold': return oreRock(9500 + seed, 0xf2c230, 0.85);
+    case 'busch': { const s = 0.6 + r() * 0.35; return natNode('Busch', natMesh(cached('busch' + v, () => bushGeo(v)), NAT.solid, s / 0.75)); }
+    case 'beeren': return berryBush(seed, 1);
+    case 'gras': { const m = natMesh(cached('gras' + v, () => tallGrassGeo(v)), NAT.leaf, 1); m.castShadow = false; return natNode('Hohes Gras', m); }
+    case 'kiesel': { for (let i = 0; i < 6; i++) r(); const m = natMesh(cached('kiesel' + v, () => pebblesGeo(v)), NAT.stone, 1); m.castShadow = false; return natNode('Kiesel', m); }
+    case 'fels': { const s = 0.8 + r() * 0.5; return natNode('Felsen', natMesh(cached('fels' + v, () => rockGeo(v)), NAT.stone, s * 0.85)); }
+    case 'eisen': return natNode('Eisenader', natMesh(cached('eisen' + v, () => rockGeo(v, ORE.iron)), NAT.stone, 0.85), natMesh(cached('eisenK' + v, () => oreCrystalGeo(v, 'iron')), NAT.iron, 0.85));
+    case 'gold': return natNode('Goldader', natMesh(cached('gold' + v, () => rockGeo(v, ORE.gold)), NAT.stone, 0.85), natMesh(cached('goldK' + v, () => oreCrystalGeo(v, 'gold')), NAT.gold, 0.85));
     case 'zucker': return sugarCane(10000 + seed);
     case 'wrack': return driftwood(11000 + seed);
     case 'fisch': return fishSwarm(seed);
