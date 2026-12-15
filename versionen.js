@@ -21,7 +21,8 @@ export const MODULE = {
   snake: {
     name: 'Snake', pfade: ['snake/'],
     verlauf: [
-      { v: '1.1', datum: '2026-12-15', text: 'Flüssige Bewegung: Schlange gleitet weich von Feld zu Feld statt zu springen, Hintergrund vorgezeichnet, Pause hält exakt an' },
+      { v: '1.2', datum: '2026-12-15', text: 'Neuer Look nach deinem Bild: Pixel-Kopf als Schlangenkopf, Körper in Steingrau mit marineblauen Flecken, Kristalle als Futter, Pixel-Stil für Spielfeld und Knöpfe' },
+      { v: '1.1', commit: '4afe32c', datum: '2026-12-15', text: 'Flüssige Bewegung: Schlange gleitet weich von Feld zu Feld statt zu springen, Hintergrund vorgezeichnet, Pause hält exakt an' },
       { v: '1.0', commit: 'ae4b055', datum: '2026-12-15', text: 'Snake fürs Handy: Lenken durch Wischen (auch Pfeiltasten/WASD), 3 Tempostufen, Wände wahlweise tödlich, Bonus-Sterne, Rekorde' },
     ],
   },
