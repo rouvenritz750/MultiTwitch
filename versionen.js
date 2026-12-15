@@ -22,7 +22,7 @@ export const MODULE = {
   schach: {
     name: 'Schach', pfade: ['schach/'],
     verlauf: [
-      { v: '1.0', datum: '2026-12-15', text: 'Schach gegen drei Computergegner (ca. 800, 1000, 1200 Elo), Tipp, Rückgängig, Statistik, eigene Elo' },
+      { v: '1.0', commit: '018a9b3', datum: '2026-12-15', text: 'Schach gegen drei Computergegner (ca. 800, 1000, 1200 Elo), Tipp, Rückgängig, Statistik, eigene Elo' },
     ],
   },
   snake: {
