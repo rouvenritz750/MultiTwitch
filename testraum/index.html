@@ -2,194 +2,171 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Testraum</title>
-<meta name="claude:search" content="Ein begehbarer 3D-Testraum, in dem alle Modelle der Projekte auf Sockeln ausgestellt sind: Pirateninsel, Piratenschiff, Hütten, Taverne, Fort und mehr. Man bewegt sich frei mit Maus und WASD oder per Touch-Joystick und fliegt durch die Halle wie in einem Modell-Viewer oder Showroom.">
+<meta name="claude:search" content="3D-Testraum und Modell-Viewer: alle 3D-Modelle der Projekte (Pirateninsel, Schiffe, Hütten, Taverne, Fort, Figuren, Effekte) nach Themen in einer Liste. Ein Modell antippen zeigt es groß auf einem Sockel; mit „Drehen“ lässt es sich frei um 360 Grad drehen und zoomen. Prüfliste mit NEU/GEÄNDERT, Bestätigen oder Ablehnen mit Kommentar.">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-  :root { --ink:#f4f1ea; --dim:#b9c3c9; --panel:#101a20e6; --accent:#ffb23e; }
+  :root { --ink:#f4f1ea; --dim:#b9c3c9; --panel:#101a20; --line:#ffffff22; --accent:#ffb23e; --ok:#3ecb6a; --no:#e2524a; --teal:#3ee0c1; }
   * { box-sizing:border-box; min-width:0; }
-  html,body { margin:0; height:100%; overflow:hidden; background:#1b2a33; color:var(--ink); font:15px/1.45 Outfit, system-ui, sans-serif; }
-  canvas { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
-  .panel { position:fixed; background:var(--panel); border:1px solid #ffffff22; border-radius:12px; padding:12px 14px; backdrop-filter:blur(6px); }
-  #side { top:10px; left:10px; width:230px; max-height:calc(100% - 20px); overflow:auto; }
-  #side h1 { font-size:22px; margin:0 0 2px; }
-  #side p { margin:0 0 10px; color:var(--dim); font-size:13px; }
-  a.back { color:var(--accent); text-decoration:none; font-weight:700; display:inline-flex; min-height:36px; align-items:center; }
-  #list { display:flex; flex-direction:column; gap:4px; }
-  #list h3 { margin:10px 0 2px; font-size:13px; color:var(--dim); font-weight:600; }
-  #list button { text-align:left; background:#ffffff10; border:1px solid transparent; color:var(--ink); padding:9px 10px; border-radius:8px; font:600 14px Outfit, sans-serif; cursor:pointer; min-height:40px; }
-  #list button:hover, #list button:focus-visible { border-color:var(--accent); outline:none; }
-  #list button.near { background:#ffb23e33; }
-  #start { inset:0; margin:auto; width:min(420px, calc(100% - 24px)); height:max-content; text-align:center; cursor:pointer; }
-  #start h2 { margin:4px 0 8px; font-size:24px; }
-  #start kbd { background:#ffffff1a; border-radius:4px; padding:1px 6px; font:13px ui-monospace, monospace; }
-  #start .go { margin-top:12px; display:inline-block; background:var(--accent); color:#1b1206; padding:10px 18px; border-radius:8px; font-weight:700; }
-  #hint { bottom:10px; right:10px; font-size:13px; color:var(--dim); padding:8px 12px; }
-  #cross { position:fixed; left:50%; top:50%; width:10px; height:10px; margin:-5px; border:2px solid #fff9; border-radius:50%; pointer-events:none; display:none; }
-  #label { position:fixed; left:50%; top:calc(50% + 18px); transform:translateX(-50%); font-weight:700; text-shadow:0 1px 4px #000; pointer-events:none; }
-  #joy { position:fixed; left:24px; bottom:24px; width:120px; height:120px; border-radius:50%; background:#ffffff14; border:2px solid #ffffff33; display:none; touch-action:none; }
-  #joy i { position:absolute; left:50%; top:50%; width:50px; height:50px; margin:-25px; border-radius:50%; background:#ffffff55; }
-  .ud { position:fixed; right:24px; width:56px; height:56px; border-radius:50%; background:#ffffff1f; border:2px solid #ffffff33; color:#fff; font:700 20px Outfit; display:none; touch-action:none; }
-  #up { bottom:96px; } #down { bottom:28px; }
-  #info { top:10px; right:10px; width:300px; max-height:calc(100% - 80px); overflow:auto; }
-  #info header { display:flex; align-items:center; gap:8px; }
-  #info .code { background:var(--accent); color:#1b1206; font-weight:700; border-radius:6px; padding:2px 8px; }
-  #info h2 { margin:0; font-size:19px; flex:1; }
-  #info dl { display:grid; grid-template-columns:auto 1fr; gap:2px 10px; margin:8px 0; font-size:13px; }
-  #info dt { color:var(--dim); } #info dd { margin:0; }
-  #info textarea, #copy-text { width:100%; min-height:90px; resize:vertical; background:#0008; color:var(--ink); border:1px solid #ffffff33; border-radius:8px; padding:8px; font:14px Outfit, sans-serif; }
-  .row { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; align-items:center; }
-  .btn { background:#ffffff14; border:1px solid #ffffff33; color:var(--ink); padding:8px 12px; border-radius:8px; font:600 14px Outfit, sans-serif; cursor:pointer; min-height:38px; }
+  [hidden] { display:none !important; }
+  html,body { margin:0; height:100%; overflow:hidden; background:#1b2a33; color:var(--ink); font:15px/1.45 Outfit, system-ui, sans-serif; overscroll-behavior:none; }
+  body { display:flex; flex-direction:row-reverse; height:100dvh; }
+  button { font-family:inherit; }
+  .btn { background:#ffffff14; border:1px solid #ffffff33; color:var(--ink); padding:8px 12px; border-radius:10px; font:600 14px Outfit, sans-serif; cursor:pointer; min-height:44px; display:inline-flex; align-items:center; justify-content:center; gap:6px; -webkit-tap-highlight-color:transparent; }
   .btn:hover, .btn:focus-visible { border-color:var(--accent); outline:none; }
   .btn.pri { background:var(--accent); color:#1b1206; border-color:var(--accent); }
-  .x { background:none; border:0; color:var(--dim); font-size:20px; cursor:pointer; min-width:36px; min-height:36px; }
-  #i-saved { color:#3ee0c1; font-size:13px; }
-  #notes { bottom:10px; left:250px; width:min(420px, calc(100% - 270px)); padding:8px 12px; }
-  #notes ul { display:none; margin:8px 0 0; padding:0 0 0 2px; list-style:none; max-height:30vh; overflow:auto; font-size:13px; }
-  #notes.open ul { display:block; }
-  #notes li { padding:4px 0; border-bottom:1px solid #ffffff14; display:flex; gap:6px; align-items:flex-start; }
-  #notes li button { margin-left:auto; flex:none; }
-  #notes li.empty { color:var(--dim); }
-  #n-count { background:#ffffff22; border-radius:10px; padding:0 7px; margin-left:4px; }
-  #copy-fallback { inset:0; margin:auto; width:min(480px, calc(100% - 24px)); height:max-content; z-index:5; }
-  @media (max-width:640px){ #phys { width:calc(100% - 200px); bottom:210px; } #info { width:calc(100% - 190px); } #notes { left:10px; width:calc(100% - 20px); bottom:150px; } }
-  #phys { right:10px; bottom:56px; width:350px; padding:8px 10px; }
-  #phys .row { margin:0; }
-  #phys .btn { padding:6px 10px; min-height:36px; }
-  #phys .btn[aria-pressed="true"] { border-color:var(--accent); background:#ffb23e33; }
-  #phys:not(.ready) button { opacity:.45; pointer-events:none; }
-  #phys h4 { margin:0 0 6px; font-size:13px; color:var(--dim); font-weight:600; }
-  #p-status { font-size:12px; color:var(--dim); margin-top:6px; }
-  @media (pointer:coarse){ #joy, .ud { display:block; } #hint{display:none} }
-  @media (max-width:640px){ #side { width:170px; } #side p { display:none; } }
-  /* Prüfliste */
-  #pr-toggle { width:100%; margin:6px 0 4px; justify-content:space-between; display:flex; align-items:center; gap:6px; }
-  #pr-count { font-size:12px; background:#1b120633; border-radius:10px; padding:0 7px; }
-  #pruef { top:10px; left:10px; width:380px; max-height:calc(100% - 20px); display:flex; flex-direction:column; gap:8px; z-index:4; padding:10px 12px; }
-  #pruef[hidden] { display:none; }
-  #pruef > * { flex:none; }
-  #pruef > #pr-list { flex:1 1 auto; }
-  #pruef header { display:flex; align-items:center; gap:8px; }
-  #pruef h2 { margin:0; font-size:19px; flex:1; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+
+  /* ---------- 3D-Ansicht ---------- */
+  #stage { position:relative; flex:1 1 auto; min-height:0; overflow:hidden; background:#26323b; touch-action:none; user-select:none; -webkit-user-select:none; }
+  #c { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; outline:none; }
+  #stage.drehen #c { cursor:grab; }
+  #stage.drehen #c:active { cursor:grabbing; }
+  #v-head { position:absolute; left:0; right:0; top:0; display:flex; gap:8px; align-items:flex-start; padding:8px 10px 18px; padding-top:max(8px, env(safe-area-inset-top)); background:linear-gradient(#101a20f0 60%, #101a2000); pointer-events:none; }
+  #v-head > * { pointer-events:auto; }
+  #v-title { flex:1; }
+  #v-name { font-size:17px; font-weight:600; line-height:1.25; }
+  #v-name b { color:var(--accent); margin-right:4px; }
+  #v-text { font-size:13px; color:var(--dim); line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; cursor:pointer; }
+  #v-text.ganz { -webkit-line-clamp:unset; }
+  #v-st { font-size:12px; font-weight:600; }
+  .judge { display:flex; gap:6px; flex:none; }
+  .judge .btn { width:48px; height:48px; padding:0; font-size:21px; }
+  .ja.on, #v-ok.on { background:#2f9a4f !important; border-color:var(--ok) !important; color:#fff; }
+  .nein.on, #v-no.on { background:#b8352e !important; border-color:var(--no) !important; color:#fff; }
+  #v-tools { position:absolute; left:0; right:0; bottom:0; display:flex; gap:6px; justify-content:center; align-items:center; padding:16px 8px 8px; background:linear-gradient(#101a2000, #101a20d0 45%); }
+  #v-tools .btn { background:#1c2a33e6; }
+  #v-tools .nav { width:52px; font-size:18px; }
+  #v-rot { min-width:104px; font-size:15px; }
+  #v-rot[aria-pressed="true"], #v-auto[aria-pressed="true"] { background:var(--teal) !important; color:#06201b; border-color:var(--teal); }
+  #v-rot[aria-pressed="false"] { border-color:var(--accent); }
+  #v-reset { width:48px; font-size:19px; }
+  #v-hint { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:#101a20e8; border:1px solid var(--line); border-radius:12px; padding:10px 14px; font-weight:600; text-align:center; pointer-events:none; opacity:0; transition:opacity .25s; }
+  #v-hint.show { opacity:1; }
+  #v-load { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); color:var(--dim); pointer-events:none; }
+  #v-empty { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; color:var(--dim); padding:20px; }
+  .sheet { position:absolute; left:8px; right:8px; bottom:72px; background:#101a20f2; border:1px solid var(--line); border-radius:14px; padding:10px; z-index:3; box-shadow:0 8px 30px #0008; }
+  .sheet[hidden] { display:none; }
+  .sheet h3 { margin:0 0 6px; font-size:14px; }
+  .sheet small { color:var(--dim); display:block; margin-bottom:6px; }
+  .sheet textarea { width:100%; min-height:72px; max-height:30vh; resize:vertical; background:#0008; color:var(--ink); border:1px solid #ffffff33; border-radius:8px; padding:8px; font:16px Outfit, sans-serif; margin-bottom:8px; }
+  #v-note { width:44px; height:44px; padding:0; font-size:18px; position:relative; }
+  #v-note.has::after { content:''; position:absolute; right:5px; top:5px; width:9px; height:9px; border-radius:50%; background:var(--accent); }
+
+  /* ---------- Liste ---------- */
+  #side { flex:0 0 390px; min-height:0; display:flex; flex-direction:column; background:var(--panel); border-right:1px solid var(--line); }
+  #side-top { padding:10px 12px 8px; display:flex; flex-direction:column; gap:8px; border-bottom:1px solid var(--line); }
+  #side-top header { display:flex; align-items:center; gap:8px; }
+  #side-top h1 { margin:0; font-size:20px; flex:1; }
+  a.back { color:var(--accent); text-decoration:none; font-weight:700; display:inline-flex; min-height:44px; align-items:center; }
   #pr-where { font-size:12px; border-radius:10px; padding:1px 8px; background:#ffffff1a; color:var(--dim); white-space:nowrap; }
   #pr-where[data-kind="online"] { background:#3ee0c133; color:#9ff3e2; }
   #pr-where[data-kind="lokal"] { background:#ffb23e2b; color:#ffd08a; }
   .pr-prog { font-size:14px; }
-  .pr-prog b { font-size:16px; }
+  .pr-prog b { font-size:15px; }
   .pr-prog small { color:var(--dim); margin-left:6px; }
   .pr-track { height:6px; background:#ffffff1a; border-radius:4px; overflow:hidden; margin-top:4px; }
-  #pr-bar { height:100%; width:0; background:#3ee0c1; transition:width .3s; }
-  #pruef .row { margin:0; }
-  #pr-filter { display:flex; gap:0; border:1px solid #ffffff33; border-radius:8px; overflow:hidden; }
-  #pr-filter button { flex:1; background:none; border:0; color:var(--ink); font:600 13px Outfit, sans-serif; min-height:36px; cursor:pointer; }
+  #pr-bar { height:100%; width:0; background:var(--teal); transition:width .3s; }
+  #pr-row { flex-wrap:nowrap; }
+  #pr-filter { flex:1; }
+  #pr-next { flex:none; }
+  #pr-filter { display:flex; border:1px solid #ffffff33; border-radius:10px; overflow:hidden; }
+  #pr-filter button { flex:1; background:none; border:0; color:var(--ink); font:600 14px Outfit, sans-serif; min-height:44px; cursor:pointer; }
   #pr-filter button[aria-pressed="true"] { background:var(--accent); color:#1b1206; }
-  #pr-cur { background:#ffffff10; border:1px solid #3ee0c166; border-radius:10px; padding:8px 10px; }
-  #pr-cur-title { font-size:15px; }
-  #pr-cur-info { font-size:12px; color:var(--dim); margin:2px 0; }
-  #pr-cur .row { margin-top:6px; }
-  #pr-cur .big { min-width:56px; min-height:44px; font-size:20px; }
-  #pr-comment { width:100%; min-height:64px; resize:vertical; background:#0008; color:var(--ink); border:1px solid #ffffff33; border-radius:8px; padding:8px; font:15px Outfit, sans-serif; margin-top:6px; }
-  #pr-list { list-style:none; margin:0; padding:0; overflow:auto; flex:1; min-height:80px; display:flex; flex-direction:column; gap:3px; overscroll-behavior:contain; }
+  #pr-list { min-height:0; list-style:none; margin:0; padding:6px 10px max(12px, env(safe-area-inset-bottom)); overflow:auto; flex:1; display:flex; flex-direction:column; gap:3px; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; }
   #pr-list li { display:flex; gap:4px; align-items:stretch; }
-  #pr-list li.head { font-size:12px; color:var(--dim); font-weight:600; margin:6px 0 0; }
-  #pr-list li.empty { color:var(--dim); font-size:13px; }
-  #pr-list button { background:#ffffff10; border:1px solid transparent; color:var(--ink); border-radius:8px; cursor:pointer; font:600 14px Outfit, sans-serif; }
-  #pr-list .go { flex:1; text-align:left; padding:7px 9px; min-height:44px; }
-  #pr-list .go small { display:block; font-weight:400; color:var(--dim); font-size:12px; }
-  #pr-list li.cur .go { border-color:#3ee0c1; background:#3ee0c122; }
-  #pr-list li.s-ok .go { box-shadow:inset 3px 0 #3ecb6a; }
-  #pr-list li.s-nein .go { box-shadow:inset 3px 0 #e2524a; }
-  #pr-list .ja, #pr-list .nein { width:44px; flex:none; font-size:18px; }
-  .ja.on, #pr-ok.on { background:#2f9a4f !important; border-color:#3ecb6a !important; color:#fff; }
-  .nein.on, #pr-no.on { background:#b8352e !important; border-color:#e2524a !important; color:#fff; }
+  #pr-list li.head { font-size:12px; color:var(--dim); font-weight:700; margin:10px 0 2px; text-transform:uppercase; letter-spacing:.04em; position:sticky; top:-6px; background:var(--panel); padding:4px 0; z-index:1; }
+  #pr-list li.head:first-child { margin-top:0; }
+  #pr-list li.empty { color:var(--dim); font-size:13px; padding:10px 0; }
+  #pr-list button { background:#ffffff10; border:1px solid transparent; color:var(--ink); border-radius:8px; cursor:pointer; font:600 14px Outfit, sans-serif; -webkit-tap-highlight-color:transparent; }
+  #pr-list .go { flex:1; text-align:left; padding:7px 9px; min-height:46px; }
+  #pr-list .go b { color:var(--accent); }
+  #pr-list .go small { display:block; font-weight:400; color:var(--dim); font-size:12px; line-height:1.3; }
+  #pr-list li.cur .go { border-color:var(--teal); background:#3ee0c122; }
+  #pr-list li.s-ok .go { box-shadow:inset 3px 0 var(--ok); }
+  #pr-list li.s-nein .go { box-shadow:inset 3px 0 var(--no); }
+  #pr-list .ja, #pr-list .nein { width:46px; flex:none; font-size:18px; }
   .st { display:block; font-size:12px; font-weight:600; }
   .st-ok { color:#6ee08f; } .st-no { color:#ff8a80; }
   .badge { display:inline-block; font-size:10px; font-weight:700; letter-spacing:.04em; border-radius:5px; padding:1px 5px; margin-right:5px; vertical-align:2px; }
-  .badge.neu { background:#3ee0c1; color:#06201b; } .badge.ge { background:#ffb23e; color:#1b1206; }
-  #pr-expand, #pr-next2 { display:none; }
-  body.pruef-open #label { display:none; }
-  #pr-toast { position:fixed; left:50%; top:14px; transform:translateX(-50%); z-index:9; padding:8px 14px; }
-  @media (min-width:641px){ body.pruef-open #side { visibility:hidden; } }
-  @media (max-width:640px){
-    #pruef { top:auto; bottom:0; left:0; width:100%; max-height:62%; border-radius:14px 14px 0 0; padding-bottom:max(10px, env(safe-area-inset-bottom)); }
-    #pr-expand { display:inline-flex; }
-    #pruef.kompakt > :not(header):not(#pr-cur) { display:none; }
-    #pruef.kompakt #pr-next2 { display:inline-flex; }
-    body.pruef-open #info, body.pruef-open #phys, body.pruef-open #notes, body.pruef-open .ud, body.pruef-open #hint { display:none !important; }
-    body.pruef-open #joy { bottom:auto; top:80px; left:auto; right:16px; width:96px; height:96px; }
-    body.pruef-open #side { visibility:hidden; }
+  .badge.neu { background:var(--teal); color:#06201b; } .badge.ge { background:var(--accent); color:#1b1206; }
+  #side-foot { padding:6px 12px max(8px, env(safe-area-inset-bottom)); border-top:1px solid var(--line); font-size:13px; color:var(--dim); display:flex; gap:6px; align-items:center; }
+  #side-foot .back { display:none; }
+  #side-foot .btn { min-height:44px; padding:6px 10px; font-size:13px; }
+  .toast { position:fixed; left:50%; top:14px; transform:translateX(-50%); z-index:9; padding:8px 14px; background:#101a20f0; border:1px solid var(--line); border-radius:12px; }
+  #copy-fallback { position:fixed; inset:0; margin:auto; width:min(480px, calc(100% - 24px)); height:max-content; z-index:10; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  #copy-text { width:100%; min-height:120px; background:#0008; color:var(--ink); border:1px solid #ffffff33; border-radius:8px; padding:8px; font:14px Outfit, sans-serif; }
+
+  /* ---------- Handy / Hochformat: Ansicht oben, Liste unten ---------- */
+  @media (max-width:760px), (orientation:portrait) and (max-width:1024px) {
+    body { flex-direction:column; }
+    #stage { flex:0 0 55%; }
+    #side { flex:1 1 auto; border-right:0; border-top:1px solid var(--line); border-radius:14px 14px 0 0; margin-top:-10px; position:relative; z-index:2; }
+    #side-top { padding:8px 10px 6px; gap:6px; }
+    #side-top header { display:none; }
+    #side-foot .back { display:inline-flex; }
+    #pr-next { min-height:44px; padding:6px 12px; }
+    .pr-prog { font-size:13px; } .pr-prog b { font-size:13px; }
+    #pr-filter button { min-height:44px; }
+    #v-tools { padding-bottom:16px; }
+    .sheet { bottom:76px; }
   }
+  @media (max-width:360px) { #v-rot { min-width:84px; } #v-tools .nav { width:46px; } }
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
-<div id="side" class="panel">
-  <a class="back" href="../index.html">← Zentrale</a>
-  <h1>Testraum</h1>
-  <button class="btn pri" id="pr-toggle">Prüfliste <span id="pr-count"></span></button>
-  <p>Alle 3D-Modelle der Projekte. Nach Themen in Reihen aufgestellt. Klick auf einen Namen oder ein Objekt, um es auszuwählen und Anweisungen dazu zu notieren.</p>
-  <div id="list"></div>
-</div>
-<div id="start" class="panel">
-  <h2>Frei bewegen</h2>
-  <div><kbd>W A S D</kbd> laufen · <kbd>Maus</kbd> umsehen<br><kbd>Leertaste</kbd> hoch · <kbd>C</kbd> runter · <kbd>Shift</kbd> schneller<br><kbd>Esc</kbd> Maus freigeben<br><kbd>Klick</kbd> auf ein Objekt (Fadenkreuz) wählt es aus<br><kbd>F</kbd> werfen · <kbd>1 2 3</kbd> Kiste/Fass/Kugel · <kbd>R</kbd> aufräumen</div>
-  <div class="go">Klicken zum Starten</div>
-</div>
-<div id="hint" class="panel">WASD + Maus · Leertaste/C hoch/runter · Shift schnell · Klick wählt aus</div>
-<aside id="info" class="panel" hidden>
-  <header><span class="code" id="i-code"></span><h2 id="i-name"></h2><button class="x" id="i-close" aria-label="Auswahl schließen">✕</button></header>
-  <dl>
-    <dt>Thema</dt><dd id="i-theme"></dd>
-    <dt>Größe</dt><dd id="i-size"></dd>
-    <dt>Geometrie</dt><dd id="i-tris"></dd>
-    <dt>Animiert</dt><dd id="i-anim"></dd>
-  </dl>
-  <div class="row"><button class="btn" id="i-fly">Hinfliegen</button><button class="btn" id="i-spin">Drehen</button></div>
-  <label for="i-note" style="display:block;margin:10px 0 4px;font-weight:600">Anweisung an Claude</label>
-  <textarea id="i-note" placeholder="z. B. Dach roter, zweites Fenster, Schornstein höher …"></textarea>
-  <div class="row"><button class="btn pri" id="i-save">Notiz speichern</button><button class="btn" id="i-copy">Kopieren</button><span id="i-saved"></span></div>
-</aside>
-<div id="phys" class="panel">
-  <h4>Physik-Spielplatz</h4>
-  <div class="row">
-    <button class="btn" data-kind="crate">Kiste</button><button class="btn" data-kind="barrel">Fass</button><button class="btn" data-kind="ball">Kugel</button>
-    <button class="btn pri" id="p-throw">Werfen</button><button class="btn" id="p-reset" aria-label="Aufräumen">↺</button>
-  </div>
-  <div id="p-status">Physik lädt …</div>
-</div>
-<div id="notes" class="panel">
-  <div class="row" style="margin:0"><button class="btn" id="n-toggle">Notizen<span id="n-count">0</span></button><button class="btn" id="n-copy">Alle kopieren</button></div>
-  <ul id="n-list"></ul>
-</div>
-<section id="pruef" class="panel" hidden aria-label="Prüfliste">
-  <header><h2>Prüfliste</h2><span id="pr-where" data-kind="lokal">Nur auf diesem Gerät</span><button class="btn" id="pr-expand" aria-label="Liste ein-/ausklappen">Liste</button><button class="x" id="pr-close" aria-label="Prüfliste schließen">✕</button></header>
-  <div class="pr-prog"><b id="pr-progress-text"></b><small id="pr-progress-all"></small><div class="pr-track"><div id="pr-bar"></div></div></div>
-  <div class="row"><button class="btn pri" id="pr-next">Nächstes ungeprüftes</button><button class="btn" id="pr-copy">Kommentare kopieren</button></div>
-  <div id="pr-filter" role="group" aria-label="Filter"><button data-f="offen">Offen</button><button data-f="nein">Abgelehnt</button><button data-f="alle">Alle</button></div>
-  <div id="pr-cur" hidden>
-    <div id="pr-cur-title"></div>
-    <div id="pr-cur-info"></div>
-    <span id="pr-cur-st" class="st"></span>
-    <div class="row"><button class="btn big" id="pr-ok" aria-label="Bestätigen">✓</button><button class="btn big" id="pr-no" aria-label="Ablehnen">✗</button><button class="btn" id="pr-next2">Nächstes ›</button></div>
-    <div id="pr-edit" hidden>
-      <textarea id="pr-comment" placeholder="Was stimmt nicht? z. B. Palme zu dick, Farbe zu grell …"></textarea>
-      <div class="row"><button class="btn pri" id="pr-save">Speichern</button><button class="btn" id="pr-cancel">Abbrechen</button><button class="btn" id="pr-reset">Urteil löschen</button></div>
+<main id="stage" aria-label="3D-Ansicht">
+  <canvas id="c" tabindex="0"></canvas>
+  <div id="v-empty">Wähle unten in der Liste ein Objekt aus.</div>
+  <div id="v-load" hidden>Lädt …</div>
+  <div id="v-hint">Zum Drehen erst „⟳ Drehen“ antippen</div>
+  <div id="v-head" hidden>
+    <div id="v-title">
+      <div id="v-name"></div>
+      <div id="v-text" title="Antippen für den ganzen Text"></div>
+      <span id="v-st" class="st"></span>
+    </div>
+    <div class="judge">
+      <button class="btn" id="v-note" aria-label="Notiz für Claude">✎</button>
+      <button class="btn" id="v-ok" aria-label="Bestätigen">✓</button>
+      <button class="btn" id="v-no" aria-label="Ablehnen">✗</button>
     </div>
   </div>
+  <div id="v-tools" hidden>
+    <button class="btn nav" id="v-prev" aria-label="Vorheriges Objekt">◀</button>
+    <button class="btn" id="v-rot" aria-pressed="false">⟳ Drehen</button>
+    <button class="btn" id="v-auto" aria-pressed="false" aria-label="Automatisch drehen">Auto</button>
+    <button class="btn" id="v-reset" aria-label="Ansicht zurücksetzen" title="Zurücksetzen">⌂</button>
+    <button class="btn nav" id="v-next" aria-label="Nächstes Objekt">▶</button>
+  </div>
+  <div id="v-edit" class="sheet" hidden>
+    <h3>Ablehnen – was stimmt nicht?</h3>
+    <textarea id="pr-comment" placeholder="z. B. Palme zu dick, Farbe zu grell …"></textarea>
+    <div class="row"><button class="btn pri" id="pr-save">Ablehnen &amp; speichern</button><button class="btn" id="pr-cancel">Abbrechen</button><button class="btn" id="pr-reset">Urteil löschen</button></div>
+  </div>
+  <div id="v-notes" class="sheet" hidden>
+    <h3>Anweisung an Claude</h3>
+    <small id="i-info"></small>
+    <textarea id="i-note" placeholder="z. B. Dach roter, zweites Fenster, Schornstein höher …"></textarea>
+    <div class="row"><button class="btn pri" id="i-save">Notiz speichern</button><button class="btn" id="i-copy">Kopieren</button><button class="btn" id="i-close">Schließen</button><span id="i-saved" style="color:var(--teal);font-size:13px"></span></div>
+  </div>
+</main>
+<aside id="side" aria-label="Prüfliste">
+  <div id="side-top">
+    <header><a class="back" href="../index.html">← Zentrale</a><h1>Testraum</h1><span id="pr-where" data-kind="lokal">Nur auf diesem Gerät</span></header>
+    <div class="pr-prog"><b id="pr-progress-text"></b><small id="pr-progress-all"></small><div class="pr-track"><div id="pr-bar"></div></div></div>
+    <div class="row" id="pr-row"><div id="pr-filter" role="group" aria-label="Filter"><button data-f="offen">Offen</button><button data-f="nein">Abgelehnt</button><button data-f="alle">Alle</button></div><button class="btn pri" id="pr-next" aria-label="Nächstes ungeprüftes Teil" title="Nächstes ungeprüftes Teil">Nächstes ›</button></div>
+  </div>
   <ul id="pr-list"></ul>
-</section>
-<div id="pr-toast" class="panel" hidden></div>
-<div id="copy-fallback" class="panel" hidden>
-  <p style="margin:0 0 6px">Kopieren wurde blockiert. Text markieren und mit Strg+C kopieren:</p>
+  <div id="side-foot"><a class="back" href="../index.html" style="min-height:44px">← Zentrale</a><span style="flex:1"></span><button class="btn" id="pr-copy">Kommentare kopieren</button><button class="btn" id="n-copy">Notizen: <span id="n-count">0</span></button></div>
+</aside>
+<div id="pr-toast" class="toast" hidden></div>
+<div id="copy-fallback" hidden>
+  <p style="margin:0 0 6px">Kopieren wurde blockiert. Text markieren und kopieren:</p>
   <textarea id="copy-text" readonly></textarea>
-  <div class="row"><button class="btn" onclick="this.closest('#copy-fallback').hidden=true">Schließen</button></div>
+  <div class="row" style="margin-top:8px"><button class="btn" onclick="this.closest('#copy-fallback').hidden=true">Schließen</button></div>
 </div>
-<div id="cross"></div>
-<div id="label"></div>
-<div id="joy"><i></i></div>
-<button class="ud" id="up" aria-label="hoch">▲</button>
-<button class="ud" id="down" aria-label="runter">▼</button>
 <script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js" } }</script>
 <script type="module" src="room.js"></script>
 </body>
