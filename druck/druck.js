@@ -56,12 +56,25 @@ const modelCache = new Map(); // url -> Promise<Model>
 function loadModel(f) {
   if (!modelCache.has(f.url)) {
     modelCache.set(f.url, (async () => {
-      const buf = f.blob ? await f.blob.arrayBuffer()
-        : await fetch(f.url).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); });
+      const buf = f.blob ? await f.blob.arrayBuffer() : await fetchBytes(f);
       return parseModel(buf, ext(f.file));
     })());
   }
   return modelCache.get(f.url);
+}
+
+// Holt eine Modelldatei. Fehlt sie (Hosts, die keine .stl/.3mf ausliefern), wird die
+// Base64-Kopie <datei>.b64.txt genommen; der Download-Link zeigt dann auf die entpackten Bytes.
+async function fetchBytes(f) {
+  const r = await fetch(f.url);
+  if (r.ok) return r.arrayBuffer();
+  const t = await fetch(f.url + '.b64.txt');
+  if (!t.ok) throw new Error(`HTTP ${r.status}`);
+  const bin = atob((await t.text()).replace(/\s+/g, ''));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  f.dlUrl = URL.createObjectURL(new Blob([out], { type: 'application/octet-stream' }));
+  return out.buffer;
 }
 
 function parseModel(buf, type) {
@@ -523,6 +536,7 @@ async function fillMeta(f, li) {
   if (f.kind === 'model') {
     try {
       const m = await loadModel(f);
+      if (f.dlUrl) li.querySelectorAll('a[download]').forEach((a) => { a.href = f.dlUrl; });
       set('[data-size]', bytes(m.bytes));
       set('[data-tris]', `${m.tris.toLocaleString('de-DE')} Dreiecke`);
       set('[data-dims]', `${dims(m.box)} · ${num(m.volume / 1000)} cm³`);
