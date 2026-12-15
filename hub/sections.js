@@ -13,6 +13,8 @@
 //   href   App-Rubrik ohne items: Seite, die direkt geöffnet wird
 //   open   'page'   = ganze Seite öffnen (Spiele, 3D-Räume)
 //          'window' = im Fenster der Kommandozentrale (iframe), mit Knopf für Vollbild
+//          Achtung: Seiten mit Online-Speicher oder Internet-Suche (claude.use) brauchen 'page' –
+//          im Fenster (iframe) stehen diese Funktionen nicht zur Verfügung.
 export const SECTIONS = [
   {
     id: 'spiele', title: 'Spiele', icon: 'gamepad', color: '#ffb23e',
@@ -35,7 +37,7 @@ export const SECTIONS = [
     info: 'Druckprojekte mit allen Dateien und einer 3D-Ansicht jedes Teils.',
   },
   {
-    id: 'medien', title: 'Serien & Filme', icon: 'tv', color: '#ff5d8f', href: 'medien/index.html', open: 'window',
+    id: 'medien', title: 'Serien & Filme', icon: 'tv', color: '#ff5d8f', href: 'medien/index.html', open: 'page', // ganze Seite: nur dort gibt es Online-Speicher und Internet-Suche
     info: 'Meine gesehenen Serien, Filme und Reality-Shows mit Bewertung, Notizen und wann sie wieder in Deutschland laufen.',
   },
 ];
