@@ -77,7 +77,7 @@ export const MODULE = {
   rezepte: {
     name: 'Rezepte', pfade: ['rezepte/'],
     verlauf: [
-      { v: '1.0', datum: '2026-12-15', text: 'Rezepte nach Kategorien mit Suche, Portionen-Rechner, Kochmodus und Einkaufsliste; Rezepte über Claude speichern' },
+      { v: '1.0', commit: '13234f2', datum: '2026-12-15', text: 'Rezepte nach Kategorien mit Suche, Portionen-Rechner, Kochmodus und Einkaufsliste; Rezepte über Claude speichern' },
     ],
   },
   spanisch: {
