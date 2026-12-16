@@ -18,7 +18,7 @@
 import { EINHEITEN_1 } from './einheiten1.js';
 import { EINHEITEN_2 } from './einheiten2.js';
 
-export const VERSION = '1.0';
+export const VERSION = '1.1';
 
 // Vergleichsform: klein, ohne Akzente/Satzzeichen, Leerzeichen vereinheitlicht
 export function norm(s) {

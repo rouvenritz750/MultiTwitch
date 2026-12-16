@@ -5,6 +5,9 @@
 // sonst (oder bis der Online-Speicher antwortet) localStorage "spanisch-v1". Gespeichert wird gebündelt (debounce).
 
 import { EINHEITEN, LEKTIONEN, KARTEN, GENUS, PHRASEN_EXTRA, AUSSPRACHE, VERSION, norm, lektion, einheitVon, kartenVon } from './kurs.js';
+import { autoModul } from './auto.js';
+
+let AUTO = null; // Auto-Modus (auto.js), wird in aufbauen() angelegt
 
 // ---------- Helfer ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -186,7 +189,7 @@ function startOnline(db) {
     }
     // spätere Änderungen (z. B. von einem anderen Gerät) übernehmen, wenn hier nichts offen ist
     const a = docs.fortschritt ? JSON.stringify(docs.fortschritt) : null, b = docs.karten ? JSON.stringify(docs.karten) : null;
-    if (remote && (a !== sp.zuletzt.fortschritt || b !== sp.zuletzt.karten) && !sp.offen && !S) {
+    if (remote && (a !== sp.zuletzt.fortschritt || b !== sp.zuletzt.karten) && !sp.offen && !S && !AUTO?.laeuft()) {
       sp.zuletzt.fortschritt = a; sp.zuletzt.karten = b;
       if (JSON.stringify(remote) !== JSON.stringify(P)) { P = remote; try { localStorage.setItem(LS_KEY, JSON.stringify(P)); } catch { /* voll */ } zeichne(); }
     }
@@ -226,7 +229,7 @@ function ladeStimmen() {
   stimmen = speechSynthesis.getVoices().filter(v => /^es([-_]|$)/i.test(v.lang));
   stimmenGeladen = stimmenGeladen || speechSynthesis.getVoices().length > 0;
 }
-if (TTS) { ladeStimmen(); speechSynthesis.addEventListener?.('voiceschanged', () => { ladeStimmen(); if (ansicht === 'mehr' && !S) zeichne(); }); }
+if (TTS) { ladeStimmen(); speechSynthesis.addEventListener?.('voiceschanged', () => { ladeStimmen(); if ((ansicht === 'mehr' || ansicht === 'auto') && !S) zeichne(); }); }
 const stimme = () => stimmen.find(v => v.name === P.einst.stimme) || stimmen.find(v => /es[-_]ES/i.test(v.lang)) || stimmen[0] || null;
 const hatStimme = () => TTS && stimmen.length > 0;
 let stimmeGewarnt = false;
@@ -360,13 +363,14 @@ function erfolg(id) {
 }
 function pruefeErfolge() { for (const e of ERFOLGE) if (!P.erfolge[e.id] && e.ok()) erfolg(e.id); }
 
-// Lernzeit: zählt nur während einer Sitzung, sichtbar und mit Aktivität in der letzten Minute
+// Lernzeit: zählt nur während einer Sitzung, sichtbar und mit Aktivität in der letzten Minute (Auto-Modus: solange er läuft)
 let letzteAktivitaet = 0;
 const aktiv = () => { letzteAktivitaet = Date.now(); };
 addEventListener('pointerdown', aktiv, true);
 addEventListener('keydown', aktiv, true);
 setInterval(() => {
-  if (!S || document.hidden || Date.now() - letzteAktivitaet > 60000) return;
+  const imAuto = AUTO?.zaehlt();
+  if (!imAuto && (!S || document.hidden || Date.now() - letzteAktivitaet > 60000)) return;
   const vorher = minutenHeute();
   P.tage[heute()] = sekundenHeute() + 1;
   const ziel = P.einst.ziel;
@@ -995,7 +999,7 @@ function zeichne() {
   $('#serie').title = serie ? `${serie} ${serie === 1 ? 'Tag' : 'Tage'} in Folge gelernt` : 'Noch keine Serie – heute starten?';
   const main = $('#main');
   main.replaceChildren();
-  ({ heute: zeigeHeute, kurs: zeigeKurs, nachschlagen: zeigeNachschlagen, mehr: zeigeMehr })[ansicht](main);
+  ({ heute: zeigeHeute, kurs: zeigeKurs, nachschlagen: zeigeNachschlagen, auto: AUTO.zeigeSeite, mehr: zeigeMehr })[ansicht](main);
   setWo(sp.anzeige || 'lokal');
 }
 
@@ -1052,7 +1056,8 @@ function zeigeHeute(main) {
         fae ? h('span', { class: 'badge' }, String(fae)) : null),
       h('button', { class: 'aktion', type: 'button', onclick: startSchnell },
         h('span', { class: 'a-icon gelb' }, icon('bolt')),
-        h('span', { class: 'a-text' }, h('b', {}, '5-Minuten-Schnellrunde'), h('small', {}, 'Gemischte Übungen aus allem, was du kannst')))),
+        h('span', { class: 'a-text' }, h('b', {}, '5-Minuten-Schnellrunde'), h('small', {}, 'Gemischte Übungen aus allem, was du kannst'))),
+      AUTO.aktionKarte(() => { ansicht = 'auto'; zeichne(); scrollTo({ top: 0 }); })),
     h('section', { class: 'karte-block' },
       h('div', { class: 'block-kopf' }, h('h2', {}, 'Diese Woche'), h('span', { class: 'freeze ' + (freezeFrei(heuteNr()) ? '' : 'weg') }, icon('snow'), freezeFrei(heuteNr()) ? '1 Pause-Tag frei' : 'Pause-Tag genutzt')),
       wochenstreifen(),
@@ -1171,6 +1176,7 @@ function zeigeMehr(main) {
         h('dt', {}, 'Wörter & Sätze'), h('dd', {}, String(gelernteKarten().length)),
         h('dt', {}, 'Richtig beantwortet'), h('dd', {}, gesamt ? `${P.stats.richtig} (${Math.round(P.stats.richtig / gesamt * 100)} %)` : '–'),
         h('dt', {}, 'Lernzeit (letzte 120 Tage)'), h('dd', {}, `${Math.round(sek / 60)} Minuten`),
+        P.stats.autoFahrten ? [h('dt', {}, 'Fahrten im Auto-Modus'), h('dd', {}, String(P.stats.autoFahrten))] : null,
         h('dt', {}, 'Längste Serie'), h('dd', {}, `${P.serie.best || 0} ${P.serie.best === 1 ? 'Tag' : 'Tage'}`))),
     h('section', { class: 'karte-block' },
       h('h2', {}, 'Speicher'),
@@ -1185,6 +1191,10 @@ function zeigeMehr(main) {
 
 // ---------- Start ----------
 function aufbauen() {
+  AUTO = autoModul({
+    get P() { return P; }, h, add, $, toast, use, speichern, flush, zeichne, faellige, gelernteKarten, erledigt,
+    heuteNr, INTERVALL, MAX_STUFE, tagGeschafft, pruefeErfolge, serieAktuell,
+  });
   document.querySelectorAll('#nav button').forEach(b => b.addEventListener('click', () => { ansicht = b.dataset.ansicht; zeichne(); scrollTo({ top: 0 }); }));
   $('#s-zu').addEventListener('click', () => schliesseSitzung(true));
   zeichne();
