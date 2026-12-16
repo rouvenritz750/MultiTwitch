@@ -83,6 +83,7 @@ export const MODULE = {
   spanisch: {
     name: 'Spanisch lernen', pfade: ['spanisch/'],
     verlauf: [
+      { v: '1.1', commit: 'd7c2f68', datum: '2026-12-16', text: 'Auto-Modus: freihändig lernen beim Autofahren – Fragen hören, laut antworten, Rückmeldung; Hör-Modus; Claude-Sprachmodus-Anleitung' },
       { v: '1.0', commit: '57d5b93', datum: '2026-12-15', text: 'Spanisch für Anfänger: Einheiten mit Alltagszielen, Dialoge, Grammatik einfach erklärt, viele Übungstypen, Aussprache, Wiederholung, Tagesziel und Serie' },
     ],
   },
