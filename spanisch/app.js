@@ -725,6 +725,9 @@ function uLuecke(el, ex) {
   add(el, h('p', { class: 'satz', lang: 'es' }, vor, luecke, nach), h('p', { class: 'aufgabe klein' }, ex.de), box);
   setKnopf('Prüfen', false, pruefen);
 }
+// iPhone: Tastatur nach dem Prüfen schließen, damit Ergebnis und „Weiter“ sichtbar sind.
+// readOnly statt disabled – so landet ein zweites Enter/„Fertig“ noch bei „Weiter“.
+function tastaturZu(inp) { inp.readOnly = true; inp.blur(); }
 function eingabeFeld(onEnter) {
   const inp = h('input', { class: 'eingabe', type: 'text', lang: 'es', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'done', placeholder: 'Auf Spanisch …', 'aria-label': 'Antwort auf Spanisch' });
   inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); onEnter(); } });
@@ -739,7 +742,7 @@ function uUebersetzen(el, ex) {
   const pruefen = () => {
     if (S.beantwortet) return;
     const r = vergleiche(inp.value, ex.es);
-    inp.disabled = true;
+    tastaturZu(inp);
     inp.classList.add(r.ok ? 'ok' : 'nein');
     ergebnis(r.ok, { loesung: r.ok ? r.l : ex.es[0], sprechen: ex.es[0], hinweis: r.hinweis, erklaerung: r.ok ? '' : (r.erklaerung || ex.warum) });
   };
@@ -899,7 +902,7 @@ function zeigeKarte(el, schritt) {
   } else if (schritt.modus === 'tippen') {
     const loes = k.es.split(' / ');
     const { inp, sonder } = eingabeFeld(() => { if (!knopf().disabled) knopf().click(); });
-    const pruefen = () => { if (S.beantwortet) return; const r = vergleiche(inp.value, loes); inp.disabled = true; inp.classList.add(r.ok ? 'ok' : 'nein'); fertig(r.ok, { hinweis: r.hinweis, erklaerung: r.erklaerung }); };
+    const pruefen = () => { if (S.beantwortet) return; const r = vergleiche(inp.value, loes); tastaturZu(inp); inp.classList.add(r.ok ? 'ok' : 'nein'); fertig(r.ok, { hinweis: r.hinweis, erklaerung: r.erklaerung }); };
     inp.addEventListener('input', () => setKnopf('Prüfen', inp.value.trim().length > 0, pruefen));
     add(el, h('p', { class: 'aufgabe' }, 'Schreib auf Spanisch:'), h('p', { class: 'satz gross' }, k.de), inp, sonder);
     setKnopf('Prüfen', false, pruefen);
@@ -974,6 +977,20 @@ function abschluss() {
 }
 
 // ---------- Tastatur ----------
+// iPhone: Bei offener Bildschirmtastatur die Sitzung auf den sichtbaren Bereich verkleinern,
+// damit Ergebnis und „Weiter“-Knopf nicht hinter der Tastatur verschwinden.
+if (window.visualViewport) {
+  const passe = () => {
+    const ov = $('#sitzung'); if (!ov) return;
+    const vv = visualViewport, tastatur = innerHeight - vv.height > 80;
+    ov.style.height = tastatur ? vv.height + 'px' : '';
+    ov.style.top = tastatur ? vv.offsetTop + 'px' : '';
+    ov.style.bottom = tastatur ? 'auto' : '';
+  };
+  visualViewport.addEventListener('resize', passe);
+  visualViewport.addEventListener('scroll', passe);
+}
+
 addEventListener('keydown', (e) => {
   if ($('.modal')) { if (e.key === 'Escape') $('.modal .leise')?.click(); return; }
   if (!S) return;
