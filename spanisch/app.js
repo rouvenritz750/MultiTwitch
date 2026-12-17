@@ -533,7 +533,25 @@ async function schliesseSitzung(fragen = true) {
 
 const fuss = () => $('#s-fuss');
 const knopf = () => $('#s-knopf');
-function setKnopf(text, an, fn) { const b = knopf(); b.textContent = text; b.disabled = !an; b.onclick = fn; b.hidden = false; }
+function setKnopf(text, an, fn) {
+  const b = knopf(); b.textContent = text; b.disabled = !an; b.hidden = false;
+  // Sicherheitsnetz: Geht beim Prüfen etwas schief, trotzdem „Weiter“ anbieten (und den Fehler festhalten).
+  b.onclick = fn ? (e) => { try { fn(e); } catch (err) { melde(err, 'knopf:' + text); if (fn !== weiter && S) { S.beantwortet = true; setKnopf('Weiter', true, weiter); } } } : null;
+}
+// Fehler sichtbar machen und im Online-Speicher ablegen (Dokument „fehler“), damit sie sich auf dem iPhone nachvollziehen lassen.
+const fehlerLog = [];
+function melde(err, wo = '') {
+  try {
+    const e = { zeit: new Date().toISOString(), wo, msg: String(err?.message || err), stack: String(err?.stack || '').slice(0, 900), ua: navigator.userAgent.slice(0, 160), version: VERSION };
+    console.error('spanisch:', wo, err);
+    fehlerLog.push(e); if (fehlerLog.length > 15) fehlerLog.shift();
+    try { localStorage.setItem('spanisch-fehler', JSON.stringify(fehlerLog)); } catch { /* egal */ }
+    if (sp.col) sp.col.doc('fehler').set({ liste: clone(fehlerLog) }).catch(() => {});
+    toast('Kleiner Fehler: ' + e.msg.slice(0, 120));
+  } catch { /* nie selbst abstürzen */ }
+}
+addEventListener('error', (e) => melde(e.error || e.message, 'global'));
+addEventListener('unhandledrejection', (e) => melde(e.reason, 'promise'));
 function feedbackLeeren() { const f = $('#s-feedback'); f.className = 'feedback'; f.replaceChildren(); fuss().dataset.zustand = ''; }
 
 function zeichneSchritt() {
@@ -577,6 +595,13 @@ function weiter() {
 function ergebnis(ok, { loesung = '', de = '', erklaerung = '', hinweis = '', sprechen = '' } = {}) {
   if (!S || S.beantwortet) return;
   S.beantwortet = true;
+  try { ergebnisZeigen(ok, { loesung, de, erklaerung, hinweis, sprechen }); }
+  catch (err) { melde(err, 'ergebnis'); }
+  setKnopf('Weiter', true, weiter);
+  try { knopf().focus({ preventScroll: true }); } catch { /* egal */ }
+  speichern();
+}
+function ergebnisZeigen(ok, { loesung, de, erklaerung, hinweis, sprechen }) {
   const schritt = S.schritte[S.i];
   if (!ok) schritt.falsch = true;
   if (!schritt.wieder || ok) { if (ok) { S.richtig++; P.stats.richtig++; } else { S.falsch++; P.stats.falsch++; } }
@@ -593,10 +618,7 @@ function ergebnis(ok, { loesung = '', de = '', erklaerung = '', hinweis = '', sp
     de ? h('p', { class: 'fb-de' }, de) : null,
     erklaerung ? h('p', { class: 'fb-warum' }, erklaerung) : null,
   ].filter(Boolean));
-  if (ok && sprechen && P.einst.ton) setTimeout(() => S && sprich(sprechen), 350);
-  setKnopf('Weiter', true, weiter);
-  knopf().focus({ preventScroll: true });
-  speichern();
+  if (ok && sprechen && P.einst.ton) setTimeout(() => { try { S && sprich(sprechen); } catch (err) { melde(err, 'sprich'); } }, 350);
 }
 
 // ---------- Lektions-Einstieg ----------
