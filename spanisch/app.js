@@ -78,6 +78,7 @@ const neu = () => ({
 function vervollstaendigen(o) {
   const d = neu();
   if (!isObj(o)) return d;
+  o = clone(o);
   return {
     ...d, ...o,
     lektionen: isObj(o.lektionen) ? o.lektionen : {}, tage: isObj(o.tage) ? o.tage : {},
@@ -173,11 +174,13 @@ function startOnline(db) {
   const warte = setTimeout(() => { if (!geladen) { setWo('lokal'); toast('Online-Speicher antwortet nicht – dein Fortschritt wird vorerst auf diesem Gerät gesichert.'); } }, 10000);
   col.onSnapshot((snap) => {
     const docs = {};
-    for (const d of snap.docs) docs[d.id] = d.data();
+    // Kopie: Die Daten aus dem Online-Speicher sind schreibgeschützt (eingefroren) – P muss änderbar sein.
+    for (const d of snap.docs) docs[d.id] = clone(d.data());
     const remote = docs.fortschritt ? vervollstaendigen({ ...docs.fortschritt, karten: docs.karten?.karten || {} }) : null;
     if (!geladen) {
       if (snap.metadata?.fromCache) return; // auf die Antwort des Servers warten
       geladen = true; clearTimeout(warte);
+      if (Array.isArray(docs.fehler?.liste) && !fehlerLog.length) fehlerLog.push(...docs.fehler.liste.slice(-15));
       sp.art = 'online'; setWo('online');
       sp.zuletzt.fortschritt = docs.fortschritt ? JSON.stringify(docs.fortschritt) : null;
       sp.zuletzt.karten = docs.karten ? JSON.stringify(docs.karten) : null;
@@ -538,16 +541,19 @@ function setKnopf(text, an, fn) {
   // Sicherheitsnetz: Geht beim Prüfen etwas schief, trotzdem „Weiter“ anbieten (und den Fehler festhalten).
   b.onclick = fn ? (e) => { try { fn(e); } catch (err) { melde(err, 'knopf:' + text); if (fn !== weiter && S) { S.beantwortet = true; setKnopf('Weiter', true, weiter); } } } : null;
 }
-// Fehler sichtbar machen und im Online-Speicher ablegen (Dokument „fehler“), damit sie sich auf dem iPhone nachvollziehen lassen.
-const fehlerLog = [];
+// Fehler still im Online-Speicher ablegen (Dokument „fehler“), damit sie sich auf dem iPhone nachvollziehen lassen.
+const fehlerLog = [], fehlerGesehen = new Set();
 function melde(err, wo = '') {
   try {
     const e = { zeit: new Date().toISOString(), wo, msg: String(err?.message || err), stack: String(err?.stack || '').slice(0, 900), ua: navigator.userAgent.slice(0, 160), version: VERSION };
     console.error('spanisch:', wo, err);
+    // still protokollieren (kein Hinweis auf dem Bildschirm); gleiche Fehler nur einmal pro Sitzung
+    const schluessel = wo + '|' + e.msg + '|' + e.stack.slice(0, 200);
+    if (fehlerGesehen.has(schluessel)) return;
+    fehlerGesehen.add(schluessel);
     fehlerLog.push(e); if (fehlerLog.length > 15) fehlerLog.shift();
     try { localStorage.setItem('spanisch-fehler', JSON.stringify(fehlerLog)); } catch { /* egal */ }
     if (sp.col) sp.col.doc('fehler').set({ liste: clone(fehlerLog) }).catch(() => {});
-    toast('Kleiner Fehler: ' + e.msg.slice(0, 120));
   } catch { /* nie selbst abstürzen */ }
 }
 addEventListener('error', (e) => melde(e.error || e.message, 'global'));
