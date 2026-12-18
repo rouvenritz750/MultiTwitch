@@ -2,6 +2,7 @@
 // Das Fenster "Einstellungen" ist ein System-Fenster (#einstellungen) und gehört nicht zu SECTIONS.
 
 export const PRESETS = {
+  abend:   { name: 'Abendhimmel', bg: '#1c1838', accent: '#ffb38a' },
   nacht:   { name: 'Nachtblau', bg: '#071722', accent: '#4fd8ff' },
   tiefsee: { name: 'Tiefsee',   bg: '#03201f', accent: '#3ee0c1' },
   graphit: { name: 'Graphit',   bg: '#141719', accent: '#ffb23e' },
@@ -11,7 +12,7 @@ export const PRESETS = {
 };
 
 const CHOICES = {
-  anim: [['radar', 'Radar'], ['grid', 'Nur Raster'], ['calm', 'Ruhig'], ['off', 'Aus']],
+  anim: [['himmel', 'Himmel'], ['radar', 'Radar'], ['grid', 'Nur Raster'], ['calm', 'Ruhig'], ['off', 'Aus']],
   speed: [['0.5', 'Langsam'], ['1', 'Normal'], ['1.8', 'Schnell']],
   intensity: [['0.6', 'Dezent'], ['1', 'Normal'], ['1.5', 'Kräftig']],
   iconSize: [['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']],
@@ -19,7 +20,7 @@ const CHOICES = {
 };
 
 export const DEFAULTS = {
-  theme: 'nacht', bg: '', accent: '', anim: 'radar', speed: 1, intensity: 1,
+  theme: 'abend', bg: '', accent: '', anim: 'himmel', speed: 1, intensity: 1,
   iconSize: 'm', scale: 'normal', glass: true, seconds: true,
 };
 const KEY = 'kommandozentrale.einstellungen';
@@ -33,6 +34,8 @@ export function loadSettings() {
 }
 export function sanitize(raw) {
   const s = { ...DEFAULTS };
+  // v2: freundlicher Abendhimmel statt Radar – alte Vorgabe (Nachtblau + Radar) einmal umstellen
+  if (raw.v !== 2) { if (!raw.theme || raw.theme === 'nacht') raw = { ...raw, theme: 'abend', bg: '', accent: '' }; if (!raw.anim || raw.anim === 'radar') raw = { ...raw, anim: 'himmel' }; }
   if (PRESETS[raw.theme]) s.theme = raw.theme;
   if (isHex(raw.bg)) s.bg = raw.bg.toLowerCase();
   if (isHex(raw.accent)) s.accent = raw.accent.toLowerCase();
@@ -44,7 +47,7 @@ export function sanitize(raw) {
   if (typeof raw.seconds === 'boolean') s.seconds = raw.seconds;
   return s;
 }
-export function saveSettings(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* privat-modus */ } }
+export function saveSettings(s) { try { localStorage.setItem(KEY, JSON.stringify({ ...s, v: 2 })); } catch { /* privat-modus */ } }
 export function clearSettings() { try { localStorage.removeItem(KEY); } catch { /* egal */ } }
 
 // ---------- Farben ----------
@@ -65,7 +68,7 @@ function ensureContrast(c, bg, ratio) {
 
 /** Berechnet aus den Einstellungen alle CSS-Variablen und die Farben für den Hintergrund. */
 export function theme(s) {
-  const p = PRESETS[s.theme] || PRESETS.nacht;
+  const p = PRESETS[s.theme] || PRESETS.abend;
   const raw = s.bg || p.bg, accent = s.accent || p.accent;
   const light = lum(raw) > 0.3;
   // Grundfarbe so weit aufhellen/abdunkeln, dass Text darauf sicher lesbar bleibt
@@ -125,7 +128,7 @@ export function settingsBody(s) {
   </section>
   <section class="set-group"><h3>Hintergrund</h3>
     ${seg('anim', 'Animation', s.anim)}
-    ${seg('speed', 'Tempo des Radars', String(s.speed))}
+    ${seg('speed', 'Tempo', String(s.speed))}
     ${seg('intensity', 'Stärke', String(s.intensity))}
   </section>
   <section class="set-group"><h3>Darstellung</h3>
@@ -148,5 +151,5 @@ export function readField(s, el) {
   else if (el.name === 'bg' || el.name === 'accent') n[el.name] = el.value.toLowerCase();
   else if (el.type === 'checkbox') n[el.name] = el.checked;
   else if (el.name in CHOICES) n[el.name] = el.name === 'speed' || el.name === 'intensity' ? +el.value : el.value;
-  return sanitize(n);
+  return sanitize({ ...n, v: 2 });
 }

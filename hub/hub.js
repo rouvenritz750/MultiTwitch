@@ -523,7 +523,7 @@ function renderSettings(w, focusSel) {
 }
 function syncSettings(w) {
   const f = $('.settings', w.el); if (!f) return;
-  $('[data-field="speed"]', f).disabled = settings.anim !== 'radar';
+  $('[data-field="speed"]', f).disabled = !['radar', 'himmel'].includes(settings.anim);
   $('[data-field="intensity"]', f).disabled = settings.anim === 'calm' || settings.anim === 'off';
 }
 function wireSettings(w) {

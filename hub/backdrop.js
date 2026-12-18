@@ -1,5 +1,5 @@
 // Hintergrund der Kommandozentrale (2D-Canvas): Verlauf, Raster, Radarringe, Punkte-Globus und Radar-Schwenk.
-// Modi: 'radar' (animiert), 'grid' (nur Raster), 'calm' (nur Verlauf), 'off' (einfarbig).
+// Modi: 'himmel' (Abendhimmel mit Sternen, ziehenden Wolken und Hügeln, animiert), 'radar' (animiert), 'grid' (nur Raster), 'calm' (nur Verlauf), 'off' (einfarbig).
 // Hält an, wenn der Tab verborgen ist, und bleibt bei prefers-reduced-motion stehen.
 import { mix, rgba } from './settings.js';
 
@@ -15,9 +15,11 @@ export function createBackdrop(canvas) {
   }
   for (let lat = -60; lat <= 60; lat += 30) for (let i = 0; i < 120; i++) grid.push(lat * D, i / 120 * TAU);
   for (let lo = 0; lo < 360; lo += 30) for (let la = -88; la <= 88; la += 3) grid.push(la * D, lo * D);
+  const stars = Array.from({ length: 140 }, () => ({ x: Math.random(), y: Math.random() ** 1.6 * 0.62, r: 0.4 + Math.random() * 1.1, p: Math.random() * TAU, f: 0.6 + Math.random() * 1.6 }));
+  const clouds = Array.from({ length: 7 }, (_, i) => ({ x: Math.random(), y: 0.16 + Math.random() * 0.46, w: 0.22 + Math.random() * 0.3, v: 0.004 + Math.random() * 0.007, a: 0.05 + Math.random() * 0.07, s: i }));
   const blips = Array.from({ length: 9 }, () => ({ a: Math.random() * TAU, r: 0.35 + Math.random() * 0.6 }));
 
-  let o = { base: '#071722', accent: '#4fd8ff', light: false, blip: '#ffb23e', mode: 'radar', speed: 1, intensity: 1 };
+  let o = { base: '#1c1838', accent: '#ffb38a', light: false, blip: '#ffb23e', mode: 'himmel', speed: 1, intensity: 1 };
   let W = 0, H = 0, dpr = 1, cx = 0, cy = 0, R = 0, layer = null, raf = 0, last = 0, clock = 0, prev = performance.now();
 
   function build() {
@@ -32,6 +34,7 @@ export function createBackdrop(canvas) {
     const g = layer.getContext('2d'); g.scale(dpr, dpr);
     const k = o.intensity, ac = o.accent;
     if (o.mode === 'off') { g.fillStyle = o.base; g.fillRect(0, 0, W, H); return; }
+    if (o.mode === 'himmel') { himmelBild(g); return; }
     const bg = g.createRadialGradient(cx, cy, R * 0.2, cx, cy, Math.max(W, H));
     if (o.light) { bg.addColorStop(0, mix(o.base, '#ffffff', 0.55)); bg.addColorStop(0.5, o.base); bg.addColorStop(1, mix(o.base, '#000000', 0.08)); }
     else { bg.addColorStop(0, mix(mix(o.base, '#ffffff', 0.05), ac, 0.08)); bg.addColorStop(0.45, o.base); bg.addColorStop(1, mix(o.base, '#000000', 0.6)); }
@@ -59,6 +62,57 @@ export function createBackdrop(canvas) {
     }
   }
 
+  // ---------- Abendhimmel ----------
+  // Farben aus der Grundfarbe (oben) und der Akzentfarbe (warmes Leuchten am Horizont)
+  function himmelFarben() {
+    const b = o.base, ac = o.accent;
+    if (o.light) return { top: mix(b, '#9cc8f0', 0.55), mid: mix(b, '#ffffff', 0.35), low: mix(ac, '#ffe2c8', 0.65), glow: mix(ac, '#fff3c4', 0.5), hill1: mix(b, '#7aa08a', 0.55), hill2: mix(b, '#5d8a73', 0.7) };
+    return { top: mix(b, '#000000', 0.25), mid: mix(b, '#6b3f86', 0.45), low: mix(mix(b, '#c2577a', 0.6), ac, 0.25), glow: ac, hill1: mix(b, '#3a2350', 0.5), hill2: mix(b, '#000000', 0.15) };
+  }
+  function huegel(g, y0, amp, f1, f2, ph, farbe) {
+    g.fillStyle = farbe; g.beginPath(); g.moveTo(0, H);
+    for (let x = 0; x <= W + 8; x += 8) g.lineTo(x, y0 - amp * (0.6 * Math.sin(x / W * f1 + ph) + 0.4 * Math.sin(x / W * f2 + ph * 2.3)));
+    g.lineTo(W, H); g.closePath(); g.fill();
+  }
+  function himmelBild(g) {
+    const c = himmelFarben(), k = o.intensity;
+    const v = g.createLinearGradient(0, 0, 0, H);
+    v.addColorStop(0, c.top); v.addColorStop(0.5, c.mid); v.addColorStop(0.86, c.low); v.addColorStop(1, mix(c.low, c.glow, 0.5));
+    g.fillStyle = v; g.fillRect(0, 0, W, H);
+    // weiches Leuchten der untergegangenen Sonne
+    const sx = W * 0.62, sy = H * 0.9;
+    const sun = g.createRadialGradient(sx, sy, 0, sx, sy, Math.max(W, H) * 0.55);
+    sun.addColorStop(0, rgba(c.glow, (o.light ? 0.55 : 0.42) * Math.min(1.3, k))); sun.addColorStop(0.35, rgba(c.glow, 0.12 * k)); sun.addColorStop(1, rgba(c.glow, 0));
+    g.fillStyle = sun; g.fillRect(0, 0, W, H);
+    // zwei Hügelketten am Horizont
+    huegel(g, H * 0.9, H * 0.035, 5.2, 11, 0.7, rgba(c.hill1, o.light ? 0.55 : 0.75));
+    huegel(g, H * 0.955, H * 0.03, 3.6, 8.5, 2.1, rgba(c.hill2, o.light ? 0.7 : 0.92));
+  }
+  function himmelZeichnen(t) {
+    const k = o.intensity;
+    if (!o.light) {
+      ctx.fillStyle = '#fff8ec';
+      for (const st of stars) {
+        ctx.globalAlpha = Math.min(1, (0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * st.f + st.p))) * (1 - st.y * 1.2) * k);
+        ctx.beginPath(); ctx.arc(st.x * W, st.y * H, st.r, 0, TAU); ctx.fill();
+      }
+    }
+    // weiche Wolken, die langsam vorbeiziehen
+    for (const cl of clouds) {
+      const w = cl.w * Math.max(W, 420), x = ((cl.x + t * cl.v) % 1.6 - 0.3) * W, y = cl.y * H;
+      ctx.globalAlpha = Math.min(1, cl.a * k * (o.light ? 2.2 : 1));
+      ctx.fillStyle = o.light ? '#ffffff' : '#ffd9e6';
+      // alle Teile als EIN Pfad füllen, damit sich Überlappungen nicht abzeichnen
+      ctx.beginPath();
+      for (let j = 0; j < 5; j++) {
+        const dx = (j - 2) * w * 0.18, dy = Math.sin(j * 1.7 + cl.s) * w * 0.035, r = w * (0.16 + 0.06 * Math.cos(j * 2.1 + cl.s));
+        ctx.moveTo(x + dx + r * 1.4, y + dy); ctx.ellipse(x + dx, y + dy, r * 1.4, r * 0.55, 0, 0, TAU);
+      }
+      ctx.fill('nonzero');
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function sphere(arr, rot, size, alphaMul, color) {
     const tilt = 0.38, ct = Math.cos(tilt), st = Math.sin(tilt);
     ctx.fillStyle = color;
@@ -76,6 +130,7 @@ export function createBackdrop(canvas) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalAlpha = 1;
     ctx.drawImage(layer, 0, 0, W, H);
+    if (o.mode === 'himmel') { himmelZeichnen(t); return; }
     if (o.mode !== 'radar') return;
     const k = o.intensity, ac = o.accent, L = o.light ? 1.6 : 1;
     const glow = ctx.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * 1.12);
@@ -113,7 +168,7 @@ export function createBackdrop(canvas) {
     clock += Math.min(0.1, (now - prev) / 1000) * o.speed; prev = now; last = now;
     draw(clock);
   }
-  const animated = () => o.mode === 'radar' && !still.matches && !document.hidden;
+  const animated = () => (o.mode === 'radar' || o.mode === 'himmel') && !still.matches && !document.hidden;
   function run() {
     cancelAnimationFrame(raf); raf = 0;
     if (animated()) { prev = performance.now(); raf = requestAnimationFrame(loop); }
