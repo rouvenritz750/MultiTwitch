@@ -8,6 +8,7 @@ export const MODULE = {
   zentrale: {
     name: 'Kommandozentrale', pfade: ['index.html', 'hub/', 'versionen.js', 'shared/agent.js', 'agenten/'],
     verlauf: [
+      { v: '1.10', commit: 'HASH', datum: '2026-12-18', text: 'Knopf „▶ Aufträge abarbeiten“ in jedem Agent und in der Übersicht: ein Tipp weckt Claude direkt' },
       { v: '1.9', commit: '4e15e08', datum: '2026-12-18', text: 'Rubrik-Agents: in jeder Rubrik ein ✦-Agent zum Reden (Wünsche, Fehler, Ideen → Aufträge), neue Rubrik „Agenten“ mit allen Aufträgen, Go / Testen / Live' },
       { v: '1.8', datum: '2026-12-15', text: 'Neues Spiel „Schach“ unter Spiele, neue Rubriken „Rezepte“ und „Spanisch lernen“' },
       { v: '1.7', commit: 'ae4b055', datum: '2026-12-15', text: 'Neues Spiel „Snake“ unter Spiele' },

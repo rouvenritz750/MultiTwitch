@@ -119,11 +119,49 @@ function h(tag, props, ...kids) {
 const datum = (iso) => { try { const d = new Date(iso); return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
 
 export const BESCHEID_TEXT = 'Aufträge abarbeiten';
-export function bescheidHilfe() {
-  return h('div', { class: 'bescheid' },
-    h('b', {}, 'Claude Bescheid geben'),
-    h('p', {}, 'Claude arbeitet auf Zuruf: Schreib in der Claude-App über die Sprechblase oben einen Kommentar auf die Kommandozentrale, z. B. „', BESCHEID_TEXT, '“ – oder sag es Claude direkt im Chat. Dann werden alle neuen Aufträge und Gos aus allen Rubriken auf einmal erledigt.'),
-    h('button', { class: 'ag-btn leise', type: 'button', onclick: async (e) => { try { await navigator.clipboard.writeText(BESCHEID_TEXT); e.target.textContent = 'Kopiert ✓'; } catch { e.target.textContent = 'Kopieren nicht möglich'; } } }, 'Text kopieren'));
+
+// „▶ Aufträge abarbeiten“: schickt Claude (der Entwicklungs-Sitzung) direkt eine Nachricht über die
+// Kommentar-Funktion der Seite – das weckt Claude, ohne dass im Chat etwas geschrieben werden muss.
+// Der Faden wird wiederverwendet (Dokument _claude), damit nicht für jeden Tipp ein neuer entsteht.
+let kommentareP = null;
+const kommentare = () => (kommentareP ||= use('comments'));
+function zusammenfassung(sp) {
+  const n = {}; for (const a of sp?.auftraege() || []) n[a.status] = (n[a.status] || 0) + 1;
+  const teile = ['neu', 'zurueck', 'go', 'ok', 'bereit', 'test'].filter(k => n[k]).map(k => `${k}: ${n[k]}`);
+  return teile.length ? teile.join(', ') : 'keine offenen';
+}
+const losInfos = new Set();
+let letzteInfo = null; // bleibt nach dem Neuzeichnen der Liste kurz stehen
+export async function claudeLos(knopf, ankerEl, info) {
+  const anzeige = (t) => { letzteInfo = { t, z: Date.now() }; info.textContent = t; for (const el of losInfos) if (el.isConnected) el.textContent = t; };
+  knopf.disabled = true; anzeige('Sende an Claude …');
+  try {
+    const c = await kommentare();
+    if (!c || typeof c.sendToClaude !== 'function') { anzeige('Von hier aus geht das leider nicht – schreib Claude im Chat „' + BESCHEID_TEXT + '“.'); return; }
+    const kann = await c.canSendToClaude().catch(() => 'off');
+    if (kann !== 'available') { anzeige(kann === 'no_session' ? 'Claude ist gerade nicht erreichbar (keine Sitzung offen). Schreib „' + BESCHEID_TEXT + '“ im Chat, sobald sie wieder da ist.' : 'Von hier aus geht das gerade nicht – schreib Claude im Chat „' + BESCHEID_TEXT + '“.'); return; }
+    const sp = await speicher();
+    const text = `${BESCHEID_TEXT} (${TEST ? 'TEST' : 'LIVE'} · Stand: ${zusammenfassung(sp)})`;
+    const alt = sp?.stand.docs.get('_claude')?.threadId;
+    let res = null;
+    if (alt) { try { res = await c.sendToClaude({ threadId: alt, text }); } catch (e) { if (!['reply_limit', 'not_found', 'invalid'].includes(e?.code)) throw e; } }
+    if (!res) res = await c.sendToClaude({ anchor: await c.anchorFor(ankerEl), text });
+    if (sp && res?.threadId) sp.schreib('_claude', { threadId: res.threadId, zuletzt: jetzt() }).catch(() => {});
+    anzeige('✓ Claude legt los. Die Antwort kommt als Kommentar, die Vorschläge erscheinen hier bei den Aufträgen.');
+  } catch (e) {
+    const c = e?.code;
+    anzeige(c === 'consent_required' ? 'Bitte einmal erlauben, dass die Seite für dich kommentieren darf, dann nochmal tippen.'
+      : c === 'rate_limited' ? 'Gerade zu viele Anfragen – gleich nochmal.'
+      : c === 'claude_unavailable' ? 'Claude ist gerade nicht erreichbar – später nochmal tippen.'
+      : 'Das hat nicht geklappt – nochmal tippen oder im Chat „' + BESCHEID_TEXT + '“ schreiben.');
+  } finally { knopf.disabled = false; }
+}
+export function losKnopf(ankerEl) {
+  const info = h('p', { class: 'los-info' }, letzteInfo && Date.now() - letzteInfo.z < 180000 ? letzteInfo.t : 'Ein Tipp – Claude arbeitet alle neuen Aufträge, Gos und Freigaben aus allen Rubriken ab.');
+  losInfos.add(info);
+  const knopf = h('button', { class: 'ag-btn los', type: 'button' }, '▶ Aufträge abarbeiten');
+  knopf.onclick = () => claudeLos(knopf, ankerEl(), info);
+  return h('div', { class: 'bescheid' }, knopf, info);
 }
 
 // Karte eines Auftrags mit den passenden Knöpfen (für Widget und Übersicht)
@@ -189,7 +227,8 @@ export const CSS = `
 .ag-zeit { display: block; color: var(--ag-dim); font-size: 12px; margin-top: 4px; }
 .ag-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .bescheid { background: #1c2230; border: 1px dashed var(--ag-linie); border-radius: 14px; padding: 12px 14px; margin: 12px 0; }
-.bescheid p { margin: 6px 0 10px; color: #cfd6e2; }
+.bescheid .los { width: 100%; background: #ffd75e; font-size: 16px; min-height: 48px; }
+.los-info { margin: 8px 0 0; color: #cfd6e2; font-size: 14px; }
 `;
 
 // ---------- Widget ----------
@@ -241,7 +280,7 @@ Deine Aufgabe:
 - Daraus klare Aufträge für die Entwicklung formulieren: was genau sich ändern soll, wo, wie es sich anfühlen soll, bei Fehlern: wann und wie er auftritt.
 - Einen Auftrag legst du mit dem Werkzeug auftrag_anlegen an, sobald klar ist, was gewünscht ist und der Nutzer einverstanden ist (bei eindeutigen Wünschen darfst du ihn direkt anlegen und sagst das). Mehrere unabhängige Wünsche = mehrere Aufträge.
 - Will der Nutzer einen bestehenden Auftrag ändern oder ergänzen, nutze auftrag_ergaenzen.
-- Du programmierst NICHT selbst und änderst nichts an der App. Ablauf: Auftrag → Claude arbeitet ihn auf Zuruf aus (der Nutzer gibt Bescheid, z. B. per Kommentar „Aufträge abarbeiten“ auf die Kommandozentrale) → Vorschlag erscheint hier mit „Go“ → nach Go kommt alles gesammelt auf den TEST-Server → nach dem Testen geht es live.
+- Du programmierst NICHT selbst und änderst nichts an der App. Ablauf: Auftrag → Claude arbeitet ihn auf Zuruf aus (der Nutzer tippt dafür im Tab „Aufträge“ auf „▶ Aufträge abarbeiten“) → Vorschlag erscheint hier mit „Go“ → nach Go kommt alles gesammelt auf den TEST-Server → nach dem Testen geht es live.
 - Erfinde keine Funktionen, die es nicht gibt; wenn du etwas über die App nicht weißt, sag das und frag nach.
 
 Offene Aufträge dieser Rubrik:
@@ -344,11 +383,11 @@ function starteWidget() {
     } else {
       const liste = auftraege();
       const offenL = liste.filter(a => OFFEN.includes(a.status)), fertig = liste.filter(a => !OFFEN.includes(a.status));
+      inhalt.append(losKnopf(() => host));
       if (!liste.length) inhalt.append(h('p', { class: 'leer' }, 'Noch keine Aufträge. Erzähl im Chat, was du dir wünschst.'));
       const reihen = ['bereit', 'test', 'go', 'ok', 'arbeit', 'zurueck', 'neu'];
       offenL.sort((a, b) => reihen.indexOf(a.status) - reihen.indexOf(b.status));
       for (const a of offenL) inhalt.append(auftragKarte(sp, a));
-      if (offenL.some(a => ['neu', 'zurueck', 'go', 'ok'].includes(a.status))) inhalt.append(bescheidHilfe());
       if (fertig.length) {
         const d = h('details', {}, h('summary', { class: 'gruppe' }, `Erledigt (${fertig.length})`));
         for (const a of fertig) d.append(auftragKarte(sp, a));

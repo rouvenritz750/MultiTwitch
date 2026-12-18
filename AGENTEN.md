@@ -10,7 +10,9 @@ Dokumente:
 
 Status: `neu` / `zurueck` → (Claude) `arbeit` → `bereit` (+ `vorschlag`) → Nutzer: `go` → (Claude) `test` → Nutzer: `ok` → (Claude, nach Freigabe) `live`.
 
-Auf Zuruf („Aufträge abarbeiten“, auch als Kommentar auf der Kommandozentrale):
+Auf Zuruf: Knopf „▶ Aufträge abarbeiten“ (Widget-Tab Aufträge, Übersicht) schickt per comments.sendToClaude
+einen Kommentar „Aufträge abarbeiten (LIVE|TEST · Stand: …)“, der diese Sitzung weckt (Faden-ID in agent/_claude).
+Antwort kurz per reply_comment im Faden; ebenso „Aufträge abarbeiten“ im Chat:
 1. `agent` auf LIVE und TEST lesen.
 2. `neu`/`zurueck`: je Rubrik ausarbeiten (parallele Agents, je eigener Zweig/Worktree, noch nicht veröffentlichen),
    Status `bereit` + `vorschlag` (kurz, verständlich, was sich ändert) + Notiz `von:'claude'` zurückschreiben.

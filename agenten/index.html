@@ -35,7 +35,7 @@
   <div id="ziel"><p class="leer">Verbinde mit dem Online-Speicher …</p></div>
 </main>
 <script type="module">
-import { speicher, rubriken, rubrikVon, auftragKarte, bescheidHilfe, STATUS, OFFEN, CSS } from '../shared/agent.js';
+import { speicher, rubriken, rubrikVon, auftragKarte, losKnopf, STATUS, OFFEN, CSS } from '../shared/agent.js';
 import { TEST } from '../versionen.js';
 
 const $ = (s) => document.querySelector(s);
@@ -77,7 +77,7 @@ function zeichne() {
   for (const r of rs) if (alle.some(a => a.rubrik === r.id)) f.append(chip(r.id, r.title));
 
   const liste = alle.filter(a => filter === 'alle' || a.rubrik === filter);
-  box.replaceChildren();
+  box.replaceChildren(losKnopf(() => document.querySelector('h1')));
   if (!liste.length) { box.append(h('p', { class: 'leer' }, 'Noch keine Aufträge. Öffne eine Rubrik und tippe auf ✦, um mit ihrem Agent zu reden.')); return; }
   for (const [st, titel] of GRUPPEN) {
     const g = liste.filter(a => a.status === st);
@@ -88,7 +88,6 @@ function zeichne() {
     box.append(kopf);
     for (const a of g) box.append(auftragKarte(sp, a, { mitRubrik: true }));
   }
-  if (liste.some(a => ['neu', 'zurueck', 'go', 'ok'].includes(a.status))) box.append(bescheidHilfe());
   const fertig = liste.filter(a => !OFFEN.includes(a.status));
   if (fertig.length) {
     const d = h('details', {}, h('summary', { class: 'gruppe' }, `Erledigt (${fertig.length})`));
