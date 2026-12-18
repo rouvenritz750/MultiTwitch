@@ -20,3 +20,7 @@ Antwort kurz per reply_comment im Faden; ebenso „Aufträge abarbeiten“ im Ch
 3. `go`: alle fertigen Zweige zusammenführen, Versionen erhöhen, gesammelt auf TEST, Status `test`.
 4. `ok`: gesammelt live stellen (Nutzer hat mit „Passt“ freigegeben), Status `live`.
 Beim Zurückschreiben immer das ganze Dokument schreiben (vorher lesen), `geaendert` setzen.
+
+Fortschritt: Während der Arbeit an einem Auftrag `taetigkeit` (kurzer Satz, was gerade passiert),
+`fortschritt` (0–100, grobe Schätzung) und `taetigkeitZeit` (ISO) setzen; die Seiten zeigen das als
+Fortschrittsbalken (Status `arbeit`, und `go` während des Hochladens). Bei jedem Schritt aktualisieren.

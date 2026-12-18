@@ -35,7 +35,7 @@
   <div id="ziel"><p class="leer">Verbinde mit dem Online-Speicher …</p></div>
 </main>
 <script type="module">
-import { speicher, rubriken, rubrikVon, auftragKarte, losKnopf, STATUS, OFFEN, CSS } from '../shared/agent.js';
+import { speicher, rubriken, rubrikVon, auftragKarte, losKnopf, arbeitAnzeige, STATUS, OFFEN, CSS } from '../shared/agent.js';
 import { TEST } from '../versionen.js';
 
 const $ = (s) => document.querySelector(s);
@@ -53,7 +53,7 @@ let filter = 'alle', sp = null;
 const REIHE = ['bereit', 'test', 'go', 'ok', 'arbeit', 'zurueck', 'neu'];
 const GRUPPEN = [
   ['bereit', 'Warten auf dein Go'], ['test', 'Auf TEST – bitte testen'], ['go', 'Go gegeben'], ['ok', 'Getestet – warten auf Live'],
-  ['arbeit', 'In Arbeit'], ['zurueck', 'Änderung gewünscht'], ['neu', 'Neu – warten auf Claude'],
+['zurueck', 'Änderung gewünscht'], ['neu', 'Neu – warten auf Claude'],
 ];
 
 function zeichne() {
@@ -78,6 +78,12 @@ function zeichne() {
 
   const liste = alle.filter(a => filter === 'alle' || a.rubrik === filter);
   box.replaceChildren(losKnopf(() => document.querySelector('h1')));
+  // Was die Agents gerade tun
+  const aktiv = alle.filter(a => a.status === 'arbeit' || (a.status === 'go' && a.taetigkeit));
+  if (aktiv.length) {
+    box.append(h('div', { class: 'gruppe' }, `Gerade in Arbeit (${aktiv.length})`));
+    for (const a of aktiv) box.append(h('div', { class: 'ag-auftrag', style: '--st:#c58cff' }, h('div', { class: 'ag-kopf' }, h('span', { class: 'ag-rubrik' }, rubrikVon(a.rubrik).title), h('b', {}, a.titel)), arbeitAnzeige(a) || h('p', { class: 'ag-text' }, 'Claude arbeitet daran …')));
+  }
   if (!liste.length) { box.append(h('p', { class: 'leer' }, 'Noch keine Aufträge. Öffne eine Rubrik und tippe auf ✦, um mit ihrem Agent zu reden.')); return; }
   for (const [st, titel] of GRUPPEN) {
     const g = liste.filter(a => a.status === st);
