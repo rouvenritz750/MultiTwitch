@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agenten</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0f1115; color: #e9ecf2; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    padding: calc(14px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left)); }
+  main { max-width: 760px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+  header a { color: #8fb8ff; text-decoration: none; font-weight: 600; }
+  h1 { font-size: 24px; margin: 0; flex: 1; }
+  .unter { color: #9aa3b2; margin: 0 0 14px; }
+  .leiste { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 16px; }
+  .chip { font: inherit; font-size: 14px; border: 1px solid #323743; background: #181b21; color: #e9ecf2; border-radius: 99px; padding: 6px 12px; cursor: pointer; }
+  .chip[aria-pressed="true"] { background: #8fb8ff; color: #0d1118; border-color: #8fb8ff; font-weight: 600; }
+  .zahlen { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 0 0 16px; }
+  .zahl { background: #181b21; border: 1px solid #323743; border-radius: 14px; padding: 10px 12px; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+  .zahl b { display: block; font-size: 22px; }
+  .zahl span { color: #9aa3b2; font-size: 13px; }
+  .gruppe { color: #9aa3b2; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin: 18px 0 8px; display: flex; align-items: center; gap: 10px; }
+  .gruppe button { margin-left: auto; }
+  .leer { color: #9aa3b2; text-align: center; margin: 30px 0; }
+  #ziel { display: block; }
+</style>
+</head>
+<body>
+<main>
+  <header><a href="../index.html">‹ Zentrale</a><h1>Agenten</h1></header>
+  <p class="unter">Alle Aufträge aus allen Rubriken. Jede Rubrik hat unten rechts ihren eigenen ✦-Agent zum Reden.</p>
+  <div class="zahlen" id="zahlen"></div>
+  <div class="leiste" id="filter"></div>
+  <div id="ziel"><p class="leer">Verbinde mit dem Online-Speicher …</p></div>
+</main>
+<script type="module">
+import { speicher, rubriken, rubrikVon, auftragKarte, bescheidHilfe, STATUS, OFFEN, CSS } from '../shared/agent.js';
+import { TEST } from '../versionen.js';
+
+const $ = (s) => document.querySelector(s);
+const h = (tag, props, ...kids) => { const el = document.createElement(tag); for (const [k, v] of Object.entries(props || {})) { if (v == null || v === false) continue; if (k === 'class') el.className = v; else if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v === true ? '' : v); } for (const c of kids.flat(Infinity)) if (c != null && c !== false) el.append(c instanceof Node ? c : String(c)); return el; };
+
+// Karten im Schatten-DOM, damit sie genauso aussehen wie im Rubrik-Agent
+const host = $('#ziel');
+const root = host.attachShadow({ mode: 'open' });
+root.append(h('style', {}, CSS + `.ag-root{display:block} .gruppe{color:#9aa3b2;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin:18px 0 8px;display:flex;align-items:center;gap:10px} .gruppe .ag-btn{margin-left:auto} .leer{color:#9aa3b2;text-align:center;margin:30px 0}`));
+const box = h('div', { class: 'ag-root' }, h('p', { class: 'leer' }, 'Verbinde mit dem Online-Speicher …'));
+root.append(box);
+if (TEST) document.title = 'Agenten (TEST)';
+
+let filter = 'alle', sp = null;
+const REIHE = ['bereit', 'test', 'go', 'ok', 'arbeit', 'zurueck', 'neu'];
+const GRUPPEN = [
+  ['bereit', 'Warten auf dein Go'], ['test', 'Auf TEST – bitte testen'], ['go', 'Go gegeben'], ['ok', 'Getestet – warten auf Live'],
+  ['arbeit', 'In Arbeit'], ['zurueck', 'Änderung gewünscht'], ['neu', 'Neu – warten auf Claude'],
+];
+
+function zeichne() {
+  if (!sp) return;
+  const alle = sp.auftraege();
+  const rs = rubriken();
+  // Zahlen je Rubrik (nur Rubriken mit offenen Aufträgen + Gesamt)
+  const zahlen = $('#zahlen'); zahlen.replaceChildren();
+  const offenAlle = alle.filter(a => OFFEN.includes(a.status));
+  const warten = offenAlle.filter(a => ['bereit', 'test'].includes(a.status)).length;
+  zahlen.append(h('button', { class: 'zahl', type: 'button', onclick: () => { filter = 'alle'; zeichne(); } }, h('b', {}, String(offenAlle.length)), h('span', {}, `offen · ${warten} warten auf dich`)));
+  for (const r of rs) {
+    const n = offenAlle.filter(a => a.rubrik === r.id);
+    if (!n.length) continue;
+    zahlen.append(h('button', { class: 'zahl', type: 'button', style: `border-left:4px solid ${r.color || '#8fb8ff'}`, onclick: () => { filter = r.id; zeichne(); } }, h('b', {}, String(n.length)), h('span', {}, r.title)));
+  }
+  // Filter
+  const f = $('#filter'); f.replaceChildren();
+  const chip = (id, text) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(filter === id), onclick: () => { filter = id; zeichne(); } }, text);
+  f.append(chip('alle', 'Alle Rubriken'));
+  for (const r of rs) if (alle.some(a => a.rubrik === r.id)) f.append(chip(r.id, r.title));
+
+  const liste = alle.filter(a => filter === 'alle' || a.rubrik === filter);
+  box.replaceChildren();
+  if (!liste.length) { box.append(h('p', { class: 'leer' }, 'Noch keine Aufträge. Öffne eine Rubrik und tippe auf ✦, um mit ihrem Agent zu reden.')); return; }
+  for (const [st, titel] of GRUPPEN) {
+    const g = liste.filter(a => a.status === st);
+    if (!g.length) continue;
+    const kopf = h('div', { class: 'gruppe' }, `${titel} (${g.length})`);
+    if (st === 'bereit' && g.length > 1) kopf.append(h('button', { class: 'ag-btn go', type: 'button', onclick: async (e) => { e.target.disabled = true; for (const a of g) await sp.setzeStatus(a.id, 'go'); } }, 'Alle Go'));
+    if (st === 'test' && g.length > 1) kopf.append(h('button', { class: 'ag-btn go', type: 'button', onclick: async (e) => { e.target.disabled = true; for (const a of g) await sp.setzeStatus(a.id, 'ok'); } }, 'Alle passen'));
+    box.append(kopf);
+    for (const a of g) box.append(auftragKarte(sp, a, { mitRubrik: true }));
+  }
+  if (liste.some(a => ['neu', 'zurueck', 'go', 'ok'].includes(a.status))) box.append(bescheidHilfe());
+  const fertig = liste.filter(a => !OFFEN.includes(a.status));
+  if (fertig.length) {
+    const d = h('details', {}, h('summary', { class: 'gruppe' }, `Erledigt (${fertig.length})`));
+    for (const a of fertig) d.append(auftragKarte(sp, a, { mitRubrik: true }));
+    box.append(d);
+  }
+}
+
+speicher().then((s) => {
+  if (!s) { box.replaceChildren(h('p', { class: 'leer' }, 'Der Online-Speicher ist hier nicht erreichbar.')); return; }
+  sp = s; s.abo(zeichne);
+});
+</script>
+<script type="module" src="../shared/agent.js" data-rubrik="zentrale"></script>
+</body>
+</html>

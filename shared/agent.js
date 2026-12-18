@@ -1,0 +1,425 @@
+// Rubrik-Agent: ein Chat pro Rubrik (Claude in der Seite) + Auftragsliste mit Go / Test / Live.
+//
+// Einbinden (ganze Seiten mit Online-Speicher, also open:'page'):
+//   <script type="module" src="../shared/agent.js" data-rubrik="spanisch"></script>
+// Die Seite bekommt einen kleinen, verschiebbaren ✦-Knopf; er öffnet Chat und Aufträge dieser Rubrik.
+//
+// Speicher: Sammlung "agent" im Online-Speicher
+//   chat_<rubrik>          { verlauf: [{ r: 'du'|'agent', t, z }] }      – Gesprächsverlauf (gekürzt)
+//   a_<rubrik>_<zeit>      Auftrag { rubrik, titel, beschreibung, status, vorschlag?, notizen:[{z,t}], erstellt, geaendert }
+// Status-Ablauf:
+//   neu → (Claude arbeitet aus) arbeit → bereit (wartet auf Go) → go → test (auf TEST) → ok (getestet) → live
+//   zurueck = du willst Änderungen (Notiz) · verworfen
+// Claude (die Entwicklung) liest die Aufträge auf Zuruf („Aufträge abarbeiten“) und schreibt Status + Vorschlag zurück.
+
+import { MODULE, TEST } from '../versionen.js';
+import { SECTIONS } from '../hub/sections.js';
+
+export const COL = 'agent';
+export const STATUS = {
+  neu: { text: 'Neu – wartet auf Claude', farbe: '#7aa7ff' },
+  zurueck: { text: 'Änderung gewünscht – wartet auf Claude', farbe: '#7aa7ff' },
+  arbeit: { text: 'Claude arbeitet daran', farbe: '#c58cff' },
+  bereit: { text: 'Vorschlag fertig – wartet auf dein Go', farbe: '#ffb23e' },
+  go: { text: 'Go – kommt mit der nächsten Runde auf TEST', farbe: '#ffd75e' },
+  test: { text: 'Auf TEST – bitte ausprobieren', farbe: '#3ee0c1' },
+  ok: { text: 'Getestet – wartet auf Live', farbe: '#7bd88f' },
+  live: { text: 'Live', farbe: '#6b7a6b' },
+  verworfen: { text: 'Verworfen', farbe: '#6b6b6b' },
+};
+export const OFFEN = ['neu', 'zurueck', 'arbeit', 'bereit', 'go', 'test', 'ok'];
+
+// alle Rubriken (inkl. Einträge in Ordnern) + die Kommandozentrale selbst
+export function rubriken() {
+  const out = [{ id: 'zentrale', title: 'Kommandozentrale', info: 'Startseite mit Desktop, Startmenü, Fenstern und Einstellungen.', color: '#8fb8ff' }];
+  for (const s of SECTIONS) {
+    if (s.items) for (const it of s.items) out.push({ id: it.id, title: it.title, info: it.info || '', color: it.color, ordner: s.title });
+    else out.push({ id: s.id, title: s.title, info: s.info || '', color: s.color });
+  }
+  return out;
+}
+export const rubrikVon = (id) => rubriken().find(r => r.id === id) || { id, title: id, info: '', color: '#8fb8ff' };
+
+const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
+const jetzt = () => new Date().toISOString();
+const use = (name) => (window.claude?.use ? Promise.resolve().then(() => window.claude.use(name)).catch(() => null) : Promise.resolve(null));
+
+// ---------- Speicher (gemeinsam für Widget und Übersicht) ----------
+let speicherP = null;
+export function speicher() {
+  if (speicherP) return speicherP;
+  speicherP = (async () => {
+    const db = await use('db');
+    if (!db) return null;
+    let col;
+    try { col = db.collection(COL); } catch { return null; }
+    const hoerer = new Set();
+    const stand = { geladen: false, docs: new Map() };
+    col.onSnapshot((snap) => {
+      const m = new Map();
+      // Kopie: Daten aus dem Online-Speicher sind eingefroren
+      for (const d of snap.docs) m.set(d.id, clone(d.data()));
+      stand.docs = m;
+      if (!snap.metadata?.fromCache) stand.geladen = true;
+      for (const f of hoerer) { try { f(stand); } catch (e) { console.warn('agent:', e); } }
+    }, (err) => console.warn('agent: onSnapshot', err?.code));
+    const schreib = async (id, data) => {
+      try { await col.doc(id).set(clone(data)); }
+      catch (e) {
+        if (e?.code === 'unavailable') { await new Promise(r => setTimeout(r, 900)); return col.doc(id).set(clone(data)); }
+        throw e;
+      }
+    };
+    return {
+      stand, schreib,
+      abo(f) { hoerer.add(f); if (stand.docs.size || stand.geladen) f(stand); return () => hoerer.delete(f); },
+      auftraege(rubrik) {
+        const out = [];
+        for (const [id, d] of stand.docs) if (id.startsWith('a_') && (!rubrik || d.rubrik === rubrik)) out.push({ id, ...d });
+        return out.sort((a, b) => String(b.erstellt).localeCompare(String(a.erstellt)));
+      },
+      chat(rubrik) { return stand.docs.get('chat_' + rubrik)?.verlauf || []; },
+      async setzeStatus(id, status, notiz) {
+        const a = stand.docs.get(id); if (!a) return;
+        const n = { ...a, status, geaendert: jetzt() };
+        n.notizen = [...(a.notizen || [])];
+        if (notiz) n.notizen.push({ z: jetzt(), t: notiz, von: 'du' });
+        n.notizen.push({ z: jetzt(), t: 'Status: ' + (STATUS[status]?.text || status), von: 'system' });
+        await schreib(id, n);
+      },
+      async neuerAuftrag(rubrik, titel, beschreibung) {
+        const id = `a_${rubrik}_${Date.now().toString(36)}`;
+        await schreib(id, { rubrik, titel: String(titel).slice(0, 140), beschreibung: String(beschreibung).slice(0, 4000), status: 'neu', notizen: [], erstellt: jetzt(), geaendert: jetzt(), server: TEST ? 'test' : 'live' });
+        return id;
+      },
+      async ergaenze(id, text) {
+        const a = stand.docs.get(id); if (!a) throw new Error('Auftrag nicht gefunden');
+        const n = { ...a, geaendert: jetzt(), notizen: [...(a.notizen || []), { z: jetzt(), t: String(text).slice(0, 2000), von: 'du' }] };
+        if (['bereit', 'test', 'ok', 'live'].includes(a.status)) n.status = 'zurueck';
+        await schreib(id, n);
+      },
+      async chatSpeichern(rubrik, verlauf) { await schreib('chat_' + rubrik, { verlauf: verlauf.slice(-60) }); },
+    };
+  })();
+  return speicherP;
+}
+
+// ---------- kleine DOM-Helfer ----------
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
+  return el;
+}
+const datum = (iso) => { try { const d = new Date(iso); return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
+
+export const BESCHEID_TEXT = 'Aufträge abarbeiten';
+export function bescheidHilfe() {
+  return h('div', { class: 'bescheid' },
+    h('b', {}, 'Claude Bescheid geben'),
+    h('p', {}, 'Claude arbeitet auf Zuruf: Schreib in der Claude-App über die Sprechblase oben einen Kommentar auf die Kommandozentrale, z. B. „', BESCHEID_TEXT, '“ – oder sag es Claude direkt im Chat. Dann werden alle neuen Aufträge und Gos aus allen Rubriken auf einmal erledigt.'),
+    h('button', { class: 'ag-btn leise', type: 'button', onclick: async (e) => { try { await navigator.clipboard.writeText(BESCHEID_TEXT); e.target.textContent = 'Kopiert ✓'; } catch { e.target.textContent = 'Kopieren nicht möglich'; } } }, 'Text kopieren'));
+}
+
+// Karte eines Auftrags mit den passenden Knöpfen (für Widget und Übersicht)
+export function auftragKarte(sp, a, { mitRubrik = false, onAendern } = {}) {
+  const st = STATUS[a.status] || { text: a.status, farbe: '#888' };
+  const knoepfe = h('div', { class: 'ag-knoepfe' });
+  const frage = async (titel, platzhalter) => {
+    const t = prompt(titel + '\n\n' + platzhalter, '');
+    return t && t.trim() ? t.trim() : null;
+  };
+  const aendern = async () => {
+    if (onAendern) return onAendern(a);
+    const t = await frage('Was soll anders werden?', 'Beschreib kurz, was Claude ändern soll.');
+    if (t) await sp.setzeStatus(a.id, 'zurueck', t);
+  };
+  if (a.status === 'bereit') {
+    knoepfe.append(h('button', { class: 'ag-btn go', type: 'button', onclick: () => sp.setzeStatus(a.id, 'go') }, 'Go'),
+      h('button', { class: 'ag-btn leise', type: 'button', onclick: aendern }, 'Ändern …'));
+  } else if (a.status === 'test') {
+    knoepfe.append(h('button', { class: 'ag-btn go', type: 'button', onclick: () => sp.setzeStatus(a.id, 'ok') }, 'Passt'),
+      h('button', { class: 'ag-btn leise', type: 'button', onclick: aendern }, 'Noch nicht …'));
+  } else if (a.status === 'go') {
+    knoepfe.append(h('button', { class: 'ag-btn leise', type: 'button', onclick: () => sp.setzeStatus(a.id, 'bereit') }, 'Go zurücknehmen'));
+  } else if (['neu', 'zurueck', 'arbeit'].includes(a.status)) {
+    knoepfe.append(h('button', { class: 'ag-btn leise', type: 'button', onclick: aendern }, 'Ergänzen …'));
+  }
+  if (OFFEN.includes(a.status) && a.status !== 'ok') {
+    knoepfe.append(h('button', { class: 'ag-btn leise klein', type: 'button', onclick: () => { if (confirm('Auftrag „' + a.titel + '“ verwerfen?')) sp.setzeStatus(a.id, 'verworfen'); } }, 'Verwerfen'));
+  }
+  const notizen = (a.notizen || []).filter(n => n.von !== 'system');
+  return h('article', { class: 'ag-auftrag', style: `--st:${st.farbe}` },
+    h('div', { class: 'ag-kopf' },
+      h('span', { class: 'ag-pill' }, st.text),
+      mitRubrik ? h('span', { class: 'ag-rubrik' }, rubrikVon(a.rubrik).title) : null,
+      a.server === 'test' ? h('span', { class: 'ag-rubrik' }, 'aus TEST') : null),
+    h('h4', {}, a.titel || 'Ohne Titel'),
+    a.beschreibung ? h('p', { class: 'ag-text' }, a.beschreibung) : null,
+    a.vorschlag ? h('div', { class: 'ag-vorschlag' }, h('b', {}, 'Claudes Vorschlag'), h('p', {}, a.vorschlag)) : null,
+    notizen.length ? h('details', { class: 'ag-notizen' }, h('summary', {}, `${notizen.length} ${notizen.length === 1 ? 'Notiz' : 'Notizen'}`),
+      notizen.map(n => h('p', {}, h('small', {}, datum(n.z) + (n.von === 'claude' ? ' · Claude' : '')), ' ', n.t))) : null,
+    h('small', { class: 'ag-zeit' }, 'Erstellt ' + datum(a.erstellt) + (a.geaendert && a.geaendert !== a.erstellt ? ' · geändert ' + datum(a.geaendert) : '')),
+    knoepfe.childNodes.length ? knoepfe : null);
+}
+
+export const CSS = `
+:host, .ag-root { --ag-bg:#16181d; --ag-karte:#20232a; --ag-linie:#323743; --ag-text:#e9ecf2; --ag-dim:#9aa3b2; --ag-akzent:#8fb8ff; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ag-text); }
+* { box-sizing: border-box; }
+.ag-btn { font: inherit; font-weight: 600; border: 0; border-radius: 12px; padding: 10px 14px; background: var(--ag-akzent); color: #0d1118; cursor: pointer; min-height: 42px; }
+.ag-btn.go { background: #7bd88f; }
+.ag-btn.leise { background: transparent; color: var(--ag-text); border: 1px solid var(--ag-linie); }
+.ag-btn.klein { padding: 6px 10px; min-height: 34px; font-size: 13px; color: var(--ag-dim); }
+.ag-btn:disabled { opacity: .5; cursor: default; }
+.ag-auftrag { background: var(--ag-karte); border: 1px solid var(--ag-linie); border-left: 4px solid var(--st); border-radius: 14px; padding: 12px 14px; margin: 0 0 10px; }
+.ag-auftrag h4 { margin: 6px 0 4px; font-size: 16px; }
+.ag-kopf { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ag-pill { font-size: 12px; font-weight: 700; color: #0d1118; background: var(--st); border-radius: 99px; padding: 2px 9px; }
+.ag-rubrik { font-size: 12px; color: var(--ag-dim); border: 1px solid var(--ag-linie); border-radius: 99px; padding: 1px 8px; }
+.ag-text { margin: 0 0 6px; white-space: pre-wrap; color: #d5dae4; }
+.ag-vorschlag { background: #1a2620; border: 1px solid #2e4a38; border-radius: 10px; padding: 8px 10px; margin: 6px 0; }
+.ag-vorschlag p { margin: 4px 0 0; white-space: pre-wrap; }
+.ag-notizen { margin: 4px 0; color: var(--ag-dim); font-size: 14px; }
+.ag-notizen p { margin: 4px 0; white-space: pre-wrap; }
+.ag-zeit { display: block; color: var(--ag-dim); font-size: 12px; margin-top: 4px; }
+.ag-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.bescheid { background: #1c2230; border: 1px dashed var(--ag-linie); border-radius: 14px; padding: 12px 14px; margin: 12px 0; }
+.bescheid p { margin: 6px 0 10px; color: #cfd6e2; }
+`;
+
+// ---------- Widget ----------
+const WIDGET_CSS = `
+.fab { position: fixed; z-index: 2147483000; width: 40px; height: 40px; opacity: .88; border-radius: 50%; border: 1px solid rgba(255,255,255,.25);
+  background: rgba(22,24,29,.82); color: #ffd75e; font-size: 19px; display: grid; place-items: center; cursor: grab; touch-action: none;
+  box-shadow: 0 4px 16px rgba(0,0,0,.4); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); user-select: none; -webkit-user-select: none; }
+.fab .badge { position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; border-radius: 10px; background: #ffb23e; color: #0d1118; font: 700 12px/20px system-ui; text-align: center; padding: 0 5px; }
+.fab .badge[hidden] { display: none; }
+.panel { position: fixed; inset: 0; z-index: 2147483001; background: var(--ag-bg); display: flex; flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.panel[hidden] { display: none; }
+@media (min-width: 760px) { .panel { inset: auto 16px 16px auto; width: 420px; height: min(720px, calc(100vh - 32px)); border-radius: 18px; border: 1px solid var(--ag-linie); box-shadow: 0 20px 60px rgba(0,0,0,.5); padding: 0; overflow: hidden; } }
+.p-kopf { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--ag-linie); }
+.p-kopf .titel { flex: 1; min-width: 0; }
+.p-kopf .titel b { display: block; font-size: 16px; }
+.p-kopf .titel small { color: var(--ag-dim); }
+.zu { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--ag-linie); background: transparent; color: var(--ag-text); font-size: 20px; cursor: pointer; }
+.tabs { display: flex; gap: 6px; padding: 8px 14px 0; }
+.tab { flex: 1; font: inherit; font-weight: 600; padding: 9px; border-radius: 10px 10px 0 0; border: 1px solid var(--ag-linie); border-bottom: 0; background: transparent; color: var(--ag-dim); cursor: pointer; }
+.tab[aria-selected="true"] { background: var(--ag-karte); color: var(--ag-text); }
+.inhalt { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 14px; border-top: 1px solid var(--ag-linie); }
+.msg { max-width: 88%; padding: 9px 12px; border-radius: 14px; margin: 0 0 8px; white-space: pre-wrap; word-wrap: break-word; }
+.msg.du { margin-left: auto; background: #2b4a7a; border-bottom-right-radius: 4px; }
+.msg.agent { background: var(--ag-karte); border: 1px solid var(--ag-linie); border-bottom-left-radius: 4px; }
+.msg.info { max-width: 100%; background: #1a2620; border: 1px solid #2e4a38; font-size: 14px; }
+.msg.denkt { color: var(--ag-dim); font-style: italic; }
+.leer { color: var(--ag-dim); text-align: center; margin: 24px 8px; }
+.eingabe { display: flex; gap: 8px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--ag-linie); align-items: flex-end; }
+@media (min-width: 760px) { .eingabe { padding-bottom: 10px; } }
+.eingabe textarea { flex: 1; font: inherit; font-size: 16px; color: var(--ag-text); background: var(--ag-karte); border: 1px solid var(--ag-linie); border-radius: 12px; padding: 10px 12px; resize: none; max-height: 140px; min-height: 44px; }
+.hinweis { color: var(--ag-dim); font-size: 13px; margin: 0 0 10px; }
+.gruppe { color: var(--ag-dim); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin: 14px 0 8px; }
+`;
+
+function anweisung(r, auftraege) {
+  const mod = MODULE[r.id];
+  const verlauf = mod ? mod.verlauf.slice(0, 6).map(v => `- ${v.v} (${v.datum}): ${v.text}`).join('\n') : '(keine Versionsliste)';
+  const offen = auftraege.filter(a => OFFEN.includes(a.status));
+  const liste = offen.length ? offen.map(a => `- [${a.id}] „${a.titel}“ – Status: ${STATUS[a.status]?.text || a.status}${a.vorschlag ? `\n  Vorschlag von Claude: ${a.vorschlag.slice(0, 600)}` : ''}${a.beschreibung ? `\n  Beschreibung: ${a.beschreibung.slice(0, 400)}` : ''}`).join('\n') : '(keine offenen Aufträge)';
+  return `Du bist der Agent für die Rubrik „${r.title}“${r.ordner ? ` (im Ordner „${r.ordner}“)` : ''} in der privaten Web-App „Kommandozentrale“ deines Nutzers. Die App ist eine Sammlung kleiner Apps und Spiele, die Claude (die Entwicklung, eine andere Claude-Sitzung) für den Nutzer programmiert. Der Nutzer benutzt sie vor allem auf dem iPhone.
+
+Über diese Rubrik: ${r.info || '–'}
+Letzte Versionen:
+${verlauf}
+
+Deine Aufgabe:
+- Mit dem Nutzer über Wünsche, Fehler und Ideen für diese Rubrik reden, kurz nachfragen, wenn etwas unklar ist (höchstens 1–2 Fragen auf einmal), und Vorschläge machen.
+- Daraus klare Aufträge für die Entwicklung formulieren: was genau sich ändern soll, wo, wie es sich anfühlen soll, bei Fehlern: wann und wie er auftritt.
+- Einen Auftrag legst du mit dem Werkzeug auftrag_anlegen an, sobald klar ist, was gewünscht ist und der Nutzer einverstanden ist (bei eindeutigen Wünschen darfst du ihn direkt anlegen und sagst das). Mehrere unabhängige Wünsche = mehrere Aufträge.
+- Will der Nutzer einen bestehenden Auftrag ändern oder ergänzen, nutze auftrag_ergaenzen.
+- Du programmierst NICHT selbst und änderst nichts an der App. Ablauf: Auftrag → Claude arbeitet ihn auf Zuruf aus (der Nutzer gibt Bescheid, z. B. per Kommentar „Aufträge abarbeiten“ auf die Kommandozentrale) → Vorschlag erscheint hier mit „Go“ → nach Go kommt alles gesammelt auf den TEST-Server → nach dem Testen geht es live.
+- Erfinde keine Funktionen, die es nicht gibt; wenn du etwas über die App nicht weißt, sag das und frag nach.
+
+Offene Aufträge dieser Rubrik:
+${liste}
+
+Antworte auf Deutsch, locker in Du-Form, kurz (meist 1–4 Sätze), ohne Markdown-Überschriften.`;
+}
+
+function starteWidget() {
+  const tag = document.querySelector('script[data-rubrik]');
+  const rubrikId = tag?.dataset.rubrik || 'zentrale';
+  const r = rubrikVon(rubrikId);
+  const POS_KEY = 'agent.pos.' + rubrikId;
+
+  const host = h('div', { id: 'rubrik-agent' });
+  const root = host.attachShadow({ mode: 'open' });
+  root.append(h('style', {}, CSS + WIDGET_CSS));
+  const wrap = h('div', { class: 'ag-root' });
+  root.append(wrap);
+
+  const badge = h('span', { class: 'badge', hidden: true });
+  const fab = h('button', { class: 'fab', type: 'button', title: `Agent für ${r.title}`, 'aria-label': `Agent für ${r.title} öffnen` }, '✦', badge);
+  const tabChat = h('button', { class: 'tab', type: 'button', role: 'tab', 'aria-selected': 'true' }, 'Chat');
+  const tabAuf = h('button', { class: 'tab', type: 'button', role: 'tab', 'aria-selected': 'false' }, 'Aufträge');
+  const inhalt = h('div', { class: 'inhalt' });
+  const ta = h('textarea', { rows: '1', placeholder: 'Wunsch, Fehler oder Idee …', 'aria-label': 'Nachricht an den Agent', enterkeyhint: 'send' });
+  const senden = h('button', { class: 'ag-btn', type: 'button' }, 'Senden');
+  const eingabe = h('div', { class: 'eingabe' }, ta, senden);
+  const status = h('small', {}, TEST ? 'TEST-Server' : 'Wünsche, Fehler, Ideen');
+  const panel = h('div', { class: 'panel', hidden: true, role: 'dialog', 'aria-label': `Agent ${r.title}` },
+    h('div', { class: 'p-kopf' }, h('span', { style: `font-size:22px;color:${r.color || '#ffd75e'}` }, '✦'), h('div', { class: 'titel' }, h('b', {}, `Agent · ${r.title}`), status),
+      h('button', { class: 'zu', type: 'button', 'aria-label': 'Schließen', onclick: () => zu() }, '×')),
+    h('div', { class: 'tabs', role: 'tablist' }, tabChat, tabAuf),
+    inhalt, eingabe);
+  wrap.append(fab, panel);
+  document.body.append(host);
+
+  // ---- Knopf verschiebbar, Position merken ----
+  const setzePos = (x, y) => {
+    const m = 4, w = 40;
+    x = Math.max(m, Math.min(innerWidth - w - m, x)); y = Math.max(m, Math.min(innerHeight - w - m, y));
+    fab.style.left = x + 'px'; fab.style.top = y + 'px';
+    return { x, y };
+  };
+  let pos = null;
+  try { pos = JSON.parse(localStorage.getItem(POS_KEY)); } catch { /* egal */ }
+  const startPos = () => setzePos(pos?.x ?? innerWidth - 44, pos?.y ?? Math.round(innerHeight * 0.7));
+  startPos();
+  addEventListener('resize', startPos);
+  let zug = null;
+  fab.addEventListener('pointerdown', (e) => { zug = { sx: e.clientX, sy: e.clientY, x: fab.offsetLeft, y: fab.offsetTop, bewegt: false }; fab.setPointerCapture(e.pointerId); e.stopPropagation(); });
+  fab.addEventListener('pointermove', (e) => {
+    if (!zug) return;
+    const dx = e.clientX - zug.sx, dy = e.clientY - zug.sy;
+    if (!zug.bewegt && Math.hypot(dx, dy) < 6) return;
+    zug.bewegt = true; pos = setzePos(zug.x + dx, zug.y + dy);
+  });
+  fab.addEventListener('pointerup', (e) => {
+    e.stopPropagation();
+    if (zug?.bewegt) { try { localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch { /* egal */ } }
+    else auf();
+    zug = null;
+  });
+  for (const ev of ['touchstart', 'touchmove', 'touchend', 'mousedown', 'click', 'keydown']) fab.addEventListener(ev, (e) => e.stopPropagation());
+  for (const ev of ['touchstart', 'touchmove', 'touchend', 'pointerdown', 'pointermove', 'pointerup', 'mousedown', 'keydown', 'keyup', 'wheel']) panel.addEventListener(ev, (e) => e.stopPropagation());
+
+  // ---- Zustand ----
+  let sp = null, sample = null, ansicht = 'chat', offen = false, denkt = false, entwurf = '';
+  let verlauf = [];
+  const auftraege = () => (sp ? sp.auftraege(rubrikId) : []);
+
+  function auf() { offen = true; panel.hidden = false; fab.hidden = true; zeichne(); if (ansicht === 'chat' && matchMedia('(pointer: fine)').matches) ta.focus(); }
+  function zu() { offen = false; panel.hidden = true; fab.hidden = false; }
+  tabChat.onclick = () => { ansicht = 'chat'; zeichne(); };
+  tabAuf.onclick = () => { ansicht = 'auftraege'; zeichne(); };
+
+  function zaehle() {
+    const n = auftraege().filter(a => ['bereit', 'test'].includes(a.status)).length;
+    badge.hidden = !n; badge.textContent = String(n);
+    const offenN = auftraege().filter(a => OFFEN.includes(a.status)).length;
+    tabAuf.textContent = offenN ? `Aufträge (${offenN})` : 'Aufträge';
+  }
+
+  function zeichne() {
+    zaehle();
+    if (!offen) return;
+    tabChat.setAttribute('aria-selected', String(ansicht === 'chat'));
+    tabAuf.setAttribute('aria-selected', String(ansicht === 'auftraege'));
+    eingabe.hidden = ansicht !== 'chat';
+    eingabe.style.display = ansicht === 'chat' ? '' : 'none';
+    const unten = inhalt.scrollHeight - inhalt.scrollTop - inhalt.clientHeight < 40;
+    inhalt.replaceChildren();
+    if (!sp) { inhalt.append(h('p', { class: 'leer' }, 'Verbinde mit dem Online-Speicher …')); return; }
+    if (ansicht === 'chat') {
+      if (!sample) inhalt.append(h('p', { class: 'msg info' }, 'Claude ist hier gerade nicht erreichbar. Du kannst unter „Aufträge“ trotzdem alles ansehen; neue Wünsche kannst du hier als Auftrag aufschreiben.'));
+      if (!verlauf.length) inhalt.append(h('p', { class: 'leer' }, `Was soll an „${r.title}“ besser werden? Erzähl einfach – ich frag nach und mache daraus Aufträge für Claude.`));
+      for (const m of verlauf) inhalt.append(h('div', { class: 'msg ' + (m.r === 'du' ? 'du' : m.r === 'info' ? 'info' : 'agent') }, m.t));
+      if (denkt) inhalt.append(h('div', { class: 'msg agent denkt' }, entwurf || 'denkt nach …'));
+      if (unten || denkt) inhalt.scrollTop = inhalt.scrollHeight;
+    } else {
+      const liste = auftraege();
+      const offenL = liste.filter(a => OFFEN.includes(a.status)), fertig = liste.filter(a => !OFFEN.includes(a.status));
+      if (!liste.length) inhalt.append(h('p', { class: 'leer' }, 'Noch keine Aufträge. Erzähl im Chat, was du dir wünschst.'));
+      const reihen = ['bereit', 'test', 'go', 'ok', 'arbeit', 'zurueck', 'neu'];
+      offenL.sort((a, b) => reihen.indexOf(a.status) - reihen.indexOf(b.status));
+      for (const a of offenL) inhalt.append(auftragKarte(sp, a));
+      if (offenL.some(a => ['neu', 'zurueck', 'go', 'ok'].includes(a.status))) inhalt.append(bescheidHilfe());
+      if (fertig.length) {
+        const d = h('details', {}, h('summary', { class: 'gruppe' }, `Erledigt (${fertig.length})`));
+        for (const a of fertig) d.append(auftragKarte(sp, a));
+        inhalt.append(d);
+      }
+      if (!sample) inhalt.append(h('button', { class: 'ag-btn leise', type: 'button', onclick: async () => {
+        const t = prompt('Neuer Auftrag – was soll Claude tun?', ''); if (t && t.trim()) await sp.neuerAuftrag(rubrikId, t.trim().slice(0, 80), t.trim());
+      } }, '+ Auftrag aufschreiben'));
+    }
+  }
+
+  // ---- Chat mit Claude ----
+  const werkzeuge = () => [
+    { name: 'auftrag_anlegen', description: 'Legt einen neuen Auftrag für die Entwicklung (Claude) in dieser Rubrik an.',
+      inputSchema: { type: 'object', properties: { titel: { type: 'string', description: 'kurzer Titel, max. 80 Zeichen' }, beschreibung: { type: 'string', description: 'genaue Beschreibung: was, wo, wie, bei Fehlern wann/wie' } }, required: ['titel', 'beschreibung'] },
+      async execute({ titel, beschreibung }) { const id = await sp.neuerAuftrag(rubrikId, titel, beschreibung); verlauf.push({ r: 'info', t: `✓ Auftrag angelegt: „${titel}“`, z: jetzt() }); zeichne(); return { ok: true, id }; } },
+    { name: 'auftrag_ergaenzen', description: 'Ergänzt einen bestehenden Auftrag (per id aus der Liste) um eine Notiz/Änderung. Ist er schon ausgearbeitet, geht er damit zurück an die Entwicklung.',
+      inputSchema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' } }, required: ['id', 'text'] },
+      async execute({ id, text }) { await sp.ergaenze(id, text); const a = sp.stand.docs.get(id); verlauf.push({ r: 'info', t: `✓ Auftrag ergänzt: „${a?.titel || id}“`, z: jetzt() }); zeichne(); return { ok: true }; } },
+  ];
+
+  async function sende() {
+    const text = ta.value.trim();
+    if (!text || denkt || !sp) return;
+    ta.value = ''; ta.style.height = '';
+    verlauf.push({ r: 'du', t: text, z: jetzt() });
+    if (!sample) {
+      await sp.neuerAuftrag(rubrikId, text.slice(0, 80), text);
+      verlauf.push({ r: 'info', t: '✓ Als Auftrag aufgeschrieben.', z: jetzt() });
+      await sp.chatSpeichern(rubrikId, verlauf); zeichne(); return;
+    }
+    denkt = true; entwurf = ''; zeichne();
+    // Nachrichten: Anweisung vorn an die erste Nutzer-Nachricht, Rollen abwechselnd
+    const msgs = [];
+    for (const m of verlauf.slice(-30)) {
+      if (m.r === 'info') continue;
+      const role = m.r === 'du' ? 'user' : 'assistant';
+      if (msgs.length && msgs[msgs.length - 1].role === role) msgs[msgs.length - 1].content += '\n\n' + m.t;
+      else msgs.push({ role, content: m.t });
+    }
+    while (msgs.length && msgs[0].role !== 'user') msgs.shift();
+    msgs[0].content = anweisung(r, auftraege()) + '\n\n---\nNachricht des Nutzers:\n' + msgs[0].content;
+    try {
+      const res = await sample(msgs, { modelTier: 'default', cache: false, tools: werkzeuge(), onText: ({ text: t }) => { entwurf = t; zeichne(); } });
+      verlauf.push({ r: 'agent', t: (res?.text || '').trim() || '(keine Antwort)', z: jetzt() });
+    } catch (e) {
+      const c = e?.code;
+      if (e?.text) verlauf.push({ r: 'agent', t: e.text, z: jetzt() });
+      verlauf.push({ r: 'info', t: c === 'rate_limited' ? 'Gerade zu viele Anfragen – bitte gleich nochmal.' : c === 'not_granted' ? 'Claude darf hier nicht antworten (nicht erlaubt).' : 'Das hat nicht geklappt – bitte nochmal senden.', z: jetzt() });
+      if (c === 'not_granted' || c === 'capability_disabled' || c === 'capability_removed') sample = null;
+    } finally {
+      denkt = false; entwurf = '';
+      try { await sp.chatSpeichern(rubrikId, verlauf); } catch { /* egal */ }
+      zeichne();
+    }
+  }
+  senden.onclick = sende;
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && matchMedia('(pointer: fine)').matches) { e.preventDefault(); sende(); } });
+  ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; });
+
+  // ---- Verbinden ----
+  speicher().then((s) => {
+    if (!s) { status.textContent = 'Online-Speicher nicht erreichbar'; return; }
+    sp = s;
+    s.abo(() => { if (!denkt) verlauf = clone(s.chat(rubrikId)); zeichne(); });
+    zeichne();
+  });
+  use('sample').then((s) => { if (typeof s === 'function') { sample = s; zeichne(); } });
+}
+
+if (document.querySelector('script[data-rubrik]') && !window.__rubrikAgent) {
+  window.__rubrikAgent = true;
+  if (document.body) starteWidget(); else addEventListener('DOMContentLoaded', starteWidget);
+}

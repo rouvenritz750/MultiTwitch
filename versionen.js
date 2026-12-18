@@ -6,8 +6,9 @@
 // `pfade`: Dateien/Ordner, die zu dem Bereich gehören (für einen Rücksprung nur dieses Bereichs).
 export const MODULE = {
   zentrale: {
-    name: 'Kommandozentrale', pfade: ['index.html', 'hub/', 'versionen.js'],
+    name: 'Kommandozentrale', pfade: ['index.html', 'hub/', 'versionen.js', 'shared/agent.js', 'agenten/'],
     verlauf: [
+      { v: '1.9', commit: 'HASH', datum: '2026-12-18', text: 'Rubrik-Agents: in jeder Rubrik ein ✦-Agent zum Reden (Wünsche, Fehler, Ideen → Aufträge), neue Rubrik „Agenten“ mit allen Aufträgen, Go / Testen / Live' },
       { v: '1.8', datum: '2026-12-15', text: 'Neues Spiel „Schach“ unter Spiele, neue Rubriken „Rezepte“ und „Spanisch lernen“' },
       { v: '1.7', commit: 'ae4b055', datum: '2026-12-15', text: 'Neues Spiel „Snake“ unter Spiele' },
       { v: '1.6', commit: '909f925', datum: '2026-12-15', text: '3D-Druck öffnet als ganze Seite (für Aufträge an Claude)' },

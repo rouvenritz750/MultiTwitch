@@ -54,4 +54,8 @@ export const SECTIONS = [
     id: 'spanisch', title: 'Spanisch lernen', icon: 'speech', color: '#ffcc33', href: 'spanisch/index.html', open: 'page', // ganze Seite: Fortschritt im Online-Speicher
     info: 'Spanisch von null an: kurze Lektionen mit Alltagssätzen, Aussprache, Grammatik einfach erklärt und Wiederholung.',
   },
+  {
+    id: 'agenten', title: 'Agenten', icon: 'spark', color: '#ffd75e', href: 'agenten/index.html', open: 'page', // ganze Seite: Online-Speicher
+    info: 'Alle Aufträge an die Rubrik-Agents auf einen Blick: was wartet auf dein Go, was ist auf TEST, was ist live.',
+  },
 ];
