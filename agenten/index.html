@@ -35,7 +35,7 @@
   <div id="ziel"><p class="leer">Verbinde mit dem Online-Speicher …</p></div>
 </main>
 <script type="module">
-import { speicher, rubriken, rubrikVon, auftragKarte, losKnopf, arbeitAnzeige, STATUS, OFFEN, CSS } from '../shared/agent.js';
+import { speicher, rubriken, rubrikVon, auftragKarte, losKnopf, arbeitAnzeige, wecke, STATUS, OFFEN, CSS } from '../shared/agent.js';
 import { TEST } from '../versionen.js';
 
 const $ = (s) => document.querySelector(s);
@@ -63,7 +63,7 @@ function zeichne() {
   // Zahlen je Rubrik (nur Rubriken mit offenen Aufträgen + Gesamt)
   const zahlen = $('#zahlen'); zahlen.replaceChildren();
   const offenAlle = alle.filter(a => OFFEN.includes(a.status));
-  const warten = offenAlle.filter(a => ['bereit', 'test'].includes(a.status)).length;
+  const warten = offenAlle.filter(a => ['bereit', 'test', 'frage'].includes(a.status)).length;
   zahlen.append(h('button', { class: 'zahl', type: 'button', onclick: () => { filter = 'alle'; zeichne(); } }, h('b', {}, String(offenAlle.length)), h('span', {}, `offen · ${warten} warten auf dich`)));
   for (const r of rs) {
     const n = offenAlle.filter(a => a.rubrik === r.id);
@@ -77,7 +77,7 @@ function zeichne() {
   for (const r of rs) if (alle.some(a => a.rubrik === r.id)) f.append(chip(r.id, r.title));
 
   const liste = alle.filter(a => filter === 'alle' || a.rubrik === filter);
-  box.replaceChildren(losKnopf(() => document.querySelector('h1')));
+  box.replaceChildren();
   // Was die Agents gerade tun
   const aktiv = alle.filter(a => a.status === 'arbeit' || (a.status === 'go' && a.taetigkeit));
   if (aktiv.length) {
@@ -89,8 +89,8 @@ function zeichne() {
     const g = liste.filter(a => a.status === st);
     if (!g.length) continue;
     const kopf = h('div', { class: 'gruppe' }, `${titel} (${g.length})`);
-    if (st === 'bereit' && g.length > 1) kopf.append(h('button', { class: 'ag-btn go', type: 'button', onclick: async (e) => { e.target.disabled = true; for (const a of g) await sp.setzeStatus(a.id, 'go'); } }, 'Alle Go'));
-    if (st === 'test' && g.length > 1) kopf.append(h('button', { class: 'ag-btn go', type: 'button', onclick: async (e) => { e.target.disabled = true; for (const a of g) await sp.setzeStatus(a.id, 'ok'); } }, 'Alle passen'));
+    
+    if (st === 'test' && g.length > 1) kopf.append(h('button', { class: 'ag-btn go', type: 'button', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; for (const a of g) await sp.setzeStatus(a.id, 'ok'); b.textContent = (await wecke('Go – alles live stellen', b)).ok ? '✓ Claude stellt live' : 'Go gesetzt'; } }, 'Alle Go – live stellen'));
     box.append(kopf);
     for (const a of g) box.append(auftragKarte(sp, a, { mitRubrik: true }));
   }
@@ -100,6 +100,7 @@ function zeichne() {
     for (const a of fertig) d.append(auftragKarte(sp, a, { mitRubrik: true }));
     box.append(d);
   }
+  box.append(losKnopf(() => document.querySelector('h1')));
 }
 
 speicher().then((s) => {

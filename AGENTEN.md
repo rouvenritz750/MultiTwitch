@@ -6,21 +6,16 @@ in Aufträge verwandelt. Übersicht: `agenten/index.html`. Gespeichert im Online
 
 Dokumente:
 - `chat_<rubrik>` – Gesprächsverlauf
-- `a_<rubrik>_<zeit>` – Auftrag `{ rubrik, titel, beschreibung, status, vorschlag?, notizen:[{z,t,von}], erstellt, geaendert, server }`
+- `a_<rubrik>_<zeit>` – Auftrag `{ rubrik, titel, beschreibung, status, vorschlag?, frage?, optionen?, taetigkeit?, fortschritt?, taetigkeitZeit?, notizen:[{z,t,von}], erstellt, geaendert, server }`
+- `_claude` – Kommentar-Faden, über den die Seite Claude weckt
 
-Status: `neu` / `zurueck` → (Claude) `arbeit` → `bereit` (+ `vorschlag`) → Nutzer: `go` → (Claude) `test` → Nutzer: `ok` → (Claude, nach Freigabe) `live`.
-
-Auf Zuruf: Knopf „▶ Aufträge abarbeiten“ (Widget-Tab Aufträge, Übersicht) schickt per comments.sendToClaude
-einen Kommentar „Aufträge abarbeiten (LIVE|TEST · Stand: …)“, der diese Sitzung weckt (Faden-ID in agent/_claude).
-Antwort kurz per reply_comment im Faden; ebenso „Aufträge abarbeiten“ im Chat:
-1. `agent` auf LIVE und TEST lesen.
-2. `neu`/`zurueck`: je Rubrik ausarbeiten (parallele Agents, je eigener Zweig/Worktree, noch nicht veröffentlichen),
-   Status `bereit` + `vorschlag` (kurz, verständlich, was sich ändert) + Notiz `von:'claude'` zurückschreiben.
-   Bei Unklarheit: Notiz mit Rückfrage, Status `bereit` lassen oder nachfragen.
-3. `go`: alle fertigen Zweige zusammenführen, Versionen erhöhen, gesammelt auf TEST, Status `test`.
-4. `ok`: gesammelt live stellen (Nutzer hat mit „Passt“ freigegeben), Status `live`.
-Beim Zurückschreiben immer das ganze Dokument schreiben (vorher lesen), `geaendert` setzen.
-
-Fortschritt: Während der Arbeit an einem Auftrag `taetigkeit` (kurzer Satz, was gerade passiert),
-`fortschritt` (0–100, grobe Schätzung) und `taetigkeitZeit` (ISO) setzen; die Seiten zeigen das als
-Fortschrittsbalken (Status `arbeit`, und `go` während des Hochladens). Bei jedem Schritt aktualisieren.
+## Ablauf (seit Zentrale 1.13)
+1. Auftrag angelegt / ergänzt / beantwortet / Go getippt → die Seite weckt Claude sofort per
+   `comments.sendToClaude` (Kommentar in den Faden aus `_claude`). Auch „Aufträge abarbeiten“ oder „Go“ im Chat.
+2. `neu`/`zurueck`: SOFORT bearbeiten → Status `arbeit`, unterwegs `taetigkeit` + `fortschritt` (0–100) +
+   `taetigkeitZeit` aktualisieren. Unklar? → Status `frage` + Feld `frage` + IMMER `optionen` (4–5 kurze Antwort-Knöpfe; Nutzer tippt eine an → `zurueck` mit Notiz „Antwort: …“).
+3. Fertig → Versionen erhöhen, committen, DIREKT auf TEST hochladen → Status `test` + `vorschlag`
+   (was sich geändert hat, kurz) + Notiz `von:'claude'`, PushNotification, kurze Antwort im Kommentar-Faden.
+4. `ok` (Nutzer tippt „Go – live stellen“ oder sagt im Chat „Go“/„mach“) → live stellen → Status `live`.
+Mehrere Aufträge parallel: je Rubrik ein Agent (Worktree), Integration hub/versionen.js selbst.
+Beim Zurückschreiben vorher lesen (ifVersion), `geaendert` setzen. Status `bereit`/`go` sind alt (nicht mehr nutzen).

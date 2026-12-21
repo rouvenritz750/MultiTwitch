@@ -17,17 +17,18 @@ import { SECTIONS } from '../hub/sections.js';
 
 export const COL = 'agent';
 export const STATUS = {
-  neu: { text: 'Neu – wartet auf Claude', farbe: '#7aa7ff' },
-  zurueck: { text: 'Änderung gewünscht – wartet auf Claude', farbe: '#7aa7ff' },
+  neu: { text: 'Neu – Claude legt gleich los', farbe: '#7aa7ff' },
+  zurueck: { text: 'Änderung gewünscht – Claude legt gleich los', farbe: '#7aa7ff' },
   arbeit: { text: 'Claude arbeitet daran', farbe: '#c58cff' },
+  frage: { text: 'Claude hat eine Frage', farbe: '#ff8fb0' },
   bereit: { text: 'Vorschlag fertig – wartet auf dein Go', farbe: '#ffb23e' },
-  go: { text: 'Go – kommt mit der nächsten Runde auf TEST', farbe: '#ffd75e' },
-  test: { text: 'Auf TEST – bitte ausprobieren', farbe: '#3ee0c1' },
-  ok: { text: 'Getestet – wartet auf Live', farbe: '#7bd88f' },
+  go: { text: 'Go – wird umgesetzt', farbe: '#ffd75e' },
+  test: { text: 'Fertig auf TEST – testen, dann Go', farbe: '#3ee0c1' },
+  ok: { text: 'Go – wird live gestellt', farbe: '#7bd88f' },
   live: { text: 'Live', farbe: '#6b7a6b' },
   verworfen: { text: 'Verworfen', farbe: '#6b6b6b' },
 };
-export const OFFEN = ['neu', 'zurueck', 'arbeit', 'bereit', 'go', 'test', 'ok'];
+export const OFFEN = ['neu', 'zurueck', 'arbeit', 'frage', 'bereit', 'go', 'test', 'ok'];
 
 // alle Rubriken (inkl. Einträge in Ordnern) + die Kommandozentrale selbst
 export function rubriken() {
@@ -95,7 +96,7 @@ export function speicher() {
       async ergaenze(id, text) {
         const a = stand.docs.get(id); if (!a) throw new Error('Auftrag nicht gefunden');
         const n = { ...a, geaendert: jetzt(), notizen: [...(a.notizen || []), { z: jetzt(), t: String(text).slice(0, 2000), von: 'du' }] };
-        if (['bereit', 'test', 'ok', 'live'].includes(a.status)) n.status = 'zurueck';
+        if (['bereit', 'test', 'ok', 'live', 'frage'].includes(a.status)) n.status = 'zurueck';
         await schreib(id, n);
       },
       async chatSpeichern(rubrik, verlauf) { await schreib('chat_' + rubrik, { verlauf: verlauf.slice(-60) }); },
@@ -130,36 +131,42 @@ function zusammenfassung(sp) {
   const teile = ['neu', 'zurueck', 'go', 'ok', 'bereit', 'test'].filter(k => n[k]).map(k => `${k}: ${n[k]}`);
   return teile.length ? teile.join(', ') : 'keine offenen';
 }
-const losInfos = new Set();
-let letzteInfo = null; // bleibt nach dem Neuzeichnen der Liste kurz stehen
-export async function claudeLos(knopf, ankerEl, info) {
-  const anzeige = (t) => { letzteInfo = { t, z: Date.now() }; info.textContent = t; for (const el of losInfos) if (el.isConnected) el.textContent = t; };
-  knopf.disabled = true; anzeige('Sende an Claude …');
+// Claude wecken (aus einer Tipp-Geste heraus). Antwort: { ok, text }
+export async function wecke(grund, ankerEl) {
   try {
     const c = await kommentare();
-    if (!c || typeof c.sendToClaude !== 'function') { anzeige('Von hier aus geht das leider nicht – schreib Claude im Chat „' + BESCHEID_TEXT + '“.'); return; }
+    if (!c || typeof c.sendToClaude !== 'function') return { ok: false, text: 'Claude lässt sich von hier aus nicht direkt anstoßen – sag im Chat mit Claude „' + BESCHEID_TEXT + '“.' };
     const kann = await c.canSendToClaude().catch(() => 'off');
-    if (kann !== 'available') { anzeige(kann === 'no_session' ? 'Claude ist gerade nicht erreichbar (keine Sitzung offen). Schreib „' + BESCHEID_TEXT + '“ im Chat, sobald sie wieder da ist.' : 'Von hier aus geht das gerade nicht – schreib Claude im Chat „' + BESCHEID_TEXT + '“.'); return; }
+    if (kann !== 'available') return { ok: false, text: kann === 'no_session' ? 'Claude ist gerade nicht erreichbar. Sag im Chat mit Claude „' + BESCHEID_TEXT + '“, sobald die Sitzung wieder da ist.' : 'Claude lässt sich von hier aus gerade nicht anstoßen – sag im Chat „' + BESCHEID_TEXT + '“.' };
     const sp = await speicher();
-    const text = `${BESCHEID_TEXT} (${TEST ? 'TEST' : 'LIVE'} · Stand: ${zusammenfassung(sp)})`;
+    const text = `${grund} (${TEST ? 'TEST' : 'LIVE'} · Stand: ${zusammenfassung(sp)})`.slice(0, 1500);
     const alt = sp?.stand.docs.get('_claude')?.threadId;
     let res = null;
     if (alt) { try { res = await c.sendToClaude({ threadId: alt, text }); } catch (e) { if (!['reply_limit', 'not_found', 'invalid'].includes(e?.code)) throw e; } }
-    if (!res) res = await c.sendToClaude({ anchor: await c.anchorFor(ankerEl), text });
+    if (!res) res = await c.sendToClaude({ anchor: await c.anchorFor(ankerEl || document.body), text });
     if (sp && res?.threadId) sp.schreib('_claude', { threadId: res.threadId, zuletzt: jetzt() }).catch(() => {});
-    anzeige('✓ Claude legt los. Die Antwort kommt als Kommentar, die Vorschläge erscheinen hier bei den Aufträgen.');
+    return { ok: true, text: '✓ Claude legt los – den Fortschritt siehst du beim Auftrag.' };
   } catch (e) {
     const c = e?.code;
-    anzeige(c === 'consent_required' ? 'Bitte einmal erlauben, dass die Seite für dich kommentieren darf, dann nochmal tippen.'
-      : c === 'rate_limited' ? 'Gerade zu viele Anfragen – gleich nochmal.'
-      : c === 'claude_unavailable' ? 'Claude ist gerade nicht erreichbar – später nochmal tippen.'
-      : 'Das hat nicht geklappt – nochmal tippen oder im Chat „' + BESCHEID_TEXT + '“ schreiben.');
-  } finally { knopf.disabled = false; }
+    return { ok: false, text: c === 'consent_required' ? 'Bitte einmal erlauben, dass die Seite Claude Bescheid geben darf, dann „Claude anstoßen“ tippen.'
+      : c === 'rate_limited' ? 'Gerade zu viele Anfragen – gleich nochmal „Claude anstoßen“.'
+      : c === 'claude_unavailable' ? 'Claude ist gerade nicht erreichbar – später „Claude anstoßen“ tippen.'
+      : 'Claude konnte nicht angestoßen werden – tippe „Claude anstoßen“ oder sag es im Chat.' };
+  }
+}
+const losInfos = new Set();
+let letzteInfo = null; // bleibt nach dem Neuzeichnen der Liste kurz stehen
+export function zeigeInfo(t) { letzteInfo = { t, z: Date.now() }; for (const el of losInfos) if (el.isConnected) el.textContent = t; else losInfos.delete(el); }
+export async function claudeLos(knopf, ankerEl, info) {
+  knopf.disabled = true; zeigeInfo('Sende an Claude …');
+  const r = await wecke(BESCHEID_TEXT, ankerEl);
+  zeigeInfo(r.text); info.textContent = r.text;
+  knopf.disabled = false;
 }
 export function losKnopf(ankerEl) {
-  const info = h('p', { class: 'los-info' }, letzteInfo && Date.now() - letzteInfo.z < 180000 ? letzteInfo.t : 'Ein Tipp – Claude arbeitet alle neuen Aufträge, Gos und Freigaben aus allen Rubriken ab.');
+  const info = h('p', { class: 'los-info' }, letzteInfo && Date.now() - letzteInfo.z < 180000 ? letzteInfo.t : 'Normalerweise nicht nötig: Claude startet bei neuen Aufträgen und bei deinem Go von selbst. Nur falls etwas hängen bleibt.');
   losInfos.add(info);
-  const knopf = h('button', { class: 'ag-btn los', type: 'button' }, '▶ Aufträge abarbeiten');
+  const knopf = h('button', { class: 'ag-btn leise', type: 'button' }, '↻ Claude anstoßen');
   knopf.onclick = () => claudeLos(knopf, ankerEl(), info);
   return h('div', { class: 'bescheid' }, knopf, info);
 }
@@ -172,21 +179,29 @@ export function auftragKarte(sp, a, { mitRubrik = false, onAendern } = {}) {
     const t = prompt(titel + '\n\n' + platzhalter, '');
     return t && t.trim() ? t.trim() : null;
   };
-  const aendern = async () => {
-    if (onAendern) return onAendern(a);
-    const t = await frage('Was soll anders werden?', 'Beschreib kurz, was Claude ändern soll.');
-    if (t) await sp.setzeStatus(a.id, 'zurueck', t);
-  };
-  if (a.status === 'bereit') {
-    knoepfe.append(h('button', { class: 'ag-btn go', type: 'button', onclick: () => sp.setzeStatus(a.id, 'go') }, 'Go'),
-      h('button', { class: 'ag-btn leise', type: 'button', onclick: aendern }, 'Ändern …'));
-  } else if (a.status === 'test') {
-    knoepfe.append(h('button', { class: 'ag-btn go', type: 'button', onclick: () => sp.setzeStatus(a.id, 'ok') }, 'Passt'),
+  const info = h('p', { class: 'los-info', hidden: true });
+  let wahl = null;
+  const melde = (r) => { info.hidden = false; info.textContent = r.text; zeigeInfo(r.text); };
+  // jede Aktion stößt Claude gleich mit an
+  const mitWecken = (fn, grund) => async (e) => { const btn = e.currentTarget; btn.disabled = true; try { if (await fn() !== false) melde(await wecke(`${grund}: „${a.titel}“`, btn)); } finally { btn.disabled = false; } };
+  const aendern = mitWecken(async () => {
+    if (onAendern) { onAendern(a); return false; }
+    const t = await frage(a.status === 'frage' ? 'Deine Antwort an Claude' : 'Was soll anders werden?', a.status === 'frage' ? (a.frage || '') : 'Beschreib kurz, was Claude ändern soll.');
+    if (!t) return false;
+    await sp.setzeStatus(a.id, 'zurueck', t);
+  }, 'Änderung/Antwort');
+  if (a.status === 'test' || a.status === 'bereit') {
+    knoepfe.append(h('button', { class: 'ag-btn go', type: 'button', onclick: mitWecken(() => sp.setzeStatus(a.id, 'ok'), 'Go – live stellen') }, a.status === 'test' ? 'Go – live stellen' : 'Go'),
       h('button', { class: 'ag-btn leise', type: 'button', onclick: aendern }, 'Noch nicht …'));
-  } else if (a.status === 'go') {
-    knoepfe.append(h('button', { class: 'ag-btn leise', type: 'button', onclick: () => sp.setzeStatus(a.id, 'bereit') }, 'Go zurücknehmen'));
+  } else if (a.status === 'frage') {
+    const opts = Array.isArray(a.optionen) ? a.optionen.filter(o => typeof o === 'string' && o.trim()).slice(0, 6) : [];
+    if (opts.length) {
+      wahl = h('div', { class: 'ag-wahl' }, opts.map(o => h('button', { class: 'ag-btn wahl', type: 'button',
+        onclick: mitWecken(() => sp.setzeStatus(a.id, 'zurueck', 'Antwort: ' + o), 'Antwort') }, o)));
+      knoepfe.append(h('button', { class: 'ag-btn leise', type: 'button', onclick: aendern }, 'Eigene Antwort …'));
+    } else knoepfe.append(h('button', { class: 'ag-btn go', type: 'button', onclick: aendern }, 'Antworten …'));
   } else if (['neu', 'zurueck', 'arbeit'].includes(a.status)) {
-    knoepfe.append(h('button', { class: 'ag-btn leise', type: 'button', onclick: aendern }, 'Ergänzen …'));
+    knoepfe.append(h('button', { class: 'ag-btn leise', type: 'button', onclick: mitWecken(async () => { const t = await frage('Ergänzung für Claude', ''); if (!t) return false; await sp.ergaenze(a.id, t); }, 'Ergänzung') }, 'Ergänzen …'));
   }
   if (OFFEN.includes(a.status) && a.status !== 'ok') {
     knoepfe.append(h('button', { class: 'ag-btn leise klein', type: 'button', onclick: () => { if (confirm('Auftrag „' + a.titel + '“ verwerfen?')) sp.setzeStatus(a.id, 'verworfen'); } }, 'Verwerfen'));
@@ -200,11 +215,12 @@ export function auftragKarte(sp, a, { mitRubrik = false, onAendern } = {}) {
     h('h4', {}, a.titel || 'Ohne Titel'),
     arbeitAnzeige(a),
     a.beschreibung ? h('p', { class: 'ag-text' }, a.beschreibung) : null,
-    a.vorschlag ? h('div', { class: 'ag-vorschlag' }, h('b', {}, 'Claudes Vorschlag'), h('p', {}, a.vorschlag)) : null,
+    a.status === 'frage' && a.frage ? h('div', { class: 'ag-vorschlag ag-frage' }, h('b', {}, 'Claude fragt'), h('p', {}, a.frage), wahl) : null,
+    a.vorschlag ? h('div', { class: 'ag-vorschlag' }, h('b', {}, a.status === 'test' ? 'Was auf TEST geändert ist' : 'Claudes Vorschlag'), h('p', {}, a.vorschlag)) : null,
     notizen.length ? h('details', { class: 'ag-notizen' }, h('summary', {}, `${notizen.length} ${notizen.length === 1 ? 'Notiz' : 'Notizen'}`),
       notizen.map(n => h('p', {}, h('small', {}, datum(n.z) + (n.von === 'claude' ? ' · Claude' : '')), ' ', n.t))) : null,
     h('small', { class: 'ag-zeit' }, 'Erstellt ' + datum(a.erstellt) + (a.geaendert && a.geaendert !== a.erstellt ? ' · geändert ' + datum(a.geaendert) : '')),
-    knoepfe.childNodes.length ? knoepfe : null);
+    knoepfe.childNodes.length ? knoepfe : null, info);
 }
 
 // Was Claude gerade an einem Auftrag tut und wie weit er ist (Felder taetigkeit, fortschritt 0–100, von Claude geschrieben)
@@ -232,6 +248,10 @@ export const CSS = `
 .ag-rubrik { font-size: 12px; color: var(--ag-dim); border: 1px solid var(--ag-linie); border-radius: 99px; padding: 1px 8px; }
 .ag-text { margin: 0 0 6px; white-space: pre-wrap; color: #d5dae4; }
 .ag-vorschlag { background: #1a2620; border: 1px solid #2e4a38; border-radius: 10px; padding: 8px 10px; margin: 6px 0; }
+.ag-frage { background: #2e1a26; border-color: #6b3550; }
+.ag-wahl { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.ag-btn.wahl { background: #3a2433; color: var(--ag-text); border: 1px solid #7a4462; text-align: left; font-weight: 600; }
+.ag-btn.wahl:active { background: #ff8fb0; color: #0d1118; }
 .ag-vorschlag p { margin: 4px 0 0; white-space: pre-wrap; }
 .ag-notizen { margin: 4px 0; color: var(--ag-dim); font-size: 14px; }
 .ag-notizen p { margin: 4px 0; white-space: pre-wrap; }
@@ -278,6 +298,9 @@ const WIDGET_CSS = `
 .msg.agent { background: var(--ag-karte); border: 1px solid var(--ag-linie); border-bottom-left-radius: 4px; }
 .msg.info { max-width: 100%; background: #1a2620; border: 1px solid #2e4a38; font-size: 14px; }
 .msg.denkt { color: var(--ag-dim); font-style: italic; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.chip { font: inherit; font-weight: 600; font-size: 14px; border-radius: 99px; padding: 8px 14px; min-height: 38px; border: 1px solid var(--ag-akzent); background: #1e2a40; color: var(--ag-text); cursor: pointer; }
+.chip.leise { border-color: var(--ag-linie); background: transparent; color: var(--ag-dim); }
 .leer { color: var(--ag-dim); text-align: center; margin: 24px 8px; }
 .eingabe { display: flex; gap: 8px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--ag-linie); align-items: flex-end; }
 @media (min-width: 760px) { .eingabe { padding-bottom: 10px; } }
@@ -298,11 +321,11 @@ Letzte Versionen:
 ${verlauf}
 
 Deine Aufgabe:
-- Mit dem Nutzer über Wünsche, Fehler und Ideen für diese Rubrik reden, kurz nachfragen, wenn etwas unklar ist (höchstens 1–2 Fragen auf einmal), und Vorschläge machen.
+- Mit dem Nutzer über Wünsche, Fehler und Ideen für diese Rubrik reden, kurz nachfragen, wenn etwas unklar ist (höchstens 1 Frage auf einmal), und Vorschläge machen. Bei jeder Rückfrage rufst du zusätzlich auswahl_anbieten mit 4–5 passenden Antworten auf, damit der Nutzer nur tippen muss.
 - Daraus klare Aufträge für die Entwicklung formulieren: was genau sich ändern soll, wo, wie es sich anfühlen soll, bei Fehlern: wann und wie er auftritt.
-- Einen Auftrag legst du mit dem Werkzeug auftrag_anlegen an, sobald klar ist, was gewünscht ist und der Nutzer einverstanden ist (bei eindeutigen Wünschen darfst du ihn direkt anlegen und sagst das). Mehrere unabhängige Wünsche = mehrere Aufträge.
+- Einen Auftrag legst du mit dem Werkzeug auftrag_anlegen an, sobald klar ist, was gewünscht ist (bei eindeutigen Wünschen direkt, ohne lange nachzufragen, und du sagst das). Mehrere unabhängige Wünsche = mehrere Aufträge. Claude fängt danach sofort an.
 - Will der Nutzer einen bestehenden Auftrag ändern oder ergänzen, nutze auftrag_ergaenzen.
-- Du programmierst NICHT selbst und änderst nichts an der App. Ablauf: Auftrag → Claude arbeitet ihn auf Zuruf aus (der Nutzer tippt dafür im Tab „Aufträge“ auf „▶ Aufträge abarbeiten“) → Vorschlag erscheint hier mit „Go“ → nach Go kommt alles gesammelt auf den TEST-Server → nach dem Testen geht es live.
+- Du programmierst NICHT selbst und änderst nichts an der App. Ablauf: Auftrag → Claude (die Entwicklung) fängt sofort an, der Fortschritt steht im Tab „Aufträge“ → fertig heißt: automatisch auf dem TEST-Server → der Nutzer testet und tippt „Go – live stellen“ (oder sagt Claude im Chat „Go“) → live. Hat Claude eine Frage, steht sie beim Auftrag mit „Antworten …“.
 - Erfinde keine Funktionen, die es nicht gibt; wenn du etwas über die App nicht weißt, sag das und frag nach.
 
 Offene Aufträge dieser Rubrik:
@@ -372,6 +395,7 @@ function starteWidget() {
   // ---- Zustand ----
   let sp = null, sample = null, ansicht = 'chat', offen = false, denkt = false, entwurf = '';
   let verlauf = [];
+  let naechsteOpts = null;
   const auftraege = () => (sp ? sp.auftraege(rubrikId) : []);
 
   function auf() { offen = true; panel.hidden = false; fab.hidden = true; zeichne(); if (ansicht === 'chat' && matchMedia('(pointer: fine)').matches) ta.focus(); }
@@ -380,7 +404,7 @@ function starteWidget() {
   tabAuf.onclick = () => { ansicht = 'auftraege'; zeichne(); };
 
   function zaehle() {
-    const n = auftraege().filter(a => ['bereit', 'test'].includes(a.status)).length;
+    const n = auftraege().filter(a => ['bereit', 'test', 'frage'].includes(a.status)).length;
     badge.hidden = !n; badge.textContent = String(n);
     fab.classList.toggle('arbeitet', auftraege().some(a => a.status === 'arbeit'));
     const offenN = auftraege().filter(a => OFFEN.includes(a.status)).length;
@@ -401,14 +425,17 @@ function starteWidget() {
       if (!sample) inhalt.append(h('p', { class: 'msg info' }, 'Claude ist hier gerade nicht erreichbar. Du kannst unter „Aufträge“ trotzdem alles ansehen; neue Wünsche kannst du hier als Auftrag aufschreiben.'));
       if (!verlauf.length) inhalt.append(h('p', { class: 'leer' }, `Was soll an „${r.title}“ besser werden? Erzähl einfach – ich frag nach und mache daraus Aufträge für Claude.`));
       for (const m of verlauf) inhalt.append(h('div', { class: 'msg ' + (m.r === 'du' ? 'du' : m.r === 'info' ? 'info' : 'agent') }, m.t));
+      const letzte = verlauf[verlauf.length - 1];
+      if (!denkt && letzte?.r === 'agent' && Array.isArray(letzte.o) && letzte.o.length)
+        inhalt.append(h('div', { class: 'chips' }, letzte.o.map(o => h('button', { class: 'chip', type: 'button', onclick: () => sende(String(o)) }, String(o))),
+          h('button', { class: 'chip leise', type: 'button', onclick: () => ta.focus() }, 'Selbst schreiben …')));
       if (denkt) inhalt.append(h('div', { class: 'msg agent denkt' }, entwurf || 'denkt nach …'));
       if (unten || denkt) inhalt.scrollTop = inhalt.scrollHeight;
     } else {
       const liste = auftraege();
       const offenL = liste.filter(a => OFFEN.includes(a.status)), fertig = liste.filter(a => !OFFEN.includes(a.status));
-      inhalt.append(losKnopf(() => host));
       if (!liste.length) inhalt.append(h('p', { class: 'leer' }, 'Noch keine Aufträge. Erzähl im Chat, was du dir wünschst.'));
-      const reihen = ['bereit', 'test', 'go', 'ok', 'arbeit', 'zurueck', 'neu'];
+      const reihen = ['frage', 'test', 'bereit', 'arbeit', 'ok', 'go', 'zurueck', 'neu'];
       offenL.sort((a, b) => reihen.indexOf(a.status) - reihen.indexOf(b.status));
       for (const a of offenL) inhalt.append(auftragKarte(sp, a));
       if (fertig.length) {
@@ -416,6 +443,7 @@ function starteWidget() {
         for (const a of fertig) d.append(auftragKarte(sp, a));
         inhalt.append(d);
       }
+      inhalt.append(losKnopf(() => host));
       if (!sample) inhalt.append(h('button', { class: 'ag-btn leise', type: 'button', onclick: async () => {
         const t = prompt('Neuer Auftrag – was soll Claude tun?', ''); if (t && t.trim()) await sp.neuerAuftrag(rubrikId, t.trim().slice(0, 80), t.trim());
       } }, '+ Auftrag aufschreiben'));
@@ -426,16 +454,28 @@ function starteWidget() {
   const werkzeuge = () => [
     { name: 'auftrag_anlegen', description: 'Legt einen neuen Auftrag für die Entwicklung (Claude) in dieser Rubrik an.',
       inputSchema: { type: 'object', properties: { titel: { type: 'string', description: 'kurzer Titel, max. 80 Zeichen' }, beschreibung: { type: 'string', description: 'genaue Beschreibung: was, wo, wie, bei Fehlern wann/wie' } }, required: ['titel', 'beschreibung'] },
-      async execute({ titel, beschreibung }) { const id = await sp.neuerAuftrag(rubrikId, titel, beschreibung); verlauf.push({ r: 'info', t: `✓ Auftrag angelegt: „${titel}“`, z: jetzt() }); zeichne(); return { ok: true, id }; } },
+      async execute({ titel, beschreibung }) {
+        const id = await sp.neuerAuftrag(rubrikId, titel, beschreibung);
+        const w = await wecke(`Neuer Auftrag (${r.title}): „${titel}“`, host);
+        verlauf.push({ r: 'info', t: `✓ Auftrag angelegt: „${titel}“` + (w.ok ? ' – Claude legt los.' : `\n${w.text}`), z: jetzt() }); zeichne();
+        return { ok: true, id, claude_gestartet: w.ok }; } },
     { name: 'auftrag_ergaenzen', description: 'Ergänzt einen bestehenden Auftrag (per id aus der Liste) um eine Notiz/Änderung. Ist er schon ausgearbeitet, geht er damit zurück an die Entwicklung.',
       inputSchema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' } }, required: ['id', 'text'] },
-      async execute({ id, text }) { await sp.ergaenze(id, text); const a = sp.stand.docs.get(id); verlauf.push({ r: 'info', t: `✓ Auftrag ergänzt: „${a?.titel || id}“`, z: jetzt() }); zeichne(); return { ok: true }; } },
+      async execute({ id, text }) {
+        await sp.ergaenze(id, text); const a = sp.stand.docs.get(id);
+        const w = await wecke(`Auftrag ergänzt (${r.title}): „${a?.titel || id}“`, host);
+        verlauf.push({ r: 'info', t: `✓ Auftrag ergänzt: „${a?.titel || id}“` + (w.ok ? ' – Claude legt los.' : `\n${w.text}`), z: jetzt() }); zeichne();
+        return { ok: true, claude_gestartet: w.ok }; } },
+    { name: 'auswahl_anbieten', description: 'Zeigt dem Nutzer zu deiner Rückfrage 2–5 Antwort-Knöpfe, damit er nur tippen statt schreiben muss. Nutze das bei JEDER Rückfrage. Die Frage selbst schreibst du trotzdem in deine Antwort.',
+      inputSchema: { type: 'object', properties: { optionen: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 5, description: 'Kurze Antworten (je höchstens ca. 6 Wörter), aus Sicht des Nutzers formuliert.' } }, required: ['optionen'] },
+      async execute({ optionen }) { naechsteOpts = (optionen || []).map(o => String(o).slice(0, 80)).filter(Boolean).slice(0, 5); return { ok: true }; } },
   ];
 
-  async function sende() {
-    const text = ta.value.trim();
+  async function sende(vorgabe) {
+    const text = (typeof vorgabe === 'string' ? vorgabe : ta.value).trim();
     if (!text || denkt || !sp) return;
-    ta.value = ''; ta.style.height = '';
+    if (typeof vorgabe !== 'string') { ta.value = ''; ta.style.height = ''; }
+    naechsteOpts = null;
     verlauf.push({ r: 'du', t: text, z: jetzt() });
     if (!sample) {
       await sp.neuerAuftrag(rubrikId, text.slice(0, 80), text);
@@ -455,7 +495,8 @@ function starteWidget() {
     msgs[0].content = anweisung(r, auftraege()) + '\n\n---\nNachricht des Nutzers:\n' + msgs[0].content;
     try {
       const res = await sample(msgs, { modelTier: 'default', cache: false, tools: werkzeuge(), onText: ({ text: t }) => { entwurf = t; zeichne(); } });
-      verlauf.push({ r: 'agent', t: (res?.text || '').trim() || '(keine Antwort)', z: jetzt() });
+      verlauf.push({ r: 'agent', t: (res?.text || '').trim() || '(keine Antwort)', z: jetzt(), ...(naechsteOpts?.length ? { o: naechsteOpts } : {}) });
+      naechsteOpts = null;
     } catch (e) {
       const c = e?.code;
       if (e?.text) verlauf.push({ r: 'agent', t: e.text, z: jetzt() });
