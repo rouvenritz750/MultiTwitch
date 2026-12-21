@@ -2,7 +2,7 @@
    Farben kommen als CSS-Variablen aus hub/settings.js (theme()); hier stehen nur Vorgaben für den ersten Moment. */
 :root {
   color-scheme: dark;
-  --bg: #1c1838; --accent: #ffb38a; --accent-ink: #ffb38a;
+  --bg: #ece3f5; --accent: #d9577f; --accent-ink: #b8325c;
   --ink: #eef6f9; --dim: #a9bdc7; --faint: #8299a5;
   --panel-solid: #0b1a24; --panel: rgba(11, 26, 36, .86); --panel-2: #142530; --menu-bg: rgba(11, 26, 36, .95);
   --bar1: #13242e; --bar2: #040f16; --line: rgba(79, 216, 255, .16); --line-strong: rgba(79, 216, 255, .38);

@@ -2,6 +2,7 @@
 // Das Fenster "Einstellungen" ist ein System-Fenster (#einstellungen) und gehört nicht zu SECTIONS.
 
 export const PRESETS = {
+  pastell: { name: 'Pastell',     bg: '#ece3f5', accent: '#d9577f' },
   abend:   { name: 'Abendhimmel', bg: '#1c1838', accent: '#ffb38a' },
   nacht:   { name: 'Nachtblau', bg: '#071722', accent: '#4fd8ff' },
   tiefsee: { name: 'Tiefsee',   bg: '#03201f', accent: '#3ee0c1' },
@@ -20,7 +21,7 @@ const CHOICES = {
 };
 
 export const DEFAULTS = {
-  theme: 'abend', bg: '', accent: '', anim: 'himmel', speed: 1, intensity: 1,
+  theme: 'pastell', bg: '', accent: '', anim: 'himmel', speed: 1, intensity: 1,
   iconSize: 'm', scale: 'normal', glass: true, seconds: true,
 };
 const KEY = 'kommandozentrale.einstellungen';
@@ -34,8 +35,8 @@ export function loadSettings() {
 }
 export function sanitize(raw) {
   const s = { ...DEFAULTS };
-  // v2: freundlicher Abendhimmel statt Radar – alte Vorgabe (Nachtblau + Radar) einmal umstellen
-  if (raw.v !== 2) { if (!raw.theme || raw.theme === 'nacht') raw = { ...raw, theme: 'abend', bg: '', accent: '' }; if (!raw.anim || raw.anim === 'radar') raw = { ...raw, anim: 'himmel' }; }
+  // v2: freundlicher Pastell-Himmel statt Radar – alte Vorgabe (Nachtblau + Radar) einmal umstellen
+  if (raw.v !== 2) { if (!raw.theme || raw.theme === 'nacht') raw = { ...raw, theme: 'pastell', bg: '', accent: '' }; if (!raw.anim || raw.anim === 'radar') raw = { ...raw, anim: 'himmel' }; }
   if (PRESETS[raw.theme]) s.theme = raw.theme;
   if (isHex(raw.bg)) s.bg = raw.bg.toLowerCase();
   if (isHex(raw.accent)) s.accent = raw.accent.toLowerCase();
@@ -68,7 +69,7 @@ function ensureContrast(c, bg, ratio) {
 
 /** Berechnet aus den Einstellungen alle CSS-Variablen und die Farben für den Hintergrund. */
 export function theme(s) {
-  const p = PRESETS[s.theme] || PRESETS.abend;
+  const p = PRESETS[s.theme] || PRESETS.pastell;
   const raw = s.bg || p.bg, accent = s.accent || p.accent;
   const light = lum(raw) > 0.3;
   // Grundfarbe so weit aufhellen/abdunkeln, dass Text darauf sicher lesbar bleibt

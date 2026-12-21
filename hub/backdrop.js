@@ -66,7 +66,7 @@ export function createBackdrop(canvas) {
   // Farben aus der Grundfarbe (oben) und der Akzentfarbe (warmes Leuchten am Horizont)
   function himmelFarben() {
     const b = o.base, ac = o.accent;
-    if (o.light) return { top: mix(b, '#9cc8f0', 0.55), mid: mix(b, '#ffffff', 0.35), low: mix(ac, '#ffe2c8', 0.65), glow: mix(ac, '#fff3c4', 0.5), hill1: mix(b, '#7aa08a', 0.55), hill2: mix(b, '#5d8a73', 0.7) };
+    if (o.light) return { top: mix(b, '#a6cff5', 0.8), mid: mix(b, '#dccff2', 0.75), low: mix(b, '#ffd6c4', 0.85), glow: '#fff1cc', hill1: mix(b, '#c4b0e2', 0.8), hill2: mix(b, '#a9d6c2', 0.85) };
     return { top: mix(b, '#000000', 0.25), mid: mix(b, '#6b3f86', 0.45), low: mix(mix(b, '#c2577a', 0.6), ac, 0.25), glow: ac, hill1: mix(b, '#3a2350', 0.5), hill2: mix(b, '#000000', 0.15) };
   }
   function huegel(g, y0, amp, f1, f2, ph, farbe) {
