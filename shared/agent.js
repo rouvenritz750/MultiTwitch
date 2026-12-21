@@ -198,12 +198,23 @@ export function auftragKarte(sp, a, { mitRubrik = false, onAendern } = {}) {
       mitRubrik ? h('span', { class: 'ag-rubrik' }, rubrikVon(a.rubrik).title) : null,
       a.server === 'test' ? h('span', { class: 'ag-rubrik' }, 'aus TEST') : null),
     h('h4', {}, a.titel || 'Ohne Titel'),
+    arbeitAnzeige(a),
     a.beschreibung ? h('p', { class: 'ag-text' }, a.beschreibung) : null,
     a.vorschlag ? h('div', { class: 'ag-vorschlag' }, h('b', {}, 'Claudes Vorschlag'), h('p', {}, a.vorschlag)) : null,
     notizen.length ? h('details', { class: 'ag-notizen' }, h('summary', {}, `${notizen.length} ${notizen.length === 1 ? 'Notiz' : 'Notizen'}`),
       notizen.map(n => h('p', {}, h('small', {}, datum(n.z) + (n.von === 'claude' ? ' · Claude' : '')), ' ', n.t))) : null,
     h('small', { class: 'ag-zeit' }, 'Erstellt ' + datum(a.erstellt) + (a.geaendert && a.geaendert !== a.erstellt ? ' · geändert ' + datum(a.geaendert) : '')),
     knoepfe.childNodes.length ? knoepfe : null);
+}
+
+// Was Claude gerade an einem Auftrag tut und wie weit er ist (Felder taetigkeit, fortschritt 0–100, von Claude geschrieben)
+export function arbeitAnzeige(a) {
+  if (!['arbeit', 'go'].includes(a.status) || (a.taetigkeit == null && a.fortschritt == null)) return null;
+  const pz = Math.max(0, Math.min(100, Math.round(Number(a.fortschritt) || 0)));
+  return h('div', { class: 'ag-arbeit' },
+    h('div', { class: 'ag-arbeit-zeile' }, h('span', { class: 'ag-puls' }), h('span', {}, a.taetigkeit || 'Claude arbeitet …'), h('b', {}, `ca. ${pz} %`)),
+    h('div', { class: 'ag-balken' }, h('i', { style: `width:${pz}%` })),
+    a.taetigkeitZeit ? h('small', { class: 'ag-zeit' }, 'Stand ' + datum(a.taetigkeitZeit)) : null);
 }
 
 export const CSS = `
@@ -224,6 +235,15 @@ export const CSS = `
 .ag-vorschlag p { margin: 4px 0 0; white-space: pre-wrap; }
 .ag-notizen { margin: 4px 0; color: var(--ag-dim); font-size: 14px; }
 .ag-notizen p { margin: 4px 0; white-space: pre-wrap; }
+.ag-arbeit { background: #221a30; border: 1px solid #4a3866; border-radius: 10px; padding: 8px 10px; margin: 6px 0; }
+.ag-arbeit-zeile { display: flex; align-items: center; gap: 8px; }
+.ag-arbeit-zeile span:nth-child(2) { flex: 1; }
+.ag-arbeit-zeile b { color: #c58cff; font-size: 13px; white-space: nowrap; }
+.ag-puls { width: 9px; height: 9px; border-radius: 50%; background: #c58cff; flex: none; animation: ag-puls 1.2s ease-in-out infinite; }
+@keyframes ag-puls { 50% { opacity: .25; transform: scale(.7); } }
+.ag-balken { height: 6px; border-radius: 3px; background: #322742; margin-top: 7px; overflow: hidden; }
+.ag-balken i { display: block; height: 100%; background: linear-gradient(90deg, #9d6cff, #c58cff); border-radius: 3px; transition: width .6s; }
+@media (prefers-reduced-motion: reduce) { .ag-puls { animation: none; } }
 .ag-zeit { display: block; color: var(--ag-dim); font-size: 12px; margin-top: 4px; }
 .ag-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .bescheid { background: #1c2230; border: 1px dashed var(--ag-linie); border-radius: 14px; padding: 12px 14px; margin: 12px 0; }
@@ -236,6 +256,8 @@ const WIDGET_CSS = `
 .fab { position: fixed; z-index: 2147483000; width: 40px; height: 40px; opacity: .88; border-radius: 50%; border: 1px solid rgba(255,255,255,.25);
   background: rgba(22,24,29,.82); color: #ffd75e; font-size: 19px; display: grid; place-items: center; cursor: grab; touch-action: none;
   box-shadow: 0 4px 16px rgba(0,0,0,.4); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); user-select: none; -webkit-user-select: none; }
+.fab.arbeitet::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid transparent; border-top-color: #c58cff; border-right-color: #c58cff; animation: ag-dreh 1.1s linear infinite; }
+@keyframes ag-dreh { to { transform: rotate(360deg); } }
 .fab .badge { position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; border-radius: 10px; background: #ffb23e; color: #0d1118; font: 700 12px/20px system-ui; text-align: center; padding: 0 5px; }
 .fab .badge[hidden] { display: none; }
 .panel { position: fixed; inset: 0; z-index: 2147483001; background: var(--ag-bg); display: flex; flex-direction: column;
@@ -360,6 +382,7 @@ function starteWidget() {
   function zaehle() {
     const n = auftraege().filter(a => ['bereit', 'test'].includes(a.status)).length;
     badge.hidden = !n; badge.textContent = String(n);
+    fab.classList.toggle('arbeitet', auftraege().some(a => a.status === 'arbeit'));
     const offenN = auftraege().filter(a => OFFEN.includes(a.status)).length;
     tabAuf.textContent = offenN ? `Aufträge (${offenN})` : 'Aufträge';
   }
