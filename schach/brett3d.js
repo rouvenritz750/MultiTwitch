@@ -1,7 +1,6 @@
 // Schach 1.1 – 3D-Brett: Holzbrett (Nussbaum/Ahorn), Staunton-Figuren aus Sculta (modelle/figuren.glb),
 // animierte Züge (Springer springen, geschlagene Figuren fliegen vom Brett), Kamera per Wischen drehen.
 import * as THREE from 'three';
-import { GLTFLoader } from '../vendor/three/addons/loaders/GLTFLoader.js';
 
 const TYPEN = { 1: 'bauer', 2: 'springer', 3: 'laeufer', 4: 'turm', 5: 'dame', 6: 'koenig' };
 const OBEN = 0.36;              // Höhe der Brettoberfläche
@@ -88,6 +87,41 @@ function seitenTextur(maxAniso) {
   return t;
 }
 
+// ---------- kleiner GLB-Leser (für die von Sculta exportierten Figuren: Dreiecke, POSITION/NORMAL, Indizes) ----------
+async function ladeGlb(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('Modell nicht gefunden (' + res.status + ')');
+  const buf = await res.arrayBuffer(), dv = new DataView(buf);
+  if (dv.getUint32(0, true) !== 0x46546C67) throw new Error('Keine GLB-Datei');
+  let off = 12, json = null, bin = null;
+  while (off < buf.byteLength) {
+    const len = dv.getUint32(off, true), typ = dv.getUint32(off + 4, true);
+    if (typ === 0x4E4F534A) json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, off + 8, len)));
+    else if (typ === 0x004E4942) bin = off + 8;
+    off += 8 + len;
+  }
+  if (!json || bin === null) throw new Error('GLB unvollständig');
+  const TYP = { 5126: Float32Array, 5125: Uint32Array, 5123: Uint16Array, 5121: Uint8Array };
+  const GROESSE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+  const accessor = i => {
+    const a = json.accessors[i], v = json.bufferViews[a.bufferView], T = TYP[a.componentType], n = GROESSE[a.type];
+    if (!T || !n || (v.byteStride && v.byteStride !== n * T.BYTES_PER_ELEMENT)) throw new Error('GLB-Format nicht unterstützt');
+    const start = bin + (v.byteOffset || 0) + (a.byteOffset || 0);
+    return { daten: new T(buf.slice(start, start + a.count * n * T.BYTES_PER_ELEMENT)), n };
+  };
+  const geos = {};
+  for (const node of json.nodes || []) {
+    if (node.mesh == null) continue;
+    const prim = json.meshes[node.mesh].primitives[0];
+    const g = new THREE.BufferGeometry();
+    const pos = accessor(prim.attributes.POSITION); g.setAttribute('position', new THREE.BufferAttribute(pos.daten, 3));
+    if (prim.attributes.NORMAL != null) g.setAttribute('normal', new THREE.BufferAttribute(accessor(prim.attributes.NORMAL).daten, 3));
+    if (prim.indices != null) g.setIndex(new THREE.BufferAttribute(accessor(prim.indices).daten, 1));
+    geos[(node.name || json.meshes[node.mesh].name || '').toLowerCase()] = g;
+  }
+  return geos;
+}
+
 // ---------- weiche Studio-Umgebung für Spiegelungen ----------
 function umgebung(renderer) {
   const sz = new THREE.Scene();
@@ -168,19 +202,11 @@ export async function erstelle(container, { onFeld }) {
   schachMark.scale.setScalar(1.5); schachMark.visible = false; szene.add(schachMark);
 
   // Figuren laden
-  const gltf = await new GLTFLoader().loadAsync(new URL('./modelle/figuren.glb', import.meta.url).href);
-  const geos = {};
-  gltf.scene.traverse(o => {
-    if (!o.isMesh) return;
-    const name = (o.name || o.parent?.name || '').toLowerCase();
-    const typ = Object.values(TYPEN).find(t => name.startsWith(t));
-    if (!typ || geos[typ]) return;
-    o.updateWorldMatrix(true, false);
-    const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+  const geos = await ladeGlb(new URL('./modelle/figuren.glb', import.meta.url).href);
+  for (const g of Object.values(geos)) {
     g.computeBoundingBox(); g.translate(0, -g.boundingBox.min.y, 0);
     if (!g.attributes.normal) g.computeVertexNormals();
-    geos[typ] = g;
-  });
+  }
   for (const t of Object.values(TYPEN)) if (!geos[t]) throw new Error('Figur fehlt im Modell: ' + t);
   const MAT = {
     1: new THREE.MeshPhysicalMaterial({ color: 0xf2e3c4, roughness: .32, clearcoat: .9, clearcoatRoughness: .12, sheen: .2, sheenColor: new THREE.Color(0xfff4dc) }),
