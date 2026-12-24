@@ -1,4 +1,4 @@
-// Schach 1.0 – Oberfläche: Brett, Bedienung (Tippen und Ziehen), Computergegner, Speicherstand.
+// Schach 1.1 – Oberfläche (2D oder 3D-Brett): Brett, Bedienung (Tippen und Ziehen), Computergegner, Speicherstand.
 import { Stellung, stellungAus, START_FEN, BAUER, SPRINGER, LAEUFER, TURM, DAME, KOENIG,
   zugVon, zugNach, zugUmw, zugFlags, F_SCHLAG, feldName } from './chess.js';
 import { figurSvg, AVATARE } from './figuren.js';
@@ -140,6 +140,29 @@ function zeichnen() {
     if (d._html !== html) { d.innerHTML = html; d._html = html; }
   }
   pfeilZeichnen();
+  if (b3d && daten.brett3d) b3d.update({ brett: st.brett, auswahl, ziele, schachFeld, tipp, ansichtSchwarz,
+    letzt: letzt ? [zugVon(letzt), zugNach(letzt)] : null });
+}
+
+// ---------- 3D-Brett (Test) ----------
+let b3d = null, b3dLaedt = false;
+async function brett3dSetzen(an) {
+  daten.brett3d = an; speichern();
+  $('rahmen').classList.toggle('drei', an);
+  $('d3Btn').classList.toggle('an', an);
+  if (an && !b3d && !b3dLaedt) {
+    b3dLaedt = true; $('lade3d').classList.remove('versteckt');
+    try {
+      const m = await import('./brett3d.js');
+      b3d = await m.erstelle($('brett3d'), { onFeld: tippeFeld });
+    } catch (e) {
+      console.error(e);
+      daten.brett3d = false; speichern(); $('rahmen').classList.remove('drei'); $('d3Btn').classList.remove('an');
+      meldung('3D-Brett konnte nicht geladen werden – zurück zur 2D-Ansicht.');
+    } finally { b3dLaedt = false; $('lade3d').classList.add('versteckt'); }
+  }
+  if (b3d) b3d.setAktiv(daten.brett3d);
+  zeichnen();
 }
 
 function pfeilZeichnen() {
@@ -228,6 +251,15 @@ function waehle(sq) {
   ziele = st.legaleZuege().filter(m => zugVon(m) === sq).map(zugNach);
 }
 function abwaehlen() { auswahl = -1; ziele = []; }
+
+// Tippen auf ein Feld (vom 3D-Brett)
+function tippeFeld(sq) {
+  if (!spielerAmZug()) return;
+  if (auswahl >= 0 && ziele.includes(sq)) { versucheZug(auswahl, sq); return; }
+  const p = st.brett[sq];
+  if (p && Math.sign(p) === partie.farbe && auswahl !== sq) waehle(sq); else abwaehlen();
+  zeichnen();
+}
 
 brett.addEventListener('pointerdown', e => {
   if (!spielerAmZug()) return;
@@ -386,6 +418,7 @@ $('drehenBtn').onclick = () => {
 };
 $('tonBtn').onclick = () => { daten.ton = !daten.ton; speichern(); knoepfeZeichnen(); if (daten.ton) ton('zug'); };
 $('neuBtn').onclick = () => startZeigen();
+$('d3Btn').onclick = () => brett3dSetzen(!daten.brett3d);
 
 function frage(text, ja) {
   $('frageText').textContent = text;
@@ -546,6 +579,8 @@ if (!partie) {
   st = new Stellung(); allesZeichnen(); startZeigen();
 }
 
+if (daten.brett3d) brett3dSetzen(true);
+
 // für Tests
 window.__schach = { get st() { return st; }, get partie() { return partie; }, get daten() { return daten; },
-  get botDenkt() { return botDenkt; }, get ohneWorker() { return ohneWorker; }, feldName };
+  get botDenkt() { return botDenkt; }, get b3d() { return b3d; }, get ohneWorker() { return ohneWorker; }, feldName };
