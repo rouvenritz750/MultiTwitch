@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grenzwacht – Vorschau Türme</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1a1416; overflow: hidden; font-family: system-ui, sans-serif; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #knoepfe { position: fixed; left: 8px; right: 8px; bottom: max(10px, env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  button { background: rgba(28, 22, 20, .78); color: #f0e6d2; border: 1px solid #8a7450; border-radius: 8px; padding: 7px 10px; font-size: 13px; }
+  button.an { background: #8a6a3a; }
+  #info { position: fixed; top: 8px; left: 8px; color: #f0e6d2; font-size: 12px; background: rgba(0,0,0,.45); padding: 4px 8px; border-radius: 6px; white-space: pre; }
+</style>
+</head>
+<body>
+<div id="info">lädt …</div>
+<div id="knoepfe"></div>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from '../../vendor/three/addons/controls/OrbitControls.js';
+import { erzeugeTurm, TURM_LISTE } from '../tuerme.js';
+
+const q = new URLSearchParams(location.search);
+const info = document.getElementById('info');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.prepend(renderer.domElement);
+
+const szene = new THREE.Scene();
+const nebel = new THREE.Color(0x8a90a0);
+szene.background = nebel; szene.fog = new THREE.Fog(nebel, 18, 45);
+const sonne = new THREE.DirectionalLight(0xffd0a0, 2.7);
+sonne.position.set(6, 10, 7); sonne.castShadow = true;
+sonne.shadow.mapSize.set(2048, 2048);
+Object.assign(sonne.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 30 });
+sonne.shadow.bias = -0.0005; sonne.shadow.normalBias = 0.02;
+szene.add(sonne, new THREE.HemisphereLight(0xa9b8e0, 0x5a4532, 1.05));
+const boden = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshStandardMaterial({ color: 0x5f6b3e, roughness: 1 }));
+boden.rotation.x = -Math.PI / 2; boden.receiveShadow = true; szene.add(boden);
+
+// Turmplätze + Türme im 3×3-Raster (Zeilen = Volk, Spalten = Stufe)
+const ABST = 2.7, tuerme = [];
+const kapselMat = new THREE.MeshStandardMaterial({ color: 0x3d7bd9, roughness: 0.6 });
+for (const { volk, stufe } of TURM_LISTE) {
+  const zeile = ['mensch', 'zwerg', 'elb'].indexOf(volk);
+  const halter = new THREE.Group();
+  halter.position.set((stufe - 2) * ABST, 0, (zeile - 1) * ABST);
+  const platte = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.2, 0.04, 16), new THREE.MeshStandardMaterial({ color: 0x8a8378, roughness: 1, flatShading: true }));
+  platte.position.y = -0.015; platte.receiveShadow = true; halter.add(platte);
+  const t = erzeugeTurm(volk, stufe);
+  halter.add(t);
+  const kapsel = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.58, 4, 10), kapselMat);
+  kapsel.position.y = t.userData.hoehe + 0.45; kapsel.castShadow = true;
+  const nase = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.12), kapselMat); nase.position.set(0, 0.25, 0.17); kapsel.add(nase);
+  if (!q.has('ohneFigur')) halter.add(kapsel);
+  szene.add(halter);
+  tuerme.push({ volk, stufe, halter, turm: t });
+}
+
+const kamera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 100);
+const steuerung = new OrbitControls(kamera, renderer.domElement);
+steuerung.enableDamping = true;
+let ziel = { mitte: new THREE.Vector3(0, 1, 0), abstand: 14, hoehe: 0.62 }, winkel = 0.5, drehen = !q.has('stand');
+
+function setzeAnsicht(name) {
+  document.querySelectorAll('button').forEach(b => b.classList.toggle('an', b.dataset.a === name));
+  const t = tuerme.find(x => `${x.volk}${x.stufe}` === name);
+  for (const x of tuerme) x.halter.visible = !(t && q.has('einzeln')) || x === t;
+  if (t) ziel = { mitte: t.halter.position.clone().add(new THREE.Vector3(0, t.turm.userData.hoehe * 0.6, 0)), abstand: 4.6, hoehe: q.has('oben') ? 0.8 : 0.42 };
+  else if (name === 'spiel') ziel = { mitte: new THREE.Vector3(0, 0.8, 0), abstand: 13, hoehe: 0.95 };
+  else ziel = { mitte: new THREE.Vector3(0, 1.0, 0), abstand: 13.5, hoehe: 0.62 };
+  steuerung.target.copy(ziel.mitte);
+  stelleKamera();
+}
+function stelleKamera() {
+  const d = ziel.abstand;
+  kamera.position.set(ziel.mitte.x + Math.sin(winkel) * d * Math.cos(ziel.hoehe), ziel.mitte.y + Math.sin(ziel.hoehe) * d, ziel.mitte.z + Math.cos(winkel) * d * Math.cos(ziel.hoehe));
+  kamera.lookAt(ziel.mitte);
+}
+if (q.has('winkel')) winkel = parseFloat(q.get('winkel'));
+const knoepfe = document.getElementById('knoepfe');
+for (const [a, txt] of [['alle', 'Alle'], ['spiel', 'Spielansicht'], ...tuerme.map(t => [`${t.volk}${t.stufe}`, `${{ mensch: 'Mensch', zwerg: 'Zwerg', elb: 'Elb' }[t.volk]} ${'I'.repeat(t.stufe)}`])]) {
+  const b = document.createElement('button'); b.textContent = txt; b.dataset.a = a;
+  b.onclick = () => setzeAnsicht(a); knoepfe.appendChild(b);
+}
+const dreh = document.createElement('button'); dreh.textContent = 'Drehen an/aus'; dreh.onclick = () => drehen = !drehen; knoepfe.appendChild(dreh);
+if (q.has('ohneKnoepfe')) knoepfe.style.display = info.style.display = 'none';
+setzeAnsicht(q.get('ansicht') || 'alle');
+steuerung.addEventListener('start', () => drehen = false);
+
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); kamera.aspect = innerWidth / innerHeight; kamera.updateProjectionMatrix(); });
+const uhr = new THREE.Clock();
+let bilder = 0;
+function schleife() {
+  const dt = Math.min(0.05, uhr.getDelta());
+  if (drehen) { winkel += dt * 0.25; stelleKamera(); steuerung.target.copy(ziel.mitte); }
+  else steuerung.update();
+  for (const t of tuerme) t.turm.userData.update(dt);
+  renderer.render(szene, kamera);
+  if (++bilder % 20 === 1) {
+    const dc = tuerme.map(t => { let n = 0; t.turm.traverse(o => { if (o.isMesh || o.isPoints) n++; }); return `${t.volk}${t.stufe}: ${n}`; });
+    info.textContent = `Draw-Calls gesamt: ${renderer.info.render.calls}  Dreiecke: ${renderer.info.render.triangles}\n` + dc.join('  ');
+  }
+  window.__bereit = true;
+  requestAnimationFrame(schleife);
+}
+schleife();
+</script>
+</body>
+</html>

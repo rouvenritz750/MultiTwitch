@@ -1,0 +1,77 @@
+# Grenzwacht – Bäume und Büsche für die Umgebung (Agent Umgebung).
+# Z ist oben, 1 Einheit ≈ 2 m. Jedes Teil steht mit dem Stammfuß bei (0,0,0); im Spiel werden die Teile
+# instanziert (je Teil ein InstancedMesh), Größe, Drehung und Farbton variieren pro Instanz.
+flat()
+
+# ---------- Materialien ----------
+def rinde(m) = mat(m, "rinde", color=(0.23,0.15,0.09), roughness=0.95)
+def rinde_tot(m) = mat(m, "rinde_tot", color=(0.22,0.19,0.17), roughness=1.0)
+def nadel_dunkel(m) = mat(m, "nadel_dunkel", color=(0.10,0.24,0.12), roughness=0.9)
+def nadel_hell(m) = mat(m, "nadel_hell", color=(0.15,0.31,0.15), roughness=0.9)
+def laub_dunkel(m) = mat(m, "laub_dunkel", color=(0.20,0.38,0.12), roughness=0.85)
+def laub_hell(m) = mat(m, "laub_hell", color=(0.30,0.48,0.16), roughness=0.85)
+def busch_gruen(m) = mat(m, "busch_gruen", color=(0.17,0.33,0.11), roughness=0.9)
+def beere(m) = mat(m, "beere", color=(0.55,0.08,0.06), roughness=0.6)
+
+# ---------- Nadelbäume: gestufte, leicht verbeulte Kegel ----------
+# Stufe: Kegel mit hängendem Rand (unten breit, oben schmal), je Stufe etwas gedreht
+def stufe(r, h, z, s=0) = cone(r, r * 0.18, h, segs=7, z0=z) | rot(0, 0, s * 23) | deform("noise", amount=0.05, scale=2.5, seed=s)
+
+nadel1 = cone(0.11, 0.06, 0.9, segs=5, z0=0) | rinde()
+  | add(stufe(0.95, 0.95, 0.55, 1) | nadel_dunkel())
+  | add(stufe(0.76, 0.9, 1.05, 2) | nadel_hell())
+  | add(stufe(0.55, 0.85, 1.55, 3) | nadel_dunkel())
+  | add(cone(0.34, 0.0, 0.9, segs=7, z0=2.0) | nadel_hell())
+
+# schlanke, hohe Fichte mit fünf Stufen
+nadel2 = cone(0.10, 0.05, 1.0, segs=5, z0=0) | rinde()
+  | add(stufe(0.8, 0.8, 0.6, 4) | nadel_dunkel())
+  | add(stufe(0.68, 0.75, 1.0, 5) | nadel_hell())
+  | add(stufe(0.56, 0.72, 1.4, 6) | nadel_dunkel())
+  | add(stufe(0.42, 0.7, 1.8, 7) | nadel_hell())
+  | add(cone(0.28, 0.0, 0.85, segs=7, z0=2.2) | nadel_dunkel())
+
+# breite, alte Tanne, etwas schief
+nadel3 = cone(0.14, 0.07, 0.8, segs=6, z0=0) | rinde()
+  | add(stufe(1.1, 0.9, 0.45, 8) | nadel_hell())
+  | add(stufe(0.85, 0.85, 0.95, 9) | nadel_dunkel())
+  | add(stufe(0.6, 0.8, 1.4, 10) | nadel_hell())
+  | add(cone(0.36, 0.0, 0.8, segs=7, z0=1.85) | nadel_dunkel())
+  | deform("shear", axis=z, factor=0.06, dir=x)
+
+# ---------- Laubbäume: Stamm mit Ast, Krone aus verbeulten Kugeln ----------
+def blob(r, x, y, z, s, hell=0) = icosphere(r, subdiv=1) | scale(1, 1, 0.82) | deform("noise", amount=0.1, scale=1.6, seed=s) | move(x, y, z) | mat("laub_hell" if hell == 1 else "laub_dunkel", color=((0.30,0.48,0.16) if hell == 1 else (0.20,0.38,0.12)), roughness=0.85)
+
+laub1 = cone(0.13, 0.07, 1.4, segs=6, z0=0) | rinde()
+  | add(tube([(0, 0, 0.9), (0.25, 0.05, 1.2), (0.45, 0.1, 1.45)], r=0.045) | rinde())
+  | add(blob(0.78, 0, 0, 1.8, 1))
+  | add(blob(0.55, 0.45, 0.15, 1.5, 2))
+  | add(blob(0.58, -0.4, -0.12, 1.55, 3, 1))
+  | add(blob(0.5, 0.05, -0.05, 2.3, 4, 1))
+  | decimate(ratio=0.65)
+
+# runde Eiche, breiter und niedriger
+laub2 = cone(0.16, 0.09, 1.1, segs=6, z0=0) | rinde()
+  | add(tube([(0, 0, 0.8), (-0.3, 0.1, 1.05), (-0.55, 0.15, 1.2)], r=0.05) | rinde())
+  | add(blob(0.85, 0, 0, 1.55, 5))
+  | add(blob(0.6, 0.6, 0.2, 1.35, 6, 1))
+  | add(blob(0.62, -0.62, -0.1, 1.3, 7))
+  | add(blob(0.55, 0.1, 0.55, 1.9, 8, 1))
+  | decimate(ratio=0.65)
+
+# ---------- Tote Bäume: kahle, verdrehte Äste ----------
+tot1 = cone(0.13, 0.04, 2.0, segs=5, z0=0) | rinde_tot()
+  | add(tube([(0, 0, 1.0), (0.3, 0.05, 1.35), (0.55, 0.1, 1.5)], r=0.035) | rinde_tot())
+  | add(tube([(0, 0, 1.3), (-0.25, -0.1, 1.6), (-0.4, -0.15, 1.95)], r=0.03) | rinde_tot())
+  | add(tube([(0, 0, 0.7), (-0.15, 0.25, 0.95), (-0.2, 0.45, 1.05)], r=0.03) | rinde_tot())
+  | deform("shear", axis=z, factor=0.08, dir=y)
+
+tot2 = cone(0.15, 0.05, 1.5, segs=5, z0=0) | rinde_tot()
+  | add(tube([(0, 0, 1.2), (0.2, -0.2, 1.5), (0.25, -0.35, 1.8)], r=0.035) | rinde_tot())
+  | add(tube([(0, 0, 0.9), (-0.35, 0.1, 1.1), (-0.6, 0.15, 1.15)], r=0.03) | rinde_tot())
+
+# ---------- Büsche ----------
+def bb(r, x, y, z, s) = icosphere(r, subdiv=1) | scale(1, 1, 0.75) | deform("noise", amount=0.08, scale=2.2, seed=s) | move(x, y, z) | busch_gruen()
+busch1 = bb(0.42, 0, 0, 0.26, 11) | add(bb(0.3, 0.32, 0.1, 0.2, 12)) | add(bb(0.32, -0.3, -0.06, 0.2, 13)) | add(bb(0.26, 0.05, 0.3, 0.2, 14)) | decimate(ratio=0.5)
+busch2 = bb(0.36, 0, 0, 0.22, 15) | add(bb(0.28, 0.26, -0.18, 0.18, 16)) | add(bb(0.26, -0.22, 0.2, 0.16, 17)) | decimate(ratio=0.5)
+  | add(sphere(0.04, segs=5, rings=3, at=[(0.33 * cos(i * 1.3), 0.33 * sin(i * 1.3), 0.3 + 0.1 * rand(i, 3)) for i in range(7)]) | beere())

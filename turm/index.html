@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#14110d">
+<title>Grenzwacht</title>
+<meta name="claude:search" content="Grenzwacht: ein Idle-Tower-Defense in 3D. Orks und Trolle laufen einen Weg zum Burgtor, Bogenschützen auf Türmen schießen automatisch. Türme verbessern von Menschen über Zwerge zu Elben, Wellen mit Bossen, Offline-Ertrag.">
+<style>
+  :root { --bg:#14110d; --holz:#2a2119; --holz2:#3a2d21; --rand:#6b5536; --text:#f1e6cf; --dim:#b9a98a; --gold:#f0c35a;
+    --rot:#d9534a; --gruen:#7cc46a; --blau:#8fc3e8; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--text);
+    font:15px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; user-select:none; -webkit-user-select:none; overscroll-behavior:none; }
+  canvas#szene { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  [hidden] { display:none !important; }
+  button { font:inherit; color:inherit; }
+  .knopf { border:1px solid var(--rand); border-radius:12px; background:linear-gradient(var(--holz2), var(--holz)); color:var(--text);
+    font-weight:700; min-height:46px; padding:8px 14px; display:inline-flex; align-items:center; justify-content:center; gap:6px; cursor:pointer;
+    box-shadow:0 3px 0 #0009, inset 0 1px 0 #ffffff1a; text-decoration:none; }
+  .knopf:active { transform:translateY(2px); box-shadow:0 1px 0 #0009, inset 0 1px 0 #ffffff1a; }
+  .knopf:disabled { opacity:.45; pointer-events:none; }
+  .knopf.haupt { background:linear-gradient(#e7b951, #b8862e); color:#2a1a08; border-color:#f6d98a; }
+  .knopf.gross { background:linear-gradient(#8fd0ff, #3f7fb6); color:#0b1a2a; border-color:#c4e6ff; }
+
+  /* Kopfleiste */
+  #kopf { position:fixed; left:0; right:0; top:0; z-index:3; pointer-events:none;
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
+    display:grid; grid-template-columns:auto 1fr auto; gap:6px; align-items:start; }
+  #kopf > * { pointer-events:auto; }
+  .tafel { background:#14110dcc; border:1px solid var(--rand); border-radius:12px; padding:6px 10px; backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px);
+    box-shadow:0 4px 12px #0006; }
+  #zurueck { min-width:46px; padding:0; font-size:22px; }
+  #werte { display:flex; justify-content:space-around; gap:6px; align-items:center; min-height:46px; }
+  .wert { display:flex; flex-direction:column; align-items:center; line-height:1.1; min-width:0; }
+  .wert small { font-size:10px; letter-spacing:1px; text-transform:uppercase; color:var(--dim); }
+  .wert b { font-size:17px; white-space:nowrap; }
+  #gold b { color:var(--gold); }
+  #tor b.tief { color:var(--rot); }
+  #tempo { min-width:56px; font-size:17px; }
+  #fortschritt { grid-column:1 / -1; height:5px; border-radius:3px; background:#0008; overflow:hidden; margin:0 4px; pointer-events:none; }
+  #fortschritt div { height:100%; width:0; background:linear-gradient(90deg, #b8862e, var(--gold)); transition:width .25s; }
+  #ansage { grid-column:1 / -1; justify-self:center; font-size:13px; color:var(--dim); text-shadow:0 1px 2px #000; pointer-events:none; min-height:18px; }
+
+  #uebersicht { position:fixed; z-index:2; left:max(10px, env(safe-area-inset-left)); bottom:max(12px, env(safe-area-inset-bottom));
+    font-size:14px; min-width:104px; background:linear-gradient(#2a2119e6, #14110de6); }
+
+  /* Meldung in der Mitte */
+  #meldung { position:fixed; left:50%; top:30%; transform:translate(-50%, -50%) scale(.9); z-index:4; pointer-events:none; opacity:0;
+    transition:opacity .3s, transform .3s; text-align:center; font-family:Georgia, "Times New Roman", serif; max-width:88vw; }
+  #meldung.an { opacity:1; transform:translate(-50%, -50%) scale(1); }
+  #meldung b { display:block; font-size:28px; color:var(--gold); text-shadow:0 2px 0 #000, 0 0 18px #000; letter-spacing:1px; }
+  #meldung span { display:block; font-size:15px; text-shadow:0 1px 2px #000, 0 0 10px #000; margin-top:4px; }
+  #meldung.boese b { color:#ff8a70; }
+
+  /* Schadenszahlen */
+  #zahlen { position:fixed; inset:0; pointer-events:none; z-index:2; overflow:hidden; }
+  .zahl { position:absolute; left:0; top:0; font-weight:800; font-size:13px; color:#fff; text-shadow:0 1px 2px #000, 0 0 4px #000; will-change:transform, opacity; white-space:nowrap; }
+  .zahl.krit { color:var(--gold); font-size:17px; }
+  .zahl.gold { color:var(--gold); font-size:12px; }
+
+  /* Panel unten */
+  #panel { position:fixed; left:0; right:0; bottom:0; z-index:3; transform:translateY(105%); transition:transform .25s ease-out;
+    padding: 12px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    background:linear-gradient(#2a2119f2, #14110df7); border-top:1px solid var(--rand); border-radius:18px 18px 0 0; box-shadow:0 -8px 24px #0008; }
+  #panel.an { transform:none; }
+  #panel h2 { margin:0; font:700 20px/1.2 Georgia, "Times New Roman", serif; color:var(--gold); padding-right:50px; }
+  #panel .unter { color:var(--dim); font-size:13px; margin-top:2px; }
+  #schliessen { position:absolute; right:10px; top:8px; min-width:44px; min-height:44px; background:none; border:0; font-size:26px; color:var(--dim); cursor:pointer; }
+  .stufenleiste { display:flex; gap:4px; margin:10px 0 8px; }
+  .stufenleiste i { flex:1; height:7px; border-radius:4px; background:#0008; border:1px solid #ffffff14; }
+  .stufenleiste i.an { background:var(--gold); }
+  .stufenleiste i.zwerg.an { background:#d48a4a; } .stufenleiste i.elb.an { background:var(--blau); }
+  .stufenleiste i.trenn { margin-left:6px; }
+  table.werte { width:100%; border-collapse:collapse; font-size:14px; margin-bottom:10px; }
+  table.werte td { padding:3px 0; }
+  table.werte td:nth-child(2) { text-align:right; font-weight:700; }
+  table.werte td:nth-child(3) { text-align:right; color:var(--gruen); width:34%; font-weight:700; }
+  #panelKnopf { width:100%; font-size:17px; min-height:52px; }
+  #panelHinweis { text-align:center; font-size:13px; color:var(--dim); margin-top:6px; min-height:17px; }
+
+  /* Dialog */
+  .schleier { position:fixed; inset:0; z-index:6; background:#000a; display:flex; align-items:center; justify-content:center; padding:20px; }
+  .dialog { width:min(380px, 100%); background:linear-gradient(#2a2119, #14110d); border:1px solid var(--rand); border-radius:18px; padding:20px; text-align:center;
+    box-shadow:0 10px 40px #000c; }
+  .dialog h3 { margin:0 0 8px; font:700 22px Georgia, "Times New Roman", serif; color:var(--gold); }
+  .dialog p { margin:6px 0 14px; }
+  .dialog .menge { font-size:30px; font-weight:800; color:var(--gold); display:block; margin:6px 0; }
+  .dialog .knopf { width:100%; }
+
+  #laden { position:fixed; inset:0; z-index:7; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px;
+    transition:opacity .5s; }
+  #laden h1 { margin:0; font:700 34px Georgia, "Times New Roman", serif; color:var(--gold); letter-spacing:3px; }
+  #laden p { margin:0; color:var(--dim); }
+  #laden.weg { opacity:0; pointer-events:none; }
+</style>
+</head>
+<body>
+<canvas id="szene"></canvas>
+<div id="zahlen"></div>
+
+<div id="kopf">
+  <a class="knopf" id="zurueck" href="../index.html" aria-label="Zur Kommandozentrale">‹</a>
+  <div class="tafel" id="werte">
+    <div class="wert" id="welle"><small>Welle</small><b>1</b></div>
+    <div class="wert" id="gold"><small>Gold</small><b>0</b></div>
+    <div class="wert" id="tor"><small>Tor</small><b>20</b></div>
+  </div>
+  <button class="knopf" id="tempo" aria-label="Spieltempo">1×</button>
+  <div id="fortschritt"><div></div></div>
+  <div id="ansage"></div>
+</div>
+
+<button class="knopf" id="uebersicht">Übersicht</button>
+<div id="meldung"><b></b><span></span></div>
+
+<div id="panel" aria-live="polite">
+  <button id="schliessen" aria-label="Schließen">×</button>
+  <h2 id="panelTitel">Turm</h2>
+  <div class="unter" id="panelUnter"></div>
+  <div class="stufenleiste" id="stufenleiste"></div>
+  <table class="werte" id="panelWerte"></table>
+  <button class="knopf haupt" id="panelKnopf">Verbessern</button>
+  <div id="panelHinweis"></div>
+</div>
+
+<div class="schleier" id="offline" hidden>
+  <div class="dialog">
+    <h3>Während du weg warst …</h3>
+    <p id="offlineText"></p>
+    <span class="menge" id="offlineMenge"></span>
+    <button class="knopf haupt" id="offlineOk">Einsammeln</button>
+  </div>
+</div>
+
+<div id="laden"><h1>GRENZWACHT</h1><p id="ladenText">Die Wachen beziehen Stellung …</p></div>
+
+<script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js" } }</script>
+<script type="module" src="spiel.js"></script>
+<script type="module" src="../shared/agent.js" data-rubrik="turm"></script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+# Grenzwacht – kleine Bauwerke der Umgebung (Agent Umgebung): Holzbrücke, Turmplatz-Steinplatte,
+# Zaunpfosten, Zaunlatte und Heuballen. Z oben; die Brücke läuft entlang −Y (im Spiel +Z = Wegrichtung).
+flat()
+def holz(m) = mat(m, "holz", color=(0.30,0.19,0.10), roughness=0.9)
+def holz_hell(m) = mat(m, "holz_hell", color=(0.40,0.27,0.15), roughness=0.9)
+def holz_dunkel(m) = mat(m, "holz_dunkel", color=(0.20,0.12,0.07), roughness=0.95)
+def stein(m) = mat(m, "stein", color=(0.42,0.40,0.36), roughness=0.95)
+def stein_hell(m) = mat(m, "stein_hell", color=(0.56,0.54,0.49), roughness=0.9)
+def stein_dunkel(m) = mat(m, "stein_dunkel", color=(0.24,0.23,0.21), roughness=1.0)
+def gold(m) = mat(m, "gold", color=(0.62,0.48,0.22), metallic=0.6, roughness=0.45)
+def eisen(m) = mat(m, "eisen", color=(0.12,0.12,0.13), metallic=0.7, roughness=0.5)
+def stroh(m) = mat(m, "stroh", color=(0.66,0.52,0.22), roughness=1.0)
+def stroh_dunkel(m) = mat(m, "stroh_dunkel", color=(0.52,0.40,0.16), roughness=1.0)
+
+# ---------- Brücke: 2,0 breit (x), 3,0 lang (y), Deck oben bündig bei z ≈ 0,035 ----------
+_planken = [box(2.0, 0.22, 0.07, at=(0, -1.38 + i * 0.24, 0.0 + 0.012 * (rand(i, 2) - 0.5)), rot=(0, 2.5 * (rand(i, 3) - 0.5), 1.5 * (rand(i, 4) - 0.5))) for i in range(12)]
+bruecke = add([_planken[i] for i in range(12) if i % 3 == 0]) | holz_hell()
+  | add(add([_planken[i] for i in range(12) if i % 3 == 1]) | holz())
+  | add(add([_planken[i] for i in range(12) if i % 3 == 2]) | holz_dunkel())
+  # Längsträger unter dem Deck
+  | add(box(0.14, 3.4, 0.16, at=[(-0.9, 0, -0.12), (0.9, 0, -0.12)]) | holz_dunkel())
+  # Pfosten und Geländer (leicht schief, grob behauen)
+  | add(box(0.1, 0.1, 1.0, at=[(sx * 0.98, py, 0.08) for sx in [-1, 1] for py in [-1.5, 0, 1.5]]) | holz())
+  | add(box(0.08, 3.1, 0.08, at=[(-0.98, 0, 0.5), (0.98, 0, 0.5)]) | holz_hell())
+  | add(box(0.06, 1.65, 0.06, at=[(sx * 0.98, sy * 0.75, 0.3) for sx in [-1, 1] for sy in [-1, 1]], rot=(-30, 0, 0)) | holz())
+  # Joch mitten im Bach
+  | add(box(0.16, 0.16, 0.7, at=[(-0.6, 0, -0.4), (0.6, 0, -0.4)]) | holz_dunkel())
+  | add(box(1.4, 0.12, 0.1, at=(0, 0, -0.25)) | holz_dunkel())
+  # Nägel
+  | add(box(0.03, 0.03, 0.02, at=[(sx * 0.9, -1.38 + i * 0.24, 0.045) for sx in [-1, 1] for i in range(12)]) | eisen())
+
+# ---------- Turmplatz: runde Steinplatte (r ≈ 1,15), Oberkante z ≈ 0,1 ----------
+def keil(i) = extrude2d([(0.46 * cos(i * 40 + 2), 0.46 * sin(i * 40 + 2)), (1.0 * cos(i * 40 + 2), 1.0 * sin(i * 40 + 2)), (1.0 * cos(i * 40 + 20), 1.0 * sin(i * 40 + 20)), (1.0 * cos(i * 40 + 38), 1.0 * sin(i * 40 + 38)), (0.46 * cos(i * 40 + 38), 0.46 * sin(i * 40 + 38))], 0.0, 0.085 + 0.01 * rand(i, 9))
+platte = cyl(1.15, 0.1, segs=18, at=(0, 0, -0.02)) | bevel(top_rim, 0.03) | stein_dunkel()
+  | add(add([keil(i) for i in range(9) if i % 2 == 0]) | stein())
+  | add(add([keil(i) for i in range(9) if i % 2 == 1]) | stein_hell())
+  | add(cyl(0.42, 0.095, segs=12, at=(0, 0, 0.0475)) | bevel(top_rim, 0.02) | stein_hell())
+  | add(torus(0.65, 0.025, segs=24, rings=4, at=(0, 0, 0.085)) | stein_dunkel())
+  | add(box(0.06, 0.24, 0.03, at=[(0.8 * cos(45 + k * 90), 0.8 * sin(45 + k * 90), 0.09) for k in range(4)], rot=(0, 0, 0)) | gold())
+
+# ---------- Zaun: Pfosten (0,55 hoch) und Latte (Länge 1 entlang y, wird im Spiel gestreckt) ----------
+zaun_pfosten = cyl(0.045, 0.6, segs=6, at=(0, 0, 0.3)) | add(cone(0.045, 0.0, 0.08, segs=6, z0=0.6)) | holz()
+zaun_latte = box(0.04, 1.0, 0.06, at=[(0, 0, 0.22), (0, 0, 0.42)]) | holz_hell()
+
+# ---------- Heuballen: liegende Rolle mit Bändern ----------
+heuballen = cyl(0.34, 0.44, segs=12, axis=x, at=(0, 0, 0.32)) | bevel(outer_rim, 0.05) | stroh()
+  | add(cyl(0.345, 0.04, segs=12, axis=x, at=[(-0.12, 0, 0.32), (0.12, 0, 0.32)]) | stroh_dunkel())

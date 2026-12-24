@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grenzwacht – Elben-Galerie</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #14161a; color: #e8e2d2; font: 14px/1.35 system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; touch-action: none; }
+  #oben { position: fixed; top: 0; left: 0; right: 0; padding: max(8px, env(safe-area-inset-top)) 10px 8px; background: linear-gradient(#0d0e11ee, #0d0e1100); pointer-events: none; }
+  #oben h1 { margin: 0; font-size: 18px; letter-spacing: .5px; }
+  #werte { font-size: 12px; opacity: .85; }
+  #unten { position: fixed; left: 0; right: 0; bottom: 0; padding: 8px 8px max(10px, env(safe-area-inset-bottom)); background: linear-gradient(#0d0e1100, #0d0e11f0 35%); display: flex; flex-direction: column; gap: 6px; }
+  .reihe { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  button { background: #22302a; color: #e9f0e2; border: 1px solid #5d7a5e; border-radius: 8px; padding: 7px 11px; font: inherit; font-size: 13px; }
+  button.an { background: #3f6a4a; border-color: #b9e0a8; }
+  #leistung { position: fixed; right: 8px; top: max(8px, env(safe-area-inset-top)); font: 11px monospace; opacity: .7; text-align: right; pointer-events: none; }
+</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js" } }</script>
+</head>
+<body>
+<div id="oben"><h1 id="name">Elben</h1><div id="werte"></div></div>
+<div id="leistung"></div>
+<div id="unten">
+  <div class="reihe" id="ansichten">
+    <button data-a="einzeln" class="an">Einzeln</button>
+    <button data-a="gruppe">Gruppe</button>
+    <button id="drehen" class="an">Kamera dreht</button>
+    <button id="wandern">Ziel wandert</button>
+  </div>
+  <div class="reihe" id="figuren"><button id="zurueck">◀</button><button data-s="1">Waldläufer</button><button data-s="2">Hainwächter</button><button data-s="3">Sternenschütze</button><button id="weiter">▶</button></div>
+  <div class="reihe" id="modi">
+    <button data-m="ruhe" class="an">Ruhe</button>
+    <button data-m="zielen">Zielen</button>
+    <button data-m="schiessen">Schießen</button>
+  </div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { erzeugeElb, ELBEN } from '../verteidiger-elb.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+document.body.appendChild(renderer.domElement);
+
+const szene = new THREE.Scene();
+szene.background = new THREE.Color(0x283039);
+szene.fog = new THREE.Fog(0x283039, 8, 30);
+szene.add(new THREE.HemisphereLight(0xc4d2e8, 0x3e3a2c, 1.15));
+const sonne = new THREE.DirectionalLight(0xffe6c4, 2.6);
+sonne.position.set(4, 8, 5); sonne.castShadow = true;
+sonne.shadow.mapSize.set(2048, 2048);
+Object.assign(sonne.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 1, far: 25 });
+sonne.shadow.bias = -0.0004; sonne.shadow.normalBias = 0.01;
+szene.add(sonne);
+const gegenlicht = new THREE.DirectionalLight(0x9fb8ff, 0.8); gegenlicht.position.set(-5, 4, -6); szene.add(gegenlicht);
+
+const boden = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshStandardMaterial({ color: 0x3d4a30, roughness: 1 }));
+boden.rotation.x = -Math.PI / 2; boden.position.y = -0.045; boden.receiveShadow = true; szene.add(boden);
+// helle Steinplatte als Sockel
+const platte = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2, 0.04, 10), new THREE.MeshStandardMaterial({ color: 0x9a968a, roughness: 0.9, flatShading: true }));
+platte.position.y = -0.02; platte.receiveShadow = true; szene.add(platte);
+// Ziel-Markierung
+const ziel = new THREE.Mesh(new THREE.OctahedronGeometry(0.05, 0), new THREE.MeshStandardMaterial({ color: 0xd04030, emissive: 0x501008, flatShading: true }));
+szene.add(ziel);
+
+const kamera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.03, 80);
+const params = new URLSearchParams(location.search);
+const zustand = { ansicht: params.get('ansicht') || 'einzeln', stufe: +(params.get('stufe') || 1), modus: params.get('modus') || 'ruhe', drehen: params.get('drehen') !== '0',
+  wandern: params.get('wandern') === '1', winkel: +(params.get('winkel') || 0.5), blickY: +(params.get('blickY') || 0.55), hoehe: +(params.get('hoehe') || 0), nah: +(params.get('nah') || 1), modusZeit: 0, zielZeit: 0, periode: 1.3 };
+let figuren = [];
+
+function leeren() { for (const f of figuren) szene.remove(f.e.gruppe); figuren = []; }
+function aufbauen() {
+  leeren();
+  const liste = zustand.ansicht === 'einzeln' ? [zustand.stufe] : [1, 2, 3];
+  liste.forEach((s, i) => {
+    const e = erzeugeElb(s), x = zustand.ansicht === 'einzeln' ? 0 : (i - 1) * 0.62;
+    e.gruppe.position.set(x, 0, 0); szene.add(e.gruppe); figuren.push({ e, x, versatz: i * 0.21 });
+  });
+  zustand.modusZeit = 0;
+  anzeige();
+}
+function anzeige() {
+  const n = document.getElementById('name'), w = document.getElementById('werte');
+  if (zustand.ansicht === 'einzeln') {
+    const e = figuren[0].e;
+    n.textContent = `Elb ${['I', 'II', 'III'][e.stufe - 1]} – ${e.name}`;
+    w.textContent = `${e.drawCalls} Draw-Calls · ${Math.round(e.dreiecke)} Dreiecke · Höhe ≈ ${e.hoehe.toFixed(2)}`;
+  } else { n.textContent = 'Alle Elben – Waldläufer, Hainwächter, Sternenschütze'; w.textContent = `${figuren.length} Figuren`; }
+  document.getElementById('figuren').style.display = zustand.ansicht === 'einzeln' ? '' : 'none';
+  document.querySelectorAll('#ansichten [data-a]').forEach(b => b.classList.toggle('an', b.dataset.a === zustand.ansicht));
+  document.querySelectorAll('#figuren [data-s]').forEach(b => b.classList.toggle('an', +b.dataset.s === zustand.stufe));
+  document.querySelectorAll('#modi [data-m]').forEach(b => b.classList.toggle('an', b.dataset.m === zustand.modus));
+  document.getElementById('drehen').classList.toggle('an', zustand.drehen);
+  document.getElementById('wandern').classList.toggle('an', zustand.wandern);
+}
+document.querySelectorAll('#ansichten [data-a]').forEach(b => b.onclick = () => { zustand.ansicht = b.dataset.a; aufbauen(); });
+document.querySelectorAll('#modi [data-m]').forEach(b => b.onclick = () => { zustand.modus = b.dataset.m; zustand.modusZeit = 0; anzeige(); });
+document.querySelectorAll('#figuren [data-s]').forEach(b => b.onclick = () => { zustand.stufe = +b.dataset.s; aufbauen(); });
+document.getElementById('drehen').onclick = () => { zustand.drehen = !zustand.drehen; anzeige(); };
+document.getElementById('wandern').onclick = () => { zustand.wandern = !zustand.wandern; anzeige(); };
+document.getElementById('zurueck').onclick = () => { zustand.stufe = (zustand.stufe + 1) % 3 + 1; aufbauen(); };
+document.getElementById('weiter').onclick = () => { zustand.stufe = zustand.stufe % 3 + 1; aufbauen(); };
+
+let ziehen = null;
+renderer.domElement.addEventListener('pointerdown', e => { ziehen = [e.clientX, e.clientY]; });
+addEventListener('pointerup', () => { ziehen = null; });
+addEventListener('pointermove', e => { if (ziehen) { zustand.winkel -= (e.clientX - ziehen[0]) * 0.01; zustand.hoehe = Math.max(-0.3, Math.min(1.2, zustand.hoehe + (e.clientY - ziehen[1]) * 0.004)); ziehen = [e.clientX, e.clientY]; } });
+renderer.domElement.addEventListener('wheel', e => { zustand.nah = Math.min(3, Math.max(0.3, zustand.nah * (1 + e.deltaY * 0.001))); });
+
+function zielWinkel() { return zustand.wandern ? Math.sin(zustand.zielZeit * 0.5) * 1.3 : 0; }
+function kameraSetzen() {
+  const hoch = innerHeight > innerWidth;
+  if (zustand.ansicht === 'einzeln') {
+    const d = (hoch ? 3.0 : 2.0) * zustand.nah;
+    kamera.position.set(Math.sin(zustand.winkel) * d, zustand.blickY + 0.07 + d * (0.08 + zustand.hoehe * 0.5), Math.cos(zustand.winkel) * d);
+    kamera.lookAt(0, zustand.blickY, 0);
+  } else {
+    const d = (hoch ? 5.2 : 3.0) * zustand.nah;
+    kamera.position.set(Math.sin(zustand.winkel * 0.4) * d, 0.75 + d * (0.1 + zustand.hoehe * 0.5), Math.cos(zustand.winkel * 0.4) * d);
+    kamera.lookAt(0, 0.52, 0);
+  }
+}
+function schritt(dt) {
+  zustand.modusZeit += dt; zustand.zielZeit += dt;
+  if (zustand.drehen) zustand.winkel += dt * 0.35;
+  const zw = zielWinkel();
+  ziel.position.set(Math.sin(zw) * 1.6, 0.6, Math.cos(zw) * 1.6); ziel.rotation.y += dt * 2;
+  ziel.visible = zustand.modus !== 'ruhe';
+  for (const f of figuren) {
+    const fortschritt = ((zustand.modusZeit / zustand.periode) + (zustand.ansicht === 'gruppe' ? f.versatz : 0)) % 1;
+    f.e.update(dt, { modus: zustand.modus, zielWinkel: zw, fortschritt });
+  }
+}
+let fps = 60, letzt = performance.now();
+function zeichnen() {
+  kameraSetzen();
+  renderer.render(szene, kamera);
+  const i = renderer.info.render;
+  document.getElementById('leistung').textContent = `${fps.toFixed(0)} FPS · ${i.calls} Draw-Calls · ${(i.triangles / 1000).toFixed(1)}k Dreiecke`;
+}
+function schleife(t) {
+  const dt = Math.min(0.05, (t - letzt) / 1000); letzt = t;
+  fps = fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
+  if (!window.GW.pause) schritt(dt);
+  zeichnen();
+  requestAnimationFrame(schleife);
+}
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); kamera.aspect = innerWidth / innerHeight; kamera.updateProjectionMatrix(); });
+
+// Steuerung für automatische Screenshots
+window.GW = {
+  pause: params.get('pause') === '1',
+  setze(o) { const neu = o.ansicht !== undefined || o.stufe !== undefined; Object.assign(zustand, o); if (neu) aufbauen(); else anzeige(); if (o.modus) zustand.modusZeit = 0; },
+  laufe(sek, dt = 1 / 30) { for (let t = 0; t < sek; t += dt) schritt(dt); zeichnen(); },
+  // Schussanimation an Stelle p (0..1) anhalten
+  schuss(p) { zustand.modus = 'schiessen'; zustand.modusZeit = 0; const n = Math.round(zustand.periode * (1 + p) * 60); for (let k = 0; k < n; k++) schritt(1 / 60); zeichnen(); anzeige(); },
+  info() { return { calls: renderer.info.render.calls, dreiecke: renderer.info.render.triangles, figuren: figuren.map(f => [f.e.stufe, f.e.drawCalls, Math.round(f.e.dreiecke)]) }; },
+  zeichnen,
+};
+aufbauen();
+requestAnimationFrame(schleife);
+</script>
+</body>
+</html>

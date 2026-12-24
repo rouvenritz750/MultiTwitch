@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Grenzwacht – Verteidiger-Galerie</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1a1f26; color: #e8e2d4; font-family: Georgia, serif; overflow: hidden; }
+  canvas { display: block; }
+  #leiste { position: fixed; left: 0; right: 0; bottom: 0; padding: 8px max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-bottom));
+    display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; background: linear-gradient(#0000, #000a 40%); }
+  button { font: inherit; font-size: 13px; border: 1px solid #8a7448; background: #2a2418; color: #f0e2c0; padding: 6px 9px; border-radius: 3px; }
+  button.an { background: #8a7448; color: #1a140a; }
+  #titel { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 0; right: 0; text-align: center; font-size: 18px; letter-spacing: 2px; text-shadow: 0 2px 4px #000; pointer-events: none; }
+  #titel small { display: block; font-size: 12px; opacity: .7; letter-spacing: 1px; }
+</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js" } }</script>
+</head>
+<body>
+<div id="titel">Grenzwacht – Verteidiger<small id="unter">Galerie</small></div>
+<div id="leiste"></div>
+<script type="module">
+import * as THREE from 'three';
+import { SCHUETZEN, erzeugeSchuetze, erzeugeTurm, erzeugePfeil } from '../verteidiger.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+document.body.appendChild(renderer.domElement);
+
+const szene = new THREE.Scene();
+szene.background = new THREE.Color(0x4a5868);
+szene.fog = new THREE.Fog(0x4a5868, 14, 40);
+szene.add(new THREE.HemisphereLight(0xcfd8e8, 0x4a4030, 1.3));
+const sonne = new THREE.DirectionalLight(0xfff0d8, 2.6);
+sonne.position.set(4, 8, 6); sonne.castShadow = true;
+sonne.shadow.mapSize.set(2048, 2048);
+Object.assign(sonne.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 0.5, far: 30 });
+sonne.shadow.bias = -0.0005;
+szene.add(sonne);
+const boden = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshStandardMaterial({ color: 0x5a6a44, roughness: 1, flatShading: true }));
+boden.rotation.x = -Math.PI / 2; boden.receiveShadow = true; szene.add(boden);
+
+const kamera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.05, 100);
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); kamera.aspect = innerWidth / innerHeight; kamera.updateProjectionMatrix(); });
+
+// Figuren in einer Reihe (Menschen, Zwerge, Elben)
+const figuren = SCHUETZEN.map((info, i) => {
+  const s = erzeugeSchuetze(info.id);
+  const reihe = Math.floor(i / 3), spalte = i % 3;
+  s.gruppe.position.set((i - 4) * 0.55, 0, 0);
+  szene.add(s.gruppe);
+  return { info, s, basis: s.gruppe.position.clone() };
+});
+// Türme mit Schütze oben
+const tuerme = [];
+for (const volk of ['mensch', 'zwerg', 'elb']) for (let st = 1; st <= 3; st++) {
+  const t = erzeugeTurm(volk, st);
+  const i = tuerme.length;
+  t.position.set((i % 3 - 1) * 2.2 + 0, 0, -3 - Math.floor(i / 3) * 2.3);
+  t.visible = false; szene.add(t);
+  const s = erzeugeSchuetze(volk + st);
+  s.gruppe.position.set(0, t.userData.hoehe, 0); t.add(s.gruppe);
+  tuerme.push({ t, s, volk, st });
+}
+// fliegende Pfeile zum Test
+const pfeile = [];
+
+const zustand = { ansicht: 'gruppe', modus: 'ruhe', dreh: true, winkel: 0.5, festP: null, zielen: 0, zeit: 0 };
+const leiste = document.getElementById('leiste');
+function knopf(text, fn, gruppe) {
+  const b = document.createElement('button'); b.textContent = text; b.dataset.gruppe = gruppe || '';
+  b.onclick = () => { fn(); if (gruppe) leiste.querySelectorAll(`[data-gruppe="${gruppe}"]`).forEach(x => x.classList.toggle('an', x === b)); };
+  leiste.appendChild(b); return b;
+}
+knopf('ruhe', () => zustand.modus = 'ruhe', 'm').classList.add('an');
+knopf('zielen', () => zustand.modus = 'zielen', 'm');
+knopf('schiessen', () => zustand.modus = 'schiessen', 'm');
+knopf('Gruppe', () => setAnsicht('gruppe'), 'a').classList.add('an');
+for (const f of SCHUETZEN) knopf(f.id.replace('mensch', 'M').replace('zwerg', 'Z').replace('elb', 'E'), () => setAnsicht(f.id), 'a');
+knopf('Türme', () => setAnsicht('tuerme'), 'a');
+knopf('Drehen', () => zustand.dreh = !zustand.dreh);
+knopf('Ziel wandern', () => zustand.zielen = zustand.zielen ? 0 : 1);
+
+function setAnsicht(a) {
+  zustand.ansicht = a;
+  const unter = document.getElementById('unter');
+  if (a === 'gruppe') unter.textContent = 'Alle neun Stufen';
+  else if (a === 'tuerme') unter.textContent = 'Türme – Mensch, Zwerg, Elb · Stufe I–III';
+  else { const f = SCHUETZEN.find(x => x.id === a); unter.textContent = f.name + ' · ' + f.volk + ' ' + 'I'.repeat(f.stufe); }
+  for (const f of figuren) { f.s.gruppe.visible = a === 'gruppe' || a === f.info.id; f.s.gruppe.position.copy(a === f.info.id ? new THREE.Vector3() : f.basis); }
+  for (const t of tuerme) t.t.visible = a === 'tuerme';
+}
+setAnsicht('gruppe');
+
+function kameraSetzen() {
+  const w = zustand.winkel;
+  let ziel, dist, hoehe;
+  if (zustand.ansicht === 'gruppe') { ziel = new THREE.Vector3(0, 0.5, 0); dist = 7.8; hoehe = 0.8; }
+  else if (zustand.ansicht === 'tuerme') { ziel = new THREE.Vector3(0, 1.0, -5.3); dist = 11; hoehe = 4.5; }
+  else { const f = SCHUETZEN.find(x => x.id === zustand.ansicht); const h = f.volk === 'zwerg' ? 0.34 : f.volk === 'elb' ? 0.52 : 0.47; ziel = new THREE.Vector3(0, h, 0); dist = f.volk === 'zwerg' ? 1.6 : 2.0; hoehe = h + 0.15; }
+  const asp = Math.min(1, kamera.aspect);
+  dist /= Math.max(0.55, asp * (zustand.ansicht === 'gruppe' ? 1 : 1.2));
+  kamera.position.set(ziel.x + Math.sin(w) * dist, hoehe + ziel.y * 0.2, ziel.z + Math.cos(w) * dist);
+  kamera.lookAt(ziel);
+}
+
+const uhr = new THREE.Clock();
+function schritt(dt) {
+  zustand.zeit += dt;
+  if (zustand.dreh) zustand.winkel += dt * 0.25;
+  const zw = zustand.zielen ? Math.sin(zustand.zeit * 0.6) * 1.2 : 0;
+  const p = zustand.festP ?? (zustand.zeit / 1.8) % 1;
+  const z = { modus: zustand.modus, zielWinkel: zw, fortschritt: p };
+  const alle = [...figuren.map(f => f.s), ...tuerme.map(t => t.s)];
+  for (const s of alle) {
+    const vorher = s._p ?? 0;
+    s.update(dt, z);
+    if (zustand.modus === 'schiessen' && vorher < 0.7 && p >= 0.7 && s.gruppe.visible && s.gruppe.parent.visible !== false && zustand.festP === null) feuer(s);
+    s._p = p;
+  }
+  for (let i = pfeile.length - 1; i >= 0; i--) {
+    const a = pfeile[i]; a.leben -= dt; a.v.y -= 2.5 * dt; a.m.position.addScaledVector(a.v, dt);
+    a.m.lookAt(a.m.position.clone().add(a.v));
+    if (a.leben < 0) { szene.remove(a.m); pfeile.splice(i, 1); }
+  }
+  kameraSetzen();
+}
+function feuer(s) {
+  const volk = s.info?.volk || 'mensch';
+  const m = erzeugePfeil(volk);
+  const pos = new THREE.Vector3(); s.bogenspitze.getWorldPosition(pos);
+  const q = new THREE.Quaternion(); s.bogenspitze.getWorldQuaternion(q);
+  const v = new THREE.Vector3(0, 0, 1).applyQuaternion(q).multiplyScalar(7);
+  m.position.copy(pos); szene.add(m); pfeile.push({ m, v, leben: 1.2 });
+}
+function schleife() { schritt(Math.min(uhr.getDelta(), 0.05)); renderer.render(szene, kamera); requestAnimationFrame(schleife); }
+schleife();
+
+// Steuerung für automatische Screenshots
+window.galerie = {
+  ansicht: setAnsicht,
+  modus: m => zustand.modus = m,
+  fest: p => { zustand.festP = p; },
+  winkel: w => { zustand.dreh = false; zustand.winkel = w; },
+  schritte: (n = 30, dt = 1 / 30) => { for (let i = 0; i < n; i++) schritt(dt); renderer.render(szene, kamera); },
+  info: () => ({ figuren: figuren.map(f => ({ id: f.info.id, drawCalls: f.s.drawCalls ?? '?', ersatz: !!f.s.ersatz })), tuerme: tuerme.map(t => ({ volk: t.volk, st: t.st, ersatz: !!t.t.userData.ersatz, hoehe: t.t.userData.hoehe })), renderer: renderer.info.render }),
+};
+window.bereit = true;
+</script>
+</body>
+</html>
