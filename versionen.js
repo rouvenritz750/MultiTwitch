@@ -27,7 +27,7 @@ export const MODULE = {
   schach: {
     name: 'Schach', pfade: ['schach/'],
     verlauf: [
-      { v: '1.1', commit: '48ef8e3', datum: '2026-12-24', text: 'Test: 3D-Brett zum Umschalten (Knopf „3D“) – Nussbaum/Ahorn-Brett, Staunton-Figuren aus Sculta, animierte Züge, Springer springen, Kamera per Wischen drehen' },
+      { v: '1.1', commit: '7e49fda', datum: '2026-12-24', text: 'Test: 3D-Brett zum Umschalten (Knopf „3D“) – Nussbaum/Ahorn-Brett, Staunton-Figuren aus Sculta, animierte Züge, Springer springen, Kamera per Wischen drehen' },
       { v: '1.0', commit: '018a9b3', datum: '2026-12-15', text: 'Schach gegen drei Computergegner (ca. 800, 1000, 1200 Elo), Tipp, Rückgängig, Statistik, eigene Elo' },
     ],
   },
