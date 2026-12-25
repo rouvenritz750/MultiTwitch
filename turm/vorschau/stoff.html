@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grenzwacht – Stoff und Nachschwingen</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #2a2d33; color: #ece6d8; font: 14px/1.35 system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; touch-action: none; }
+  #oben { position: fixed; top: 0; left: 0; right: 0; padding: max(8px, env(safe-area-inset-top)) 12px 8px; pointer-events: none; }
+  #oben h1 { margin: 0; font-size: 17px; } #werte { font-size: 12px; opacity: .85; white-space: pre-line; }
+  #unten { position: fixed; left: 0; right: 0; bottom: 0; padding: 8px 8px max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; background: linear-gradient(transparent, #1c1f24cc 35%); }
+  .reihe { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; align-items: center; }
+  .rollen { flex-wrap: nowrap; overflow-x: auto; justify-content: safe center; }
+  button { background: #33373f; color: #f0ece2; border: 1px solid #6b717d; border-radius: 8px; padding: 8px 11px; font: inherit; font-size: 13px; min-height: 38px; white-space: nowrap; }
+  button.an { background: #556070; border-color: #c8d2e0; }
+  label { display: flex; align-items: center; gap: 6px; font-size: 12px; } input[type=range] { width: 110px; height: 28px; }
+  body.bild #oben, body.bild #unten { display: none; }
+</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js" } }</script>
+</head>
+<body>
+<div id="oben"><h1 id="name">Stoff und Nachschwingen</h1><div id="werte">lädt …</div></div>
+<div id="unten">
+  <div class="reihe"><label>Stärke <input id="staerke" type="range" min="0" max="1" step="0.05" value="1"></label><label>Wind <input id="wind" type="range" min="0" max="6" step="0.1" value="0.6"></label><label>Tempo <input id="tempo" type="range" min="0.2" max="4" step="0.1" value="1"></label><button id="pause">Pause</button><button id="netz">Netz</button></div>
+  <div class="reihe rollen" id="wege"></div>
+  <div class="reihe" id="stufen"><button data-s="1">I Bauernschütze</button><button data-s="2">II Grenzwächter</button><button data-s="3">III Hauptmann</button></div>
+  <div class="reihe rollen" id="ansichten"></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from '../../vendor/three/addons/controls/OrbitControls.js';
+import { ladeBausatz, neueFigur } from '../animation/skelett.js';
+import * as IK from '../animation/ik.js';
+import { erzeugeNachschwingen } from '../animation/nachschwingen.js';
+
+// URL: ?stufe=1|2|3 &weg=<Testbewegung oder clip:name> &ansicht= &bild=1 (Handbetrieb) &schatten=0 &masse=0.5 (Figurgröße)
+const params = new URLSearchParams(location.search), bildmodus = params.get('bild') === '1';
+if (bildmodus) document.body.classList.add('bild');
+const el = id => document.getElementById(id), mark = (sel, f) => document.querySelectorAll(sel).forEach(b => b.classList.toggle('an', f(b)));
+
+// ------------------------------------------------ Testbewegungen: reine Funktionen der Zeit → { pose, welt:{x,y,z,dreh} }
+const { Haltung, v, weich, weicher, klemme, frakt, drehung, drehX, drehY, misch, welle } = IK, G = Math.PI / 180;
+const huelle = (t, l) => { for (let i = 0; i < l.length - 1; i++) if (t < l[i + 1][0]) return misch(l[i][1], l[i + 1][1], weicher(l[i][0], l[i + 1][0], t)); return l[l.length - 1][1]; };
+function haengen(h, vorL = 6, vorR = 6) { h.armWinkel('l', { vor: vorL, ab: 13, ellbogen: 24 }); h.armWinkel('r', { vor: vorR, ab: 13, ellbogen: 24 }); h.finger('r', 22); }
+function stand(h, b = 0.13) { h.versetze(0, -0.02, 0); h.fuss('l', { x: b, z: 0.05, winkel: 14 }); h.fuss('r', { x: -b, z: -0.02, winkel: -14 }); }
+// Gang: phase 0…1 je Doppelschritt, w = Schrittweite je Zyklus (m), lauf 0 = Gehen, 1 = Laufen
+function gang(h, p, w, lauf = 0) {
+  const st = misch(0.62, 0.38, lauf), halb = w * st / 2;
+  h.versetze(0, -0.035 - 0.03 * lauf + misch(0.018, 0.035, lauf) * welle(p, 2, misch(0.1, 0.62, lauf)), 0); h.setze('becken', drehung(2 + 6 * lauf, 7 * welle(p, 1, 0.25), 0)); h.setze('rumpf', drehung(2 + 5 * lauf, -8 * welle(p, 1, 0.25), 0)); h.setze('brust', drehung(1, -7 * welle(p, 1, 0.25), 0));
+  for (const [s, o] of [['l', 0], ['r', 0.5]]) {
+    const q = frakt(p + o), x = (s === 'l' ? 1 : -1) * 0.09;
+    if (q < st) { const u = q / st; h.fuss(s, { x, z: misch(halb, -halb, u), winkel: 6 * (x > 0 ? 1 : -1), abroll: u < 0.18 ? -14 * (1 - u / 0.18) * (1 - lauf) : 45 * weich(0.62, 1, u) }); }
+    else { const u = (q - st) / (1 - st); h.fuss(s, { x, z: misch(-halb, halb, weich(0, 1, u)), winkel: 6 * (x > 0 ? 1 : -1), hoch: misch(0.09, 0.26, lauf) * Math.sin(Math.PI * Math.pow(u, 0.75)), abroll: misch(45, -14 * (1 - lauf), weich(0, 0.9, u)) + 25 * lauf * Math.sin(Math.PI * u) }); }
+  }
+  const a = welle(p, 1, 0.25) * misch(20, 38, lauf); h.armWinkel('l', { vor: 4 - a, ab: 12, ellbogen: misch(22, 80, lauf) }); h.armWinkel('r', { vor: 4 + a, ab: 12, ellbogen: misch(22, 80, lauf) }); h.finger('r', 25);
+}
+const TESTWEGE = {
+  stehen: { titel: 'Stehen', dauer: 4, bei(rig, t) { const h = new Haltung(rig); h.setze('brust', drehX(1.2 * Math.sin(t * 1.7))); stand(h); haengen(h); return { pose: h.fertig(), welt: {} }; } },
+  gehen: { titel: 'Gehen', dauer: 4, bei(rig, t) { const h = new Haltung(rig), an = weich(0, 0.6, t), s = 1.35 * (t - 0.3 * Math.min(1, t / 0.6)); gang(h, s / 1.4, 1.4 * an + 0.001); return { pose: h.fertig(), welt: { z: s } }; } },
+  halt: { titel: 'Laufen und Halt', dauer: 4, bei(rig, t) {
+    // 1,8 s laufen (3,4 m/s), dann in 0,18 s stehen
+    const v0 = 3.4, T = 1.8, b = 0.18, s = t < T ? v0 * t : v0 * T + v0 * (Math.min(t, T + b) - T) - v0 * Math.min(t - T, b) ** 2 / (2 * b), h = new Haltung(rig);
+    if (t < T) gang(h, s / 2.4, 2.4, 1); else { const u = weich(T, T + 0.2, t), l = 10 * (1 - weich(T + 0.15, T + 0.7, t)) * u; h.versetze(0, -0.06 + 0.04 * weich(T + 0.2, T + 0.8, t), -0.05); h.setze('rumpf', drehung(-l)); h.fuss('l', { x: 0.13, z: 0.20, winkel: 10 }); h.fuss('r', { x: -0.13, z: -0.14, winkel: -14 }); haengen(h, 10, 10); }
+    return { pose: h.fertig(), welt: { z: s } }; } },
+  drehen: { titel: 'Drehen', dauer: 4.4, bei(rig, t) { const h = new Haltung(rig); stand(h); haengen(h); const d = huelle(t, [[0.3, 0], [0.75, 120], [1.9, 120], [2.2, -20], [3.2, -20], [3.45, 0]]); return { pose: h.fertig(), welt: { dreh: d * G } }; } },
+  beugen: { titel: 'Vorbeugen', dauer: 4.4, bei(rig, t) { const h = new Haltung(rig), b = huelle(t, [[0.3, 0], [0.9, 1], [1.7, 1], [2.2, -0.22], [2.8, -0.22], [3.3, 0]]); h.versetze(0, -0.02 - 0.05 * Math.abs(b), -0.13 * b); h.setze('becken', drehX(26 * b)); h.setze('rumpf', drehX(26 * b)); h.setze('brust', drehX(18 * b)); h.setze('kopf', drehX(-14 * b)); h.fuss('l', { x: 0.13, z: 0.05, winkel: 14 }); h.fuss('r', { x: -0.13, z: -0.02, winkel: -14 }); haengen(h, 6 + 60 * b, 6 + 60 * b); return { pose: h.fertig(), welt: {} }; } },
+  spannen: { titel: 'Bogen spannen', dauer: 4, bei(rig, t) {
+    const h = new Haltung(rig), a = huelle(t, [[0.2, 0], [0.7, 1], [2.6, 1], [3.2, 0]]), z = huelle(t, [[0.8, 0], [1.4, 1], [1.8, 1], [1.84, 1.12], [2.2, 1.0], [2.6, 0]]);
+    h.versetze(0, -0.02, 0); h.setze('becken', drehY(-40 * a)); h.setze('rumpf', drehY(-22 * a)); h.setze('brust', drehY(-14 * a)); h.setze('hals', drehY(36 * a)); h.setze('kopf', drehY(34 * a));
+    h.fuss('l', { x: 0.16, z: 0.10 * a + 0.03, winkel: 14 - 20 * a }); h.fuss('r', { x: -0.14, z: -0.12 * a - 0.02, winkel: -14 - 66 * a });
+    haengen(h); if (a > 0.001) { const B = h.welt('oberarm_l').p, R = h.welt('oberarm_r').p, alt = [h.lokal.oberarm_l.clone(), h.lokal.unterarm_l.clone(), h.lokal.oberarm_r.clone(), h.lokal.unterarm_r.clone()];
+      h.arm('l', B.clone().add(v(0.02, 0.0, 0.53)), v(0.6, -0.6, 0)); h.arm('r', R.clone().add(v(misch(0.1, 0.13, z), misch(-0.05, 0.08, z), misch(0.42, 0.22, z))), v(-0.75, 0.15, -0.6));
+      ['oberarm_l', 'unterarm_l', 'oberarm_r', 'unterarm_r'].forEach((n, i) => h.setze(n, alt[i].slerp(h.lokal[n], a))); h.finger('r', 60 * a); }
+    return { pose: h.fertig(), welt: {} }; } },
+  huepfen: { titel: 'Hüpfen', dauer: 3, bei(rig, t) { const h = new Haltung(rig), u = frakt(t / 1.0), hock = Math.max(0, Math.sin(klemme(u / 0.3) * Math.PI)) + 0.8 * Math.max(0, Math.sin(klemme((u - 0.72) / 0.28) * Math.PI)), f = klemme((u - 0.28) / 0.44), y = 0.30 * 4 * f * (1 - f); h.versetze(0, -0.02 - 0.14 * hock, -0.03 * hock); h.setze('rumpf', drehX(14 * hock)); h.fuss('l', { x: 0.13, z: 0.05, winkel: 14 }); h.fuss('r', { x: -0.13, z: -0.02, winkel: -14 }); haengen(h, 10 - 30 * hock, 10 - 30 * hock); return { pose: h.fertig(), welt: { y } }; } },
+  hocken: { titel: 'Knien', dauer: 4, bei(rig, t) { const h = new Haltung(rig), a = huelle(t, [[0.3, 0], [0.9, 1], [2.4, 1], [3.0, 0]]); h.versetze(0, -0.02 - 0.40 * a, -0.04 * a); h.setze('rumpf', drehX(8 * a)); h.fuss('l', { x: 0.13, z: 0.05 + 0.27 * a, winkel: 10 }); h.fuss('r', { x: -0.13, z: -0.02 - 0.24 * a, winkel: -10, abroll: 62 * a }); haengen(h, 10 + 20 * a, 10); return { pose: h.fertig(), welt: {} }; } },
+  umsehen: { titel: 'Kopf drehen', dauer: 4, bei(rig, t) { const h = new Haltung(rig), d = huelle(t, [[0.3, 0], [0.55, 60], [1.5, 60], [1.9, -55], [2.8, -55], [3.1, 0]]), n = 14 * Math.sin(klemme((t - 3.1) / 0.6) * Math.PI * 2); stand(h); haengen(h); h.setze('hals', drehY(d * 0.45)); h.setze('kopf', drehung(n, d * 0.55)); h.setze('brust', drehY(d * 0.12)); return { pose: h.fertig(), welt: {} }; } },
+  ruhe: { titel: 'A-Pose', dauer: 2, bei(rig) { return { pose: new Haltung(rig).fertig(), welt: {} }; } },
+};
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = params.get('schatten') !== '0'; renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.prepend(renderer.domElement);
+const szene = new THREE.Scene(); szene.background = new THREE.Color(0x3a3e46);
+{
+  const umg = new THREE.Scene();
+  umg.add(new THREE.Mesh(new THREE.BoxGeometry(20, 12, 20), new THREE.MeshBasicMaterial({ color: 0x4a4d55, side: THREE.BackSide })));
+  const panel = (w, h, farbe, st, pos) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(farbe).multiplyScalar(st), side: THREE.DoubleSide })); m.position.set(...pos); m.lookAt(0, 1, 0); umg.add(m); };
+  panel(6, 4, 0xfff1e0, 4, [5, 5, -6]); panel(4, 6, 0xdde8ff, 2, [-7, 3, -2]); panel(8, 3, 0xffffff, 3, [0, 5.8, 6]); panel(10, 10, 0xffffff, 1.2, [0, 5.9, 0]);
+  szene.environment = new THREE.PMREMGenerator(renderer).fromScene(umg, 0.03).texture; szene.environmentIntensity = 0.6;
+}
+// Licht von hinten links oben: der Rücken ist hier die Hauptansicht
+const licht = new THREE.Group(); szene.add(licht);
+const haupt = new THREE.DirectionalLight(0xfff0e0, 2.6); haupt.position.set(3.2, 4.2, -3); haupt.castShadow = true;
+haupt.shadow.mapSize.set(2048, 2048); Object.assign(haupt.shadow.camera, { left: -1.6, right: 1.6, top: 1.9, bottom: -1.4, near: 0.5, far: 12 }); haupt.shadow.bias = -0.0004; haupt.shadow.normalBias = 0.012;
+const fuell = new THREE.DirectionalLight(0xc8d8ff, 0.7); fuell.position.set(-3, 2, -2); const kante = new THREE.DirectionalLight(0xffffff, 1.4); kante.position.set(-1, 3, 4);
+licht.add(haupt, haupt.target, fuell, fuell.target, kante, kante.target); szene.add(new THREE.HemisphereLight(0xdde4f0, 0x40382e, 0.35));
+const kachel = document.createElement('canvas'); kachel.width = kachel.height = 128;
+{ const c = kachel.getContext('2d'); c.fillStyle = '#6a6e75'; c.fillRect(0, 0, 128, 128); c.fillStyle = '#5b5f66'; c.fillRect(0, 0, 64, 64); c.fillRect(64, 64, 64, 64); }
+const bodenTex = new THREE.CanvasTexture(kachel); bodenTex.colorSpace = THREE.SRGBColorSpace; bodenTex.wrapS = bodenTex.wrapT = THREE.RepeatWrapping; bodenTex.repeat.set(20, 20); bodenTex.anisotropy = 4;
+const boden = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), new THREE.MeshStandardMaterial({ map: bodenTex, roughness: 0.95 })); boden.rotation.x = -Math.PI / 2; boden.receiveShadow = true; szene.add(boden);
+const kamera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.01, 60), steuerung = new OrbitControls(kamera, renderer.domElement); steuerung.enableDamping = true;
+
+const ANSICHTEN = {
+  hinten: ['Hinten', [0, 1.3, -5], [0, 0.95, 0]], schraeg: ['Schräg hinten', [2.7, 1.6, -4.1], [0, 0.95, 0]], schraeg2: ['Schräg rechts', [-2.7, 1.6, -4.1], [0, 0.95, 0]],
+  links: ['Links', [5, 1.15, 0], [0, 0.95, 0]], rechts: ['Rechts', [-5, 1.15, 0], [0, 0.95, 0]], vorn: ['Vorn', [1.6, 1.3, 4.7], [0, 0.95, 0]],
+  ruecken: ['Rücken nah', [0.7, 1.5, -1.9], [0, 1.15, -0.05]], koecher: ['Köcher nah', [-1.1, 1.0, -1.4], [-0.02, 1.02, -0.12]], saum: ['Saum nah', [0.9, 0.55, -1.9], [0, 0.65, -0.1]],
+  helm: ['Helm nah', [1.4, 1.85, -0.9], [0, 1.78, -0.02]], tasche: ['Tasche nah', [0.5, 1.05, 1.5], [-0.05, 0.9, 0.1]], spiel: ['Spielkamera', [5.5, 9, -14], [0, 0.9, 0]],
+};
+let aktAnsicht = 'schraeg';
+function ansicht(a) { aktAnsicht = ANSICHTEN[a] ? a : 'schraeg'; const v = ANSICHTEN[aktAnsicht], f = kamera.aspect < 0.62 ? 0.62 / kamera.aspect : 1; steuerung.target.set(...v[2]).add(mitte); kamera.position.set(...v[1]).add(mitte).sub(steuerung.target).multiplyScalar(f).add(steuerung.target); kamera.fov = 30; kamera.updateProjectionMatrix(); steuerung.update(); mark('#ansichten [data-a]', b => b.dataset.a === aktAnsicht); }
+
+let CLIPS = {}; try { CLIPS = (await import('../animation/clips-mensch.js')).CLIPS || {}; } catch (e) { console.warn('Clips fehlen noch', e.message); }
+const saetze = {}, basis = '../modelle/mensch/'; let stufe = +(params.get('stufe') || 2), figur, ns, satz, zeit = 0, weg = params.get('weg') || 'stehen', pause = false, tempo = 1;
+const ziel = { hoehe: +(params.get('hoehe') || 0), seite: +(params.get('seite') || 0) }, mitte = new THREE.Vector3(), masse = +(params.get('masse') || 1), wind = new THREE.Vector3(0.5, 0, 0.35), nsZeit = { summe: 0, n: 0, max: 0 };
+async function ladeStufe(s) {
+  saetze[s] ||= ladeBausatz({ basis, koerper: 'koerper.glb', gelenke: 'gelenke.json', teile: [`haare${s}.glb`, `kleidung${s}.glb`], waffe: `waffe${s}.glb` });
+  satz = await saetze[s]; figur?.entsorgen();
+  figur = neueFigur(satz); figur.objekt.scale.setScalar(masse); szene.add(figur.objekt); stufe = s;
+  ns = erzeugeNachschwingen(figur, { staerke: +el('staerke').value }); ns.wind.copy(wind); starte(weg);
+  el('name').textContent = `Mensch ${['I', 'II', 'III'][s - 1]} – ${['Bauernschütze', 'Grenzwächter', 'Hauptmann der Wache'][s - 1]}`; mark('#stufen [data-s]', b => +b.dataset.s === s);
+}
+// Bewegung w zur Zeit t: Pose anwenden und Figur in der Welt stellen
+function stelle(w, t) {
+  const o = figur.objekt; let pose, welt = {};
+  if (w.startsWith('clip:')) { const c = CLIPS[w.slice(5)], ph = t / c.dauer; const p = c.schleife ? ph - Math.floor(ph) : Math.min(1, ph); pose = c.pose(p, { rig: figur.rig, ziel, zeit: t }); if (c.meterProZyklus) welt.z = ph * c.meterProZyklus; }
+  else ({ pose, welt } = TESTWEGE[w].bei(figur.rig, t));
+  o.position.set((welt.x || 0) * masse, (welt.y || 0) * masse, (welt.z || 0) * masse); o.rotation.y = welt.dreh || 0; figur.anwenden(pose);
+}
+function starte(w) { weg = w; zeit = 0; stelle(w, 0); ns.zuruecksetzen(); ns.update(0); nsZeit.summe = nsZeit.n = nsZeit.max = 0; folge(true); mark('#wege [data-w]', b => b.dataset.w === w); }
+function folge(hart) {
+  const p = figur.objekt.position, dx = p.x - mitte.x, dz = p.z - mitte.z; mitte.set(p.x, 0, p.z); kamera.position.x += dx; kamera.position.z += dz; steuerung.target.x += dx; steuerung.target.z += dz; licht.position.copy(mitte);
+  boden.position.set(p.x, 0, p.z); bodenTex.offset.set(p.x / 0.5 % 1, -p.z / 0.5 % 1);
+}
+function schritt(dt) { zeit += dt; stelle(weg, zeit); const a = performance.now(); ns.update(dt); const d = performance.now() - a; nsZeit.summe += d; nsZeit.n++; if (nsZeit.n > 5) nsZeit.max = Math.max(nsZeit.max, d); folge(); }
+
+// Netz und Stützpunkte als Linien zeigen
+const hilfsnetz = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffff66, depthTest: false })), stuetz = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 0.014, vertexColors: true, depthTest: false }));
+hilfsnetz.visible = stuetz.visible = false; hilfsnetz.frustumCulled = stuetz.frustumCulled = false; hilfsnetz.renderOrder = stuetz.renderOrder = 9; szene.add(hilfsnetz, stuetz);
+function zeigeNetz() {
+  if (!hilfsnetz.visible) return; const l = [], p = [], f = []; const s = masse;
+  for (const t of ns.tuecher) { const x = t.x, S = t.S; for (let i = 0; i <= t.R; i++) for (let j = 0; j < S; j++) { const a = (i * S + j) * 3; if (i < t.R) l.push(x[a], x[a + 1], x[a + 2], x[a + S * 3], x[a + S * 3 + 1], x[a + S * 3 + 2]); if (j < S - 1 || t.zyklisch) { const b = (i * S + (j + 1) % S) * 3; l.push(x[a], x[a + 1], x[a + 2], x[b], x[b + 1], x[b + 2]); } }
+    const o = t.von + t.nF; for (let i = 0; i < t.nS; i++) { const J = ns.punkte.jetzt, k = (o + i) * 3; p.push(J[k], J[k + 1], J[k + 2]); const an = t.zelle[i] >= 0; f.push(...(t.kugel[i] ? [1, 0.3, 1] : t.seite[i] > 0 ? an ? [0.2, 1, 0.3] : [0.3, 0.5, 0.35] : an ? [0.2, 0.8, 1] : [0.3, 0.4, 0.6])); } }
+  for (const k of ns.ketten) for (let i = 1; i < k.n; i++) l.push(k.x[i - 1].x, k.x[i - 1].y, k.x[i - 1].z, k.x[i].x, k.x[i].y, k.x[i].z);
+  const g = (o, a, n = 'position') => o.geometry.setAttribute(n, new THREE.BufferAttribute(new Float32Array(a), 3)); g(hilfsnetz, l.map(q => q * s)); g(stuetz, p.map(q => q * s)); g(stuetz, f, 'color');
+}
+
+for (const [n, w] of [...Object.entries(TESTWEGE).map(([n, w]) => [n, w.titel]), ...Object.entries(CLIPS).filter(([n]) => n !== 'ruhe').map(([n, c]) => ['clip:' + n, 'Clip ' + (c.titel || n)])]) { const b = document.createElement('button'); b.dataset.w = n; b.textContent = w; b.onclick = () => starte(n); el('wege').append(b); }
+for (const [a, v] of Object.entries(ANSICHTEN)) { const b = document.createElement('button'); b.dataset.a = a; b.textContent = v[0]; b.onclick = () => ansicht(a); el('ansichten').append(b); }
+document.querySelectorAll('#stufen [data-s]').forEach(b => b.onclick = () => ladeStufe(+b.dataset.s));
+el('pause').onclick = () => { pause = !pause; el('pause').textContent = pause ? 'Weiter' : 'Pause'; }; el('netz').onclick = () => { hilfsnetz.visible = stuetz.visible = !hilfsnetz.visible; el('netz').classList.toggle('an', hilfsnetz.visible); };
+el('staerke').oninput = () => ns.staerke = +el('staerke').value; el('tempo').oninput = () => tempo = +el('tempo').value;
+el('wind').oninput = () => { wind.set(0.82, 0, 0.57).multiplyScalar(+el('wind').value); ns.wind.copy(wind); };
+if (!TESTWEGE[weg] && !CLIPS[weg.replace('clip:', '')]) weg = 'stehen';
+try { await ladeStufe(stufe); } catch (e) { el('werte').textContent = 'Fehler: ' + e.message; throw e; }
+ansicht(params.get('ansicht') || 'schraeg');
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); kamera.aspect = innerWidth / innerHeight; kamera.updateProjectionMatrix(); });
+let letzt = performance.now(), hand = bildmodus, bilder = 0, bps = 0, bt = letzt;
+function schleife(t) {
+  const dt = Math.min(0.2, (t - letzt) / 1000); letzt = t; bilder++; if (t - bt > 500) { bps = Math.round(bilder * 1000 / (t - bt)); bilder = 0; bt = t; }
+  if (!hand) { if (!pause) schritt(dt * tempo); zeigeNetz(); steuerung.update(); renderer.render(szene, kamera); const s = ns.statistik; el('werte').textContent = `${s.teilchen} Teilchen · ${s.stuetzpunkte} Stützpunkte · ${s.knochen} Knochen\nRechenzeit ${(nsZeit.summe / Math.max(1, nsZeit.n)).toFixed(3)} ms je Figur · ${bps} Bilder/s`; }
+  requestAnimationFrame(schleife);
+}
+requestAnimationFrame(schleife);
+
+// ------------------------------------------------ Schnittstelle für Prüfskripte
+// Punkte auf der CPU nachrechnen (Meter, vom Standort der Figur aus, Drehung der Figur enthalten)
+function haut() {
+  figur.objekt.updateMatrixWorld(true); figur.skelett.update(); const B = figur.skelett.boneMatrices, aus = [], O = figur.objekt.position;
+  for (const n of figur.netze) {
+    const g = n.geometry, P = g.attributes.position.array, I = g.attributes.skinIndex.array, W = g.attributes.skinWeight.array, o = new Float32Array(P.length);
+    for (let i = 0, k = 0; k < P.length; i += 4, k += 3) { let x = 0, y = 0, z = 0; for (let j = 0; j < 4; j++) { const w = W[i + j]; if (!w) continue; const m = I[i + j] * 16, a = P[k], b = P[k + 1], c = P[k + 2]; x += w * (B[m] * a + B[m + 4] * b + B[m + 8] * c + B[m + 12]); y += w * (B[m + 1] * a + B[m + 5] * b + B[m + 9] * c + B[m + 13]); z += w * (B[m + 2] * a + B[m + 6] * b + B[m + 10] * c + B[m + 14]); } o[k] = (x - O.x) / masse; o[k + 1] = (y - O.y) / masse; o[k + 2] = (z - O.z) / masse; }
+    aus.push({ name: n.name, p: o, ix: g.index.array });
+  }
+  return aus;
+}
+// Messung: tiefste Durchdringung Körper → Außenseite des Umhangs und Köcher ↔ Umhang (mm), Netz gegen Netz
+let mess = null, naechste = [];                                           // naechste: Nummer des nächsten Tuchdreiecks je Körperpunkt
+function messVorbereiten() {
+  const name = satz.knochen.map(k => k.name), netz = figur.netze, tuch = [], koerper = [], T = ns.tuecher.find(t => t.art === 'umhang'); if (!T) return null;
+  const istTuch = netz.map(n => { const I = n.geometry.attributes.skinIndex.array, W = n.geometry.attributes.skinWeight.array, o = new Uint8Array(I.length / 4); for (let i = 0; i < o.length; i++) for (let j = 0; j < 4; j++) if (W[i * 4 + j] > 0.02 && /^umhang/.test(name[I[i * 4 + j]])) o[i] = 1; return o; });
+  netz.forEach((n, m) => {
+    const g = n.geometry, ix = g.index.array, P = g.attributes.position.array, N = g.attributes.normal.array;
+    for (let i = 0; i < ix.length; i += 3) if (istTuch[m][ix[i]] && istTuch[m][ix[i + 1]] && istTuch[m][ix[i + 2]]) {   // nur die Außenlage: Normale nach hinten
+      const nz = N[ix[i] * 3 + 2] + N[ix[i + 1] * 3 + 2] + N[ix[i + 2] * 3 + 2]; if (nz < -0.9) tuch.push([m, ix[i] * 3, ix[i + 1] * 3, ix[i + 2] * 3]); }
+    const I = g.attributes.skinIndex.array, W = g.attributes.skinWeight.array;
+    for (let i = 0; i < istTuch[m].length; i++) { if (istTuch[m][i] || P[i * 3 + 1] > 1.5) continue; let h = 0; for (let j = 1; j < 4; j++) if (W[i * 4 + j] > W[i * 4 + h]) h = j; const b = name[I[i * 4 + h]]; if (/^(bogen|pfeil|busch|kopf|hals|hand|finger|daumen)/.test(b)) continue; koerper.push([m, i * 3, /arm|ellbogen|handgelenk/.test(b) ? 1 : 0, b]); }
+  });
+  // Dreiecke am Rand der Außenlage zählen nicht: neben der Tuchkante darf der Körper zu sehen sein
+  const pos = (m, i) => [0, 1, 2].map(k => netz[m].geometry.attributes.position.array[i + k]), kenn = (m, i) => pos(m, i).map(x => Math.round(x * 2e4)).join(), kanten = new Map(), rand = [];
+  for (const [m, a, b, c] of tuch) for (const [x, y] of [[a, b], [b, c], [c, a]]) { const u = kenn(m, x), v = kenn(m, y), k = u < v ? u + '|' + v : v + '|' + u; kanten.set(k, [(kanten.get(k)?.[0] || 0) + 1, m, x]); }
+  for (const [n, m, x] of kanten.values()) if (n === 1) rand.push(pos(m, x));
+  const nahRand = Uint8Array.from(tuch, ([m, a]) => { const p = pos(m, a); return rand.some(q => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 0.02) ? 1 : 0; });
+  mess = { tuch, koerper, seite: null, heim: null, nahRand };
+  const r = abstaende(netz.map(n => ({ p: n.geometry.attributes.position.array })), 0.25);   // Ruhelage: innen oder außen?
+  mess.seite = Int8Array.from(r, q => q == null ? 0 : q > 0 ? 1 : -1); mess.heim = naechste.slice(); return mess;
+}
+function abstaende(H, weit) {
+  const Z = 0.03, gitter = new Map(), key = (x, y, z) => (x + 200) * 1e6 + (y + 200) * 1e3 + (z + 200); const q = c => Math.floor(c / Z);
+  mess.tuch.forEach(([m, a, b, c], t) => { const p = H[m].p; const lo = [0, 1, 2].map(k => q(Math.min(p[a + k], p[b + k], p[c + k]))), hi = [0, 1, 2].map(k => q(Math.max(p[a + k], p[b + k], p[c + k]))); for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) { const k = key(x, y, z), l = gitter.get(k); if (l) l.push(t); else gitter.set(k, [t]); } });
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), P = new THREE.Vector3(), tri = new THREE.Triangle(A, B, C), c = new THREE.Vector3(), n = new THREE.Vector3(), Rmax = Math.ceil(weit / Z);
+  naechste = new Array(mess.koerper.length).fill(-1);
+  return mess.koerper.map(([m, i], nr) => {
+    P.fromArray(H[m].p, i); const X = q(P.x), Y = q(P.y), W = q(P.z); let best = 1e9, aus = null;
+    for (let r = 0; r <= Rmax && best > (r - 1) * Z; r++) for (let x = -r; x <= r; x++) for (let y = -r; y <= r; y++) for (let z = -r; z <= r; z++) { if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) !== r) continue; const l = gitter.get(key(X + x, Y + y, W + z)); if (!l) continue;
+      for (const t of l) { const [mm, a, b, d] = mess.tuch[t], p = H[mm].p; A.fromArray(p, a); B.fromArray(p, b); C.fromArray(p, d); tri.closestPointToPoint(P, c); const e = c.distanceTo(P); if (e < best) { best = e; naechste[nr] = t; tri.getNormal(n); const h = P.clone().sub(c), s = h.dot(n); aus = Math.sqrt(Math.max(0, e * e - s * s)) > 0.004 + 0.15 * Math.abs(s) ? null : s; } } }
+    return best < weit ? aus : null;
+  });
+}
+function messe() {
+  if (!mess && !messVorbereiten()) return null;
+  const H = haut(), r = abstaende(H, 0.06), kand = []; let koecher = 0, kWo = null;
+  // nur Stellen zählen, die etwa unter derselben Tuchstelle liegen wie in der Ruhepose (sonst zählt eine andere Falte)
+  const ort = t => { const [m, a, b, c] = mess.tuch[t], p = figur.netze[m].geometry.attributes.position.array; return [0, 1, 2].map(k => (p[a + k] + p[b + k] + p[c + k]) / 3); };
+  r.forEach((s, k) => {
+    const e = mess.seite[k], K = mess.koerper[k]; if (s == null || mess.heim[k] < 0 || Math.abs(s) < 0.0005 || s * e >= 0) return;
+    if (mess.nahRand[naechste[k]]) return; const a = ort(naechste[k]), b = ort(mess.heim[k]); if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > (b[1] > 1.3 ? 0.07 : 0.14)) return;
+    if (e < 0) { if (s < 0.05) kand.push([s, K, a[1] > 1.36]); } else if (!K[2] && -s > koecher) { koecher = -s; kWo = [K[3], ...[0, 1, 2].map(c => +H[K[0]].p[K[1] + c].toFixed(3))]; }
+  });
+  // tiefste Stelle, die von hinten oder von der Seite wirklich zu sehen ist (kein Tuch davor)
+  kand.sort((a, b) => b[0] - a[0]); const w = figur.objekt.rotation.y, R = [180, 130, 230, 90, 270].map(g => new THREE.Vector3(Math.sin(g * G + w), 0.12, Math.cos(g * G + w)).normalize());
+  const strahl = new THREE.Ray(), A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), z = new THREE.Vector3();
+  const frei = K => R.some(d => { strahl.origin.fromArray(H[K[0]].p, K[1]).addScaledVector(d, 0.0005); strahl.direction.copy(d); return !mess.tuch.some(([m, a, b, c]) => { const p = H[m].p; A.fromArray(p, a); if (A.distanceToSquared(strahl.origin) > 0.25) return false; B.fromArray(p, b); C.fromArray(p, c); return strahl.intersectTriangle(A, B, C, false, z) !== null; }); });
+  const tiefste = l => { let n = 0; for (const [s, K] of l) { if (++n > 400) break; if (frei(K)) return [+(s * 1000).toFixed(1), [K[3], ...[0, 1, 2].map(c => +H[K[0]].p[K[1] + c].toFixed(3))]]; } return [0, null]; };
+  // Schulter = Stück oberhalb der Aufhängung, das nur über Hautgewichte läuft
+  const [mm, wo] = tiefste(kand.filter(k => !k[2])), [schulterMm, sWo] = tiefste(kand.filter(k => k[2]));
+  return { mm, wo, schulterMm, sWo, kandidaten: kand.length, koecherMm: +(koecher * 1000).toFixed(1), kWo };
+}
+window.GW = {
+  THREE, IK, CLIPS, TESTWEGE, ansicht, ladeStufe, starte, haut, messe, szene, kamera, renderer, get figur() { return figur; }, get ns() { return ns; }, get zeit() { return zeit; }, get weg() { return weg; }, nsZeit, wind,
+  hand(an = true) { hand = an; }, netz(an) { hilfsnetz.visible = stuetz.visible = an; }, schritt, stelle,
+  laufe(sek, bps = 60) { const n = Math.round(sek * bps); for (let i = 0; i < n; i++) schritt(1 / bps); },
+  blick(pos, ziel, fov = 30) { kamera.fov = fov; kamera.updateProjectionMatrix(); steuerung.target.set(...ziel).add(mitte); kamera.position.set(...pos).add(mitte); kamera.lookAt(steuerung.target); },
+  bild(b = 420, h = 560) { zeigeNetz(); const s = renderer.getSize(new THREE.Vector2()); if (s.x !== b || s.y !== h || renderer.getPixelRatio() !== 1) { renderer.setPixelRatio(1); renderer.setSize(b, h); kamera.aspect = b / h; kamera.updateProjectionMatrix(); } renderer.render(szene, kamera); return renderer.domElement.toDataURL('image/jpeg', 0.92); },
+  fertig: true,
+};
+</script>
+</body>
+</html>

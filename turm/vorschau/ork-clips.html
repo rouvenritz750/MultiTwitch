@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grenzwacht – Ork-Clips</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #2a2d33; color: #ece6d8; font: 14px/1.35 system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; touch-action: none; }
+  #oben { position: fixed; top: 0; left: 0; right: 0; padding: max(8px, env(safe-area-inset-top)) 12px 8px; pointer-events: none; }
+  #oben h1 { margin: 0; font-size: 17px; } #werte { font-size: 12px; opacity: .85; white-space: pre-line; }
+  #unten { position: fixed; left: 0; right: 0; bottom: 0; padding: 8px 8px max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; background: linear-gradient(transparent, #1c1f24cc 35%); }
+  .reihe { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; align-items: center; }
+  button { background: #33373f; color: #f0ece2; border: 1px solid #6b717d; border-radius: 8px; padding: 8px 11px; font: inherit; font-size: 13px; min-height: 38px; }
+  button.an { background: #556070; border-color: #c8d2e0; }
+  label { display: flex; align-items: center; gap: 6px; font-size: 12px; } input[type=range] { width: 120px; height: 28px; } #phase { width: min(60vw, 420px); }
+  body.bild #oben, body.bild #unten { display: none; }
+</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js" } }</script>
+</head>
+<body>
+<div id="oben"><h1>Ork-Späher – Clips (vorerst am Menschenkörper)</h1><div id="werte">lädt …</div></div>
+<div id="unten">
+  <div class="reihe"><label>Phase <input id="phase" type="range" min="0" max="1" step="0.001" value="0"></label><button id="pause">Pause</button><button id="lupe">Zeitlupe</button><button id="gruppe">Gruppe</button></div>
+  <div class="reihe"><label>Tempo <input id="tempo" type="range" min="0.25" max="3" step="0.05" value="1"></label></div>
+  <div class="reihe" id="clips"></div>
+  <div class="reihe" id="ansichten"></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from '../../vendor/three/addons/controls/OrbitControls.js';
+import { ladeBausatz, neueFigur } from '../animation/skelett.js';
+import * as IK from '../animation/ik.js';
+import * as ORK from '../animation/clips-ork.js';
+
+// URL: ?clip=<name> &phase=0..1 (hält an) &ansicht=schraeg|seite|links|vorn|hinten|oben|spiel &tempo= &gruppe=1
+//      &lauf=<m/s> (opt.tempo beim Tod) &bild=1 (ohne Bedienung) &modelle=<Ordner> &koerper=<glb> &teile=a.glb,b.glb &waffe=<glb>
+const params = new URLSearchParams(location.search), bildmodus = params.get('bild') === '1';
+if (bildmodus) document.body.classList.add('bild');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.prepend(renderer.domElement);
+const szene = new THREE.Scene(); szene.background = new THREE.Color(0x3a3e46);
+const haupt = new THREE.DirectionalLight(0xfff0e0, 2.6); haupt.castShadow = true; haupt.shadow.mapSize.set(1024, 1024);
+Object.assign(haupt.shadow.camera, { left: -2.2, right: 2.2, top: 2.2, bottom: -2.2, near: 0.5, far: 14 }); haupt.shadow.bias = -0.0005; haupt.shadow.normalBias = 0.012;
+szene.add(haupt, haupt.target);
+const fuell = new THREE.DirectionalLight(0xc8d8ff, 1.2); fuell.position.set(-3, 2, 2); szene.add(fuell);
+const kante = new THREE.DirectionalLight(0xffffff, 1.4); kante.position.set(-1, 3, -4); szene.add(kante);
+szene.add(new THREE.HemisphereLight(0xdde4f0, 0x5a5044, 0.9));
+const kachel = document.createElement('canvas'); kachel.width = kachel.height = 128;
+{ const c = kachel.getContext('2d'); c.fillStyle = '#6a6e75'; c.fillRect(0, 0, 128, 128); c.fillStyle = '#5b5f66'; c.fillRect(0, 0, 64, 64); c.fillRect(64, 64, 64, 64); }
+const bodenTex = new THREE.CanvasTexture(kachel); bodenTex.colorSpace = THREE.SRGBColorSpace; bodenTex.wrapS = bodenTex.wrapT = THREE.RepeatWrapping; bodenTex.repeat.set(32, 32); bodenTex.anisotropy = 4;
+const boden = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.MeshStandardMaterial({ map: bodenTex, roughness: 0.95 })); boden.rotation.x = -Math.PI / 2; boden.receiveShadow = true; szene.add(boden);
+const kamera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.01, 60);
+const steuerung = new OrbitControls(kamera, renderer.domElement); steuerung.enableDamping = true;
+const ANSICHTEN = {
+  schraeg: ['Schräg', [2.8, 1.8, 4.6], [0, 0.85, 0]], vorn: ['Vorn', [0, 1.1, 5.4], [0, 0.85, 0]], seite: ['Rechts', [-5.4, 1.1, 0], [0, 0.85, 0]],
+  links: ['Links', [5.4, 1.1, 0], [0, 0.85, 0]], hinten: ['Hinten', [0, 1.3, -5.4], [0, 0.85, 0]], oben: ['Oben', [-0.6, 5.8, 0.2], [0, 0.8, 0.1]], spiel: ['Spielkamera', [5.5, 9, 14], [0, 0.8, 0]],
+};
+const mark = (sel, f) => document.querySelectorAll(sel).forEach(b => b.classList.toggle('an', f(b)));
+function blick(pos, ziel, fov = 30) { kamera.fov = fov; kamera.updateProjectionMatrix(); steuerung.target.set(...ziel); kamera.position.set(...pos); kamera.lookAt(...ziel); }
+function ansicht(a) { const n = ANSICHTEN[a] || ANSICHTEN.schraeg, f = kamera.aspect < 0.8 ? 0.8 / kamera.aspect : 1; blick(n[1].map((x, i) => n[2][i] + (x - n[2][i]) * f), n[2]); mark('#ansichten [data-a]', b => b.dataset.a === a); }
+
+const basis = params.get('modelle') || '../modelle/mensch/', waffe = params.get('waffe');
+let satz, CLIPS;
+const figuren = [];                                                       // { figur, versatz, x, z, clip }
+// Platzhalter-Schwert, nur für diese Vorschau (das echte kommt als Modell mit dem Ork)
+function platzhalterSchwert(rig) {
+  const m = ORK.masse(rig), g = new THREE.Group(), metall = new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 0.6, roughness: 0.45 }), holz = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 0.9 });
+  const teil = (b, h, t, y, mat) => { const x = new THREE.Mesh(new THREE.BoxGeometry(b, h, t), mat); x.position.y = y; x.castShadow = true; g.add(x); };
+  teil(0.028, 0.15, 0.028, -0.01, holz); teil(0.09, 0.018, 0.03, 0.068, metall); teil(0.05, 0.44, 0.008, 0.30, metall);
+  const quer = new THREE.Vector3().crossVectors(m.klinge, m.lang).normalize(), vor = new THREE.Vector3().crossVectors(quer, m.klinge);
+  g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(vor, m.klinge, quer.negate())); g.position.copy(m.griff).sub(rig.p.hand_r); return g;
+}
+function neu(versatz = 0, x = 0, z = 0, clip = null) {
+  const f = neueFigur(satz); if (!waffe) f.k.hand_r.add(platzhalterSchwert(satz.rig));
+  f.objekt.position.set(x, 0, z); szene.add(f.objekt); const e = { figur: f, versatz, x, z, clip }; figuren.push(e); return e;
+}
+function gruppe(an) {
+  while (figuren.length > 1) figuren.pop().figur.entsorgen();
+  figuren[0].z = 0; if (an) [[0.37, 1.3, -0.5, 'laufen_2'], [0.71, -1.2, -0.9, 'laufen'], [0.16, 0.3, -2.0, 'laufen'], [0.55, -1.0, 1.4, 'laufen_2'], [0.88, 1.5, 1.6, 'laufen']].forEach(a => neu(...a));
+}
+let clip = params.get('clip') || 'laufen', phase = 0, pause = false, lupe = false, weg = 0, tempo = +(params.get('tempo') || 1), meldung = '';
+const laufTempo = params.has('lauf') ? +params.get('lauf') : undefined;
+function stelle() {
+  for (const e of figuren) { const c = CLIPS[e.clip || clip], p = c.schleife ? IK.frakt(phase + e.versatz) : phase; e.figur.objekt.position.set(e.x, 0, e.z); e.figur.anwenden(c.pose(p, { rig: satz.rig, zeit: p * c.dauer, tempo: laufTempo })); }
+  bodenTex.offset.y = -(weg / 1.0) % 1; const z = steuerung.target; haupt.target.position.set(z.x, 0, z.z); haupt.position.set(z.x + 2.8, 5, z.z + 3);
+}
+function schritt(dt) {
+  const c = CLIPS[clip], dp = dt / c.dauer;
+  for (const e of c.ereignisse || []) if ((e.phase > phase && e.phase <= phase + dp) || (c.schleife && e.phase + 1 <= phase + dp)) meldung = `${e.name} (${e.phase.toFixed(2)})`;
+  phase += dp; if (c.meterProZyklus) weg += dp * c.meterProZyklus;
+  if (phase >= 1) phase = c.schleife ? phase % 1 : (phase > 1 + 0.8 / c.dauer ? 0 : phase);
+}
+const el = id => document.getElementById(id);
+function waehle(n) { clip = n; phase = 0; mark('#clips [data-c]', b => b.dataset.c === n); }
+const setzePause = p => { pause = p; el('pause').textContent = p ? 'Weiter' : 'Pause'; el('pause').classList.toggle('an', p); };
+el('pause').onclick = () => setzePause(!pause);
+el('lupe').onclick = () => { lupe = !lupe; el('lupe').classList.toggle('an', lupe); };
+el('gruppe').onclick = () => { const an = figuren.length < 2; gruppe(an); el('gruppe').classList.toggle('an', an); };
+el('phase').oninput = () => { setzePause(true); phase = +el('phase').value; };
+el('tempo').value = tempo; el('tempo').oninput = () => tempo = +el('tempo').value;
+try {
+  satz = await ladeBausatz({ basis, koerper: params.get('koerper') || 'koerper.glb', gelenke: params.get('gelenke') || 'gelenke.json', teile: (params.get('teile') || '').split(',').filter(Boolean), waffe });
+  ORK.messeHuelle?.(satz); CLIPS = ORK.clipsFuer(satz.rig); neu();
+} catch (e) { el('werte').textContent = 'Fehler: ' + e.message; throw e; }
+if (!CLIPS[clip]) clip = 'laufen';
+for (const n of Object.keys(CLIPS)) { const b = document.createElement('button'); b.dataset.c = n; b.textContent = CLIPS[n].titel || n; b.onclick = () => { waehle(n); setzePause(false); }; el('clips').append(b); }
+for (const [a, n] of Object.entries(ANSICHTEN)) { const b = document.createElement('button'); b.dataset.a = a; b.textContent = n[0]; b.onclick = () => ansicht(a); el('ansichten').append(b); }
+waehle(clip); if (params.get('gruppe') === '1') gruppe(true);
+if (params.has('phase')) { setzePause(true); phase = +params.get('phase'); }
+ansicht(params.get('ansicht') || 'schraeg');
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); kamera.aspect = innerWidth / innerHeight; kamera.updateProjectionMatrix(); });
+let letzt = performance.now(), hand = bildmodus;
+function schleife(t) {
+  const dt = Math.min(0.05, (t - letzt) / 1000); letzt = t;
+  if (!hand) {
+    if (!pause) { schritt(dt * tempo * (lupe ? 0.2 : 1)); el('phase').value = phase; }
+    stelle(); steuerung.update(); renderer.render(szene, kamera);
+    const c = CLIPS[clip];
+    el('werte').textContent = `${c.titel} · Phase ${Math.min(1, phase).toFixed(2)} · ${c.dauer} s${c.meterProZyklus ? ` · ${c.meterProZyklus} m je Zyklus · ${(c.meterProZyklus / c.dauer * tempo).toFixed(1)} m/s` : ''}\n${meldung ? 'Ereignis: ' + meldung : ''}`;
+  }
+  requestAnimationFrame(schleife);
+}
+if (bildmodus) { stelle(); renderer.render(szene, kamera); }
+requestAnimationFrame(schleife);
+
+// ------------------------------------------------ Schnittstelle für Prüfskripte
+// Hautpunkte der ersten Figur im Figurraum (CPU-Skinning): [{ name, p: Float32Array, k: stärkster Knochen je Punkt }]
+function haut() {
+  const f = figuren[0].figur; f.objekt.position.set(0, 0, 0); f.objekt.updateMatrixWorld(true); f.skelett.update(); const B = f.skelett.boneMatrices;
+  return f.netze.map(n => {
+    const g = n.geometry, P = g.attributes.position.array, I = g.attributes.skinIndex.array, W = g.attributes.skinWeight.array, o = new Float32Array(P.length);
+    for (let i = 0, k = 0; k < P.length; i += 4, k += 3) { let x = 0, y = 0, z = 0; for (let j = 0; j < 4; j++) { const w = W[i + j]; if (!w) continue; const m = I[i + j] * 16, a = P[k], b = P[k + 1], c = P[k + 2]; x += w * (B[m] * a + B[m + 4] * b + B[m + 8] * c + B[m + 12]); y += w * (B[m + 1] * a + B[m + 5] * b + B[m + 9] * c + B[m + 13]); z += w * (B[m + 2] * a + B[m + 6] * b + B[m + 10] * c + B[m + 14]); } o[k] = x; o[k + 1] = y; o[k + 2] = z; }
+    return { name: n.name, p: o, k: I };
+  });
+}
+window.OC = {
+  THREE, IK, ORK, CLIPS, satz, figuren, szene, kamera, renderer, blick, ansicht, haut, gruppe,
+  phase(c, p, opt = {}) { clip = c; phase = p; const C = CLIPS[c]; if (C.meterProZyklus) weg = p * C.meterProZyklus; stelle(); if (Object.keys(opt).length) figuren[0].figur.anwenden(C.pose(p, { rig: satz.rig, ...opt })); },
+  weg(m) { weg = m; bodenTex.offset.y = -(weg / 1.0) % 1; },
+  groesse(b, h) { renderer.setPixelRatio(1); renderer.setSize(b, h); },
+  zeichne(x, y, b, h) { const H = renderer.domElement.height; renderer.setViewport(x, H - y - h, b, h); renderer.setScissor(x, H - y - h, b, h); renderer.setScissorTest(true); kamera.aspect = b / h; kamera.updateProjectionMatrix(); renderer.render(szene, kamera); },
+  fertig: true,
+};
+</script>
+</body>
+</html>

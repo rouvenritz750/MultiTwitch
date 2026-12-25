@@ -1,0 +1,480 @@
+// Grenzwacht – Kampf-Szene: Schützen, Orks, Pfeile und Effekte zusammen (Prüfstand und Vorstufe der Demo).
+//
+// URL: ?ansicht=spiel|schuetze1..3|seite|tor|folgen  &tempo=1|2|4|0.15  &pause=1  &feuer=1  &saat=7  &gegner=14 (gleichzeitig)
+//      &leben=100  &dichte=1 (Abstand der Gruppen)  &torfest=1 (Tor hält ewig)  &qualitaet=hoch|mittel|niedrig  &schatten=0
+//      &voll=1 (hohe Modelle statt der Spielfassung)  &stoff=0 (ohne Nachschwingen)  &werte=1  &bild=1 (ohne Bedienung)
+//      &hand=1 (läuft nicht von selbst, nur über window.KAMPF.schritt / zeichne)
+// Einheiten: 1 Einheit = 2 m, Figuren in Metern mit 0,5 skaliert (schnittstelle_kampf.md).
+import * as THREE from 'three';
+import { OrbitControls } from '../../vendor/three/addons/controls/OrbitControls.js';
+import { ladeGlb, teilGeometrie } from '../glb.js';
+import { ladeBausatz, neueFigur } from '../animation/skelett.js';
+import { Spieler } from '../animation/spieler.js';
+import { erzeugeNachschwingen } from '../animation/nachschwingen.js';
+import { CLIPS as MENSCH } from '../animation/clips-mensch.js';
+import * as ORK from '../animation/clips-ork.js';
+import { erzeugeProjektile } from '../projektile/projektile.js';
+import { erzeugeEffekte } from '../projektile/effekte.js';
+
+const V = THREE.Vector3, Q = THREE.Quaternion, M = 0.5, GRAD = Math.PI / 180;
+const { clamp, lerp, smoothstep } = THREE.MathUtils;
+const params = new URLSearchParams(location.search), wert = (n, d) => params.has(n) ? +params.get(n) : d, el = id => document.getElementById(id);
+const bildmodus = params.get('bild') === '1', handbetrieb = params.get('hand') === '1';
+if (bildmodus) document.body.classList.add('bild');
+let saat = wert('saat', 7) * 7919 + 13;
+const zufall = () => { saat = (saat + 0x6D2B79F5) | 0; let t = Math.imul(saat ^ (saat >>> 15), 1 | saat); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const zw = (a, b) => a + (b - a) * zufall();
+const winkel = a => Math.atan2(Math.sin(a), Math.cos(a));
+
+/* ================= Bild und Licht ================= */
+const qualitaet = params.get('qualitaet') || 'hoch';
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: bildmodus || handbetrieb });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = params.get('schatten') !== '0'; renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.prepend(renderer.domElement);
+const szene = new THREE.Scene(); szene.background = new THREE.Color(0xa9bac4); szene.fog = new THREE.Fog(0xa9bac4, 26, 62);
+{ // schlichtes Umgebungslicht: heller Himmel, dunkler Boden, warme Sonnenseite
+  const u = new THREE.Scene(), g = new THREE.SphereGeometry(10, 24, 16), p = g.attributes.position, c = new Float32Array(p.count * 3), f = new THREE.Color(), n = new V();
+  for (let i = 0; i < p.count; i++) { n.fromBufferAttribute(p, i).normalize(); f.setHex(0x4a4634).lerp(new THREE.Color(0xb8cbdc), smoothstep(n.y, -0.15, 0.1)).lerp(new THREE.Color(0x7fa3c8), smoothstep(n.y, 0.2, 0.9)); const s = Math.pow(Math.max(0, n.dot(new V(0.5, 0.62, 0.6).normalize())), 24); c.set([f.r + s * 3, f.g + s * 2.6, f.b + s * 2], i * 3); }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3)); u.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, toneMapped: false })));
+  const pm = new THREE.PMREMGenerator(renderer); szene.environment = pm.fromScene(u, 0.03).texture; szene.environmentIntensity = 0.65; pm.dispose(); g.dispose();
+}
+const sonne = new THREE.DirectionalLight(0xfff0d8, 2.7); sonne.position.set(9, 15, 8); sonne.castShadow = true;
+sonne.shadow.mapSize.set(2048, 2048); Object.assign(sonne.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 42 }); sonne.shadow.bias = -0.0006; sonne.shadow.normalBias = 0.018;
+sonne.target.position.set(0, 0, -2); szene.add(sonne, sonne.target, new THREE.HemisphereLight(0xcfe0f0, 0x5b5138, 0.55));
+
+/* ================= Gelände, Weg ================= */
+const gitter = (x, z) => { const h = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); }, i = Math.floor(x), j = Math.floor(z), w = t => t * t * (3 - 2 * t), u = w(x - i), v = w(z - j); return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v; };
+const wolke = (x, z) => gitter(x, z) * 0.55 + gitter(x * 2.1 + 9, z * 2.1) * 0.28 + gitter(x * 4.3, z * 4.3 + 5) * 0.17;
+const kurve = new THREE.CatmullRomCurve3([[-5.5, -21], [-4.6, -17.5], [-1, -14.8], [3.4, -13], [5.2, -9.8], [3.2, -6.8], [-1, -5.6], [-4, -3.6], [-4.2, -0.6], [-1.6, 1.3], [1.8, 2.3], [3.4, 4.6], [3.4, 7.4]].map(([x, z]) => new V(x, 0, z)), false, 'centripetal');
+kurve.arcLengthDivisions = 1200;
+const WL = kurve.getLength(), WN = 900, WX = new Float32Array(WN + 1), WZ = new Float32Array(WN + 1);
+kurve.getSpacedPoints(WN).forEach((p, i) => { WX[i] = p.x; WZ[i] = p.z; });
+// Punkt des Weges bei Strecke s (Einheiten) mit Versatz quer (+ = in Laufrichtung links)
+function wegPunkt(s, quer, aus) {
+  const t = clamp(s / WL, 0, 1) * WN, i = Math.min(WN - 1, Math.floor(t)), u = t - i, a = Math.max(0, i - 6), b = Math.min(WN, i + 7);
+  let dx = WX[b] - WX[a], dz = WZ[b] - WZ[a]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+  aus.x = lerp(WX[i], WX[i + 1], u) + dz * quer; aus.z = lerp(WZ[i], WZ[i + 1], u) - dx * quer; aus.dx = dx; aus.dz = dz; return aus;
+}
+const TOR = { x: 3.4, z: 7.75 }, TURM = { x: -0.6, z: 5.0, b: 3.5, t: 1.7, h: 1.5 };
+const wegHoehe = s => 1.5 * (1 - smoothstep(s, 1, 17)) + 0.32 * Math.exp(-(((s - 25) / 1.9) ** 2));      // Gefälle hinten, eine Kuppe vor der Kehre
+const BN = 220, BG = 44, hoehen = new Float32Array((BN + 1) ** 2), abstand = new Float32Array((BN + 1) ** 2), BZ = -5;
+for (let j = 0; j <= BN; j++) for (let i = 0; i <= BN; i++) {
+  const x = (i / BN - 0.5) * BG, z = (j / BN - 0.5) * BG + BZ, k = j * (BN + 1) + i; let d = 1e9, b = 0;
+  for (let n = 0; n <= WN; n += 5) { const e = (WX[n] - x) ** 2 + (WZ[n] - z) ** 2; if (e < d) { d = e; b = n; } }
+  d = Math.sqrt(d); abstand[k] = d;
+  const eben = 1 - smoothstep(Math.max(Math.abs(x - 1), Math.abs(z - 6) * 1.3), 4.5, 7), frei = smoothstep(d, 0.8, 3) * (1 - eben);
+  hoehen[k] = wegHoehe(b / WN * WL) * (1 - 0.5 * smoothstep(d, 2, 8)) + frei * ((wolke(x * 0.3 + 20, z * 0.3 + 20) - 0.42) * 1.5 + smoothstep(d, 5, 15) * 1.2) + (wolke(x * 1.7, z * 1.7) - 0.5) * 0.05;
+}
+function rasterWert(feld, x, z) {
+  const a = clamp((x / BG + 0.5) * BN, 0, BN - 1e-3), b = clamp(((z - BZ) / BG + 0.5) * BN, 0, BN - 1e-3), i = Math.floor(a), j = Math.floor(b), u = a - i, v = b - j, n = j * (BN + 1) + i;
+  const h00 = feld[n], h10 = feld[n + 1], h01 = feld[n + BN + 1], h11 = feld[n + BN + 2];
+  return u + v <= 1 ? h00 + (h10 - h00) * u + (h01 - h00) * v : h11 + (h01 - h11) * (1 - u) + (h10 - h11) * (1 - v);
+}
+const bodenHoehe = (x, z) => rasterWert(hoehen, x, z);                       // genau das gezeichnete Dreiecksnetz
+const FB = { gras: new THREE.Color(0x59662f), gras2: new THREE.Color(0x7c7a42), erde: new THREE.Color(0x8b7452), erde2: new THREE.Color(0x685238) };
+function bodenTon(x, z, q) {
+  const w = 1 - smoothstep(rasterWert(abstand, x, z) + (wolke(x * 2, z * 2) - 0.5) * 0.7, 0.62, 1.15);
+  return q.copy(FB.gras).lerp(FB.gras2, wolke(x * 0.8 + 3, z * 0.8)).lerp(_erde.copy(FB.erde2).lerp(FB.erde, wolke(x * 1.5, z * 1.5 + 7)), Math.max(w, smoothstep(wolke(x * 0.9 + 40, z * 0.9), 0.62, 0.74) * 0.7));
+}
+const _erde = new THREE.Color(), _ton = new THREE.Color(), bodenFarbe = (x, z) => bodenTon(x, z, _ton);
+{
+  const g = new THREE.PlaneGeometry(BG, BG, BN, BN).rotateX(-Math.PI / 2).translate(0, 0, BZ), p = g.attributes.position, c = new Float32Array(p.count * 3), q = new THREE.Color();
+  for (let i = 0; i < p.count; i++) { p.setY(i, hoehen[i]); bodenTon(p.getX(i), p.getZ(i), q); c.set([q.r, q.g, q.b], i * 3); }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals(); g.computeBoundingSphere();
+  const n = 256, d = new Uint8Array(n * n * 4), per = (x, y, f) => { const a = x / n * f, b = y / n * f, s = x / n, t = y / n; return (gitter(a, b) * (1 - s) + gitter(a - f, b) * s) * (1 - t) + (gitter(a, b - f) * (1 - s) + gitter(a - f, b - f) * s) * t; };
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const v = 0.62 + 0.38 * (per(x, y, 12) * 0.35 + per(x, y, 34) * 0.35 + per(x, y, 90) * 0.5), k = (y * n + x) * 4; d[k] = d[k + 1] = d[k + 2] = Math.min(255, v * 255); d[k + 3] = 255; }
+  const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(28, 28); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, map: t, roughness: 0.97 })); m.receiveShadow = true; m.name = 'boden'; szene.add(m);
+}
+
+/* ================= Bühne: Schützenstand, Tor, Zaun, Bäume (vorläufig, wird später eigens gebaut) ================= */
+const vc = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
+// Holz aus gemischten Balken in einem Netz
+function balken(liste) {
+  const pos = [], nor = [], far = [], f = new THREE.Color();
+  for (const [b, h, t, x, y, z, rx = 0, ry = 0, rz = 0, farbe = 0x6d4d2e] of liste) {
+    const g = new THREE.BoxGeometry(b, h, t).toNonIndexed().applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)).setPosition(x, y, z));
+    f.setHex(farbe).multiplyScalar(0.82 + 0.36 * gitter(x * 7.3 + b * 3, z * 5.1 + y * 9)); pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); for (let i = 0; i < g.attributes.position.count; i++) far.push(f.r, f.g, f.b);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(far, 3));
+  const m = new THREE.Mesh(g, vc); m.castShadow = m.receiveShadow = true; return m;
+}
+const DECK = Math.max(...[-1, 0, 1].flatMap(a => [-1, 0, 1].map(b => bodenHoehe(TURM.x + a * TURM.b / 2, TURM.z + b * TURM.t / 2)))) + TURM.h;
+{
+  const l = [], { x: X, z: Z, b: B, t: T } = TURM, pf = 0x59402a, pl = 0x80603c;
+  for (let i = 0; i < 17; i++) l.push([B / 17 - 0.012, 0.06, T + 0.16 + 0.05 * gitter(i * 3.3, 1), X - B / 2 + (i + 0.5) * B / 17, DECK - 0.03 - 0.008 * gitter(i, 7), Z, 0, 0, 0, pl]);
+  for (const a of [-1, 0, 1]) for (const b of [-1, 1]) { const x = X + a * (B / 2 - 0.1), z = Z + b * (T / 2 - 0.1), y = bodenHoehe(x, z) - 0.2; l.push([0.15, DECK - 0.06 - y, 0.15, x, (DECK - 0.06 + y) / 2, z, 0, 0, 0, pf]); }
+  for (const b of [-1, 1]) { l.push([B + 0.1, 0.12, 0.12, X, DECK - 0.12, Z + b * (T / 2 - 0.1), 0, 0, 0, pf]); for (const a of [-1, 1]) l.push([1.75, 0.08, 0.06, X + a * (B / 4 - 0.05), DECK - 0.8, Z + b * (T / 2 - 0.1), 0, 0, a * b * 0.6, pf]); }
+  l.push([B, 0.07, 0.08, X, DECK + 0.035, Z - T / 2 - 0.03, 0, 0, 0, pf]);           // niedrige Kante vorn, damit steile Schüsse frei sind
+  for (const a of [-1, 1]) { l.push([0.06, 0.06, T, X + a * (B / 2), DECK + 0.42, Z, 0, 0, 0, pf]); for (const b of [-1, 0, 1]) l.push([0.07, 0.48, 0.07, X + a * (B / 2), DECK + 0.21, Z + b * (T / 2 - 0.05), 0, 0, 0, pf]); }
+  l.push([B, 0.06, 0.06, X, DECK + 0.42, Z + T / 2, 0, 0, 0, pf]);
+  szene.add(balken(l));
+}
+const torH = bodenHoehe(TOR.x, TOR.z), torflug = new THREE.Group(); torflug.position.set(TOR.x, torH, TOR.z); szene.add(torflug);
+{
+  const pf = 0x4c3825, pl = 0x755636, ei = 0x33353a, l = [], w = [];
+  for (let i = 0; i < 9; i++) l.push([0.225, 1.55 + 0.06 * gitter(i, 3), 0.09, -0.92 + i * 0.23, 0.76, 0, 0, 0, 0, pl]);
+  for (const y of [0.36, 1.18]) l.push([2.06, 0.13, 0.05, 0, y, -0.07, 0, 0, 0, pf], [2.06, 0.035, 0.012, 0, y, -0.1, 0, 0, 0, ei]);
+  torflug.add(balken(l));
+  for (const a of [-1, 1]) w.push([0.3, 2.3, 0.3, TOR.x + a * 1.18, torH + 1.05, TOR.z, 0, 0, 0, pf]);
+  w.push([2.95, 0.26, 0.3, TOR.x, torH + 2.05, TOR.z, 0, 0, 0, pf]);
+  // Palisade links und rechts
+  for (let x = -7.5; x < 9.5; x += 0.24) { if (Math.abs(x - TOR.x) < 1.35) continue; const h = 1.35 + 0.18 * gitter(x * 5, 2), y = bodenHoehe(x, TOR.z); w.push([0.225, h + 0.3, 0.2, x, y + h / 2 - 0.15, TOR.z, 0, 0.3 * (gitter(x * 9, 4) - 0.5), 0.05 * (gitter(x * 3, 9) - 0.5), pl]); }
+  szene.add(balken(w));
+}
+async function natur() {
+  const [b, s] = await Promise.all(['natur_baeume', 'natur_steine'].map(n => ladeGlb(`../modelle/${n}.glb`)));
+  const setze = (glb, name, liste) => { const im = new THREE.InstancedMesh(teilGeometrie(glb.teile[name]), vc, liste.length), D = new THREE.Object3D(); liste.forEach(([x, z, g], i) => { D.position.set(x, bodenHoehe(x, z) - 0.05, z); D.rotation.y = x * 7 + z; D.scale.setScalar(g); D.updateMatrix(); im.setMatrixAt(i, D.matrix); }); im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); szene.add(im); };
+  const nadel = [[], [], []], fels = [[], []];
+  for (let k = 0; k < 900 && nadel[0].length + nadel[1].length + nadel[2].length < 70; k++) { const x = (gitter(k * 3.7, 11) - 0.5) * 40, z = -26 + gitter(k * 5.3, 23) * 32, d = rasterWert(abstand, x, z); if (d < 3.6 + gitter(k, 31) * 3 || (z > 1 && Math.abs(x) < 9)) continue; nadel[k % 3].push([x, z, 0.85 + gitter(k, 5) * 0.75]); }
+  nadel.forEach((l, i) => l.length && setze(b, 'nadel' + (i + 1), l));
+  for (let k = 0; k < 200 && fels[0].length + fels[1].length < 16; k++) { const x = (gitter(k * 2.9, 71) - 0.5) * 22, z = -20 + gitter(k * 4.1, 53) * 24, d = rasterWert(abstand, x, z); if (d > 1.5 && d < 5) fels[k % 2].push([x, z, 0.18 + gitter(k, 8) * 0.35]); }
+  fels.forEach((l, i) => l.length && setze(s, ['fels1', 'fels2'][i], l));
+  // Grasbüschel für Maßstab und Tiefe
+  const hal = []; for (let i = 0; i < 9; i++) { const w = i * 2.4, r = 0.03 + 0.03 * (i % 3), x = Math.cos(w) * r, z = Math.sin(w) * r, h = 0.08 + 0.05 * ((i * 7) % 5) / 5, nx = Math.cos(w) * 0.05, nz = Math.sin(w) * 0.05, br = 0.006; hal.push(x - br * Math.sin(w), 0, z + br * Math.cos(w), x + br * Math.sin(w), 0, z - br * Math.cos(w), x + nx, h, z + nz); }
+  for (let i = 0, n = hal.length; i < n; i += 9) hal.push(...hal.slice(i, i + 3), ...hal.slice(i + 6, i + 9), ...hal.slice(i + 3, i + 6));
+  const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(hal, 3)); hg.setAttribute('normal', new THREE.Float32BufferAttribute(hal.map((_, i) => i % 3 === 1 ? 1 : 0), 3));
+  const N = 2600, im = new THREE.InstancedMesh(hg, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }), N), D = new THREE.Object3D(), q = new THREE.Color(); let k = 0;
+  for (let n = 0; k < N && n < 30000; n++) { const x = (gitter(n * 1.37, 3) - 0.5) * 30, z = -20 + gitter(n * 2.11, 9) * 30; if (rasterWert(abstand, x, z) < 1.1 || gitter(x * 0.9, z * 0.9) < 0.3) continue; D.position.set(x, bodenHoehe(x, z) - 0.005, z); D.rotation.y = n; D.scale.setScalar(0.5 + gitter(n, 77) * 0.7); D.updateMatrix(); im.setMatrixAt(k, D.matrix); im.setColorAt(k++, q.copy(FB.gras).lerp(FB.gras2, gitter(n, 41) * 0.9).multiplyScalar(1.15)); }
+  im.count = k; im.receiveShadow = true; im.computeBoundingSphere(); szene.add(im);
+}
+
+/* ================= Figuren laden ================= */
+const basis = '../modelle/mensch/', gelenke = 'gelenke.json', da = async f => (await fetch(basis + f, { method: 'HEAD' }).catch(() => ({ ok: false }))).ok;
+const fassung = {};
+async function ladeMensch(s) {
+  const g = `mensch${s}_spiel.glb`;
+  if (params.get('voll') !== '1' && await da(g)) { fassung[s] = 'spiel'; return ladeBausatz({ basis, koerper: g, gelenke, waffe: g }); }
+  fassung[s] = 'hoch'; return ladeBausatz({ basis, koerper: 'koerper.glb', gelenke, teile: [`haare${s}.glb`, `kleidung${s}.glb`], waffe: `waffe${s}.glb` });
+}
+// Ork-Platzhalter: leichte Fassung von Mensch I ohne Bogen, eingefärbt (Adresse mit ?ork, damit der Zwischenspeicher getrennt bleibt)
+async function ladeOrk() {
+  const g = 'mensch1_spiel.glb'; let satz;
+  if (await da(g)) {
+    const glb = await ladeGlb(new URL(basis + g + '?ork', location.href).href);
+    for (const n of Object.keys(glb.teile)) if (/^bogen|^pfeil|koecher|griff/.test(n)) delete glb.teile[n];
+    satz = await ladeBausatz({ basis, koerper: g + '?ork', gelenke });
+  } else satz = await ladeBausatz({ basis, koerper: 'koerper.glb', gelenke });
+  ORK.messeHuelle?.(satz); return satz;
+}
+const ORKTON = { haut: [0.42, 0.62, 0.30], stoff: [0.55, 0.42, 0.34], stoff2: [0.55, 0.42, 0.34], fest: [0.62, 0.55, 0.5], auge: [1, 0.8, 0.35] };
+const schwertStoff = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.5 }), schwertGeo = {};
+function schwert(rig) {
+  const m = ORK.masse(rig), k = 'g';
+  if (!schwertGeo[k]) { const b = balken([[0.028, 0.15, 0.028, 0, -0.01, 0, 0, 0, 0, 0x4a3524], [0.09, 0.018, 0.03, 0, 0.068, 0, 0, 0, 0, 0x5a5d63], [0.05, 0.40, 0.008, 0, 0.28, 0, 0, 0, 0, 0x8b9098], [0.036, 0.08, 0.007, 0.006, 0.50, 0, 0, 0, 0.12, 0x8b9098]]); schwertGeo[k] = b.geometry; }
+  const g = new THREE.Mesh(schwertGeo[k], schwertStoff); g.castShadow = true;
+  const quer = new V().crossVectors(m.klinge, m.lang).normalize(), vor = new V().crossVectors(quer, m.klinge);
+  g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(vor, m.klinge, quer.negate())); g.position.copy(m.griff).sub(rig.p.hand_r); return g;
+}
+
+/* ================= Zähler und Protokoll ================= */
+const zahl = { zeit: 0, schuesse: 0, treffer: 0, daneben: 0, zielWeg: 0, ohneZiel: 0, gefallen: 0, erschienen: 0, amTor: 0, hagel: 0, hagelTreffer: 0, kritisch: 0, schaden: 0 };
+const protokoll = [], schreibe = (art, d) => { if (KAMPF.mitschreiben) protokoll.push({ zeit: +zahl.zeit.toFixed(4), art, ...d }); };
+const tor = { leben: 1, max: 900, wackeln: 0, gefallen: 0 };
+
+/* ================= Gegner ================= */
+const GR = 1.65 / 1.8;                                                       // Ork-Späher etwa 1,65 m
+const _w = { x: 0, z: 0, dx: 0, dz: 1 }, _a = new V(), _b = new V(), _c = new V(), _m = new THREE.Matrix4(), _q = new Q();
+const STAND_TOR = 0.62;                                                       // Abstand zum Tor beim Angriff
+const PLAETZE = [-0.72, -0.24, 0.24, 0.72].map(q => ({ quer: q, zurueck: 0, wer: null })).concat([0, 1, 2, 3, 4].flatMap(r => [-0.6, 0, 0.6].map(q => ({ quer: q + (r % 2 ? 0.28 : -0.1), zurueck: 0.85 + r * 0.72, wer: null }))));
+class Gegner {
+  constructor(i) {
+    this.nr = i; this.g = new THREE.Group(); this.g.visible = false; szene.add(this.g);
+    this.figur = neueFigur(satzOrk, { schatten: true }); this.g.add(this.figur.objekt);
+    // eigene Stoffe je Gegner (gleiches Shaderprogramm): Aufblitzen und Färbung
+    const eigen = {}, t = 0.85 + 0.3 * zufall(), rot = zw(-0.08, 0.08); this.stoffe = [];
+    for (const n of this.figur.netze) { const s = satzOrk.stoffe[n.name], m = eigen[n.name] ||= Object.assign(s.clone(), { onBeforeCompile: s.onBeforeCompile, customProgramCacheKey: s.customProgramCacheKey }); const f = ORKTON[n.name] || [0.7, 0.7, 0.7]; m.color.setRGB(f[0] * t + rot, f[1] * t, f[2] * t); m.emissive.setRGB(0, 0, 0); n.material = m; }
+    this.stoffe = Object.values(eigen); this.klinge = schwert(satzOrk.rig); this.figur.k.hand_r.add(this.klinge);
+    this.lauftempo = 3;                                                      // m/s im Modellmaß, für die Todesclips (Schwung nach vorn)
+    const clips = {}; for (const [n, c] of Object.entries(ORKCLIPS)) clips[n] = /^tod/.test(n) ? { ...c, pose: (p, o) => c.pose(p, { ...o, tempo: this.todTempo }) } : c;
+    this.sp = new Spieler(this.figur, clips, { versatz: (i * 0.381966) % 1, streuung: 0.07 });
+    this.sp.auf('*', (n, d) => this.ereignis(n, d));
+    this.v = new V(); this.zustand = 'weg'; this.leben = 0; this.pos = new V(); this.platz = null; this.unterwegs = 0; this.gier = 0; this.trefferRadius = 0.07; this.hoch = new V(0, 1, 0);
+  }
+  // --- treffbare Figur (schnittstelle_kampf.md)
+  trefferpunkt(o) { return this.sp.trefferpunkt(o); }
+  geschwindigkeit(o) { return o.copy(this.v); }
+  knochenObjekt(n) { return this.sp.knochenObjekt(n); }
+  lebt() { return this.leben > 0; }
+
+  start(s, quer, o = {}) {
+    this.s = s; this.quer = this.querSoll = quer; this.groesse = M * GR * (o.groesse ?? zw(0.95, 1.06)); this.tempo = o.tempo ?? zw(1.45, 1.85); this.max = this.leben = o.leben ?? 100;
+    this.g.scale.setScalar(this.groesse); this.zustand = 'laufen'; this.v.set(0, 0, 0); this.ist = this.tempo; this.t = 0; this.blitz = 0; this.unterwegs = 0; this.balken = 0; this.platz = null; this.lauf = zufall() < 0.6 ? 'laufen' : 'laufen_2'; this.pfeile = 0; this.todTempo = 0;
+    wegPunkt(s, quer, _w); this.pos.set(_w.x, bodenHoehe(_w.x, _w.z), _w.z); this.gier = Math.atan2(_w.dx, _w.dz); this.sp.belebe(this.lauf); this.sp.phase = zufall(); this.stelle(); this.g.visible = true; zahl.erschienen++;
+    this.g.updateMatrixWorld(true); this.sp.aktualisiere(0, 0); return this;
+  }
+  // Figur auf das Gelände stellen: Neigung nach vorn ganz, zur Seite halb
+  stelle() {
+    const { x, z } = this.pos, d = 0.22, vx = Math.sin(this.gier), vz = Math.cos(this.gier);
+    const auf = (bodenHoehe(x + vx * d, z + vz * d) - bodenHoehe(x - vx * d, z - vz * d)) / (2 * d), seit = (bodenHoehe(x + vz * d, z - vx * d) - bodenHoehe(x - vz * d, z + vx * d)) / (2 * d);
+    _c.set(vx, auf, vz).normalize(); _a.set(vz, seit * (this.zustand === 'tot' ? 1 : 0.5), -vx).normalize(); _b.crossVectors(_c, _a).normalize(); _a.crossVectors(_b, _c);
+    this.g.quaternion.setFromRotationMatrix(_m.makeBasis(_a, _b, _c)); this.g.position.set(x, this.pos.y - (this.sinkt || 0), z);
+  }
+  ereignis(n, d) {
+    if (n === 'treffer' && this.zustand === 'angriff') { this.klinge.updateWorldMatrix(true, false); _a.set(0, 0.42, 0); this.klinge.localToWorld(_a); _a.z = Math.max(_a.z, TOR.z - 0.12); _b.set(0.1, -0.25, 1).normalize(); FX.splitter(_a, _b, { staerke: 1.1 }); torTreffer(9); }
+    else if (/^schritt/.test(n) && this.zustand === 'laufen' && this.ist > 0.8) { const f = this.figur.k['fuss_' + n.slice(-1)]; f.getWorldPosition(_a); _a.y = bodenHoehe(_a.x, _a.z); FX.schritt(_a, 0.55); }
+    else if (n === 'aufprall') { this.figur.k.brust.getWorldPosition(_a); _b.set(this.faellt * Math.sin(this.gier), 0, this.faellt * Math.cos(this.gier)); _a.y = bodenHoehe(_a.x, _a.z); FX.sturz(_a, _b); }
+    else if (n === 'ende') { if (this.zustand === 'angriff') this.schlag(); else if (this.zustand === 'warten') this.sp.spiele('stehen', { blende: 0.25 }); }
+  }
+  schlag() { this.sp.spiele(zufall() < 0.55 ? 'angriff' : 'angriff_2', { blende: 0.14, ab: 0, weiter: false }); }
+  schaden(n, info) {
+    if (this.leben <= 0) return; this.leben -= n; zahl.schaden += n; this.blitz = 1; this.balken = 3; this.pfeile++;
+    if (this.leben <= 0) this.stirb(info.richtung); else this.sp.treffer({ richtung: info.richtung, staerke: info.kritisch ? 1.5 : 1 });
+  }
+  stirb(richtung) {
+    this.leben = 0; this.zustand = 'tot'; this.t = 0; this.todTempo = Math.hypot(this.v.x, this.v.z) / this.groesse; if (this.platz) { this.platz.wer = null; this.platz = null; }
+    this.sp.sterbe({ richtung }); this.faellt = this.sp.clip.faellt || 1; zahl.gefallen++; schreibe('tod', { gegner: this.nr, clip: this.sp.name, tempo: this.todTempo, richtung: richtung.toArray() });
+  }
+  schritt(dt) {
+    if (this.zustand === 'weg') return;
+    this.t += dt; this.balken -= dt;
+    if (this.blitz > 0) { this.blitz = Math.max(0, this.blitz - dt * 8); const b = this.blitz * 0.5; for (const m of this.stoffe) m.emissive.setRGB(b, b * 0.72, b * 0.5); }
+    const x0 = this.pos.x, y0 = this.pos.y, z0 = this.pos.z; let strecke = null;
+    if (this.zustand === 'tot') { this.v.set(0, 0, 0); if (this.t > 4.2) { this.sinkt = (this.t - 4.2) ** 2 * 0.09 + (this.t - 4.2) * 0.02; if (!this.geloest && this.sinkt > 0.10) { this.geloest = true; P.loese(this, 0.6); } if (this.sinkt > 0.42) { this.entferne(); return; } } }
+    else {
+      if (this.s > WL - 5 && !this.platz) this.platzSuchen();
+      const ende = WL - STAND_TOR - (this.platz ? this.platz.zurueck : 0.9), rest = ende - this.s, laeuft = rest > 0.03;
+      if (this.platz) this.querSoll = this.platz.quer;
+      let soll = laeuft ? Math.min(this.tempo, 0.35 + rest * 3.2) : 0;
+      // Abstand halten: wer dicht hinter einem anderen läuft, wird langsamer und weicht aus
+      for (const o of lebende) { if (o === this || o.zustand === 'tot') continue; const ds = o.s - this.s, dq = o.quer - this.quer; if (ds > 0 && ds < 0.75 && Math.abs(dq) < 0.34) { soll = Math.min(soll, Math.max(0, o.ist * (0.55 + 0.6 * ds))); if (!this.platz) this.querSoll = clamp(this.quer - Math.sign(dq || 1) * 0.3, -0.62, 0.62); } }
+      this.ist += clamp(soll - this.ist, -5 * dt, 3.5 * dt); if (!laeuft) this.ist = 0;
+      if (this.ist > 0) { this.s = Math.min(ende, this.s + this.ist * dt); this.quer += clamp(this.querSoll - this.quer, -0.4 * dt, 0.4 * dt); }
+      wegPunkt(this.s, this.quer, _w); this.pos.set(_w.x, bodenHoehe(_w.x, _w.z), _w.z);
+      const mx = this.pos.x - x0, mz = this.pos.z - z0, w = Math.hypot(mx, mz); strecke = Math.hypot(w, this.pos.y - y0) / this.groesse;
+      if (dt > 0) { this.v.set(mx, this.pos.y - y0, mz).divideScalar(dt); const g = w > 0.15 * dt ? Math.atan2(mx, mz) : Math.atan2(_w.dx, _w.dz); this.gier += winkel(g - this.gier) * (1 - Math.exp(-dt * 14)); }
+      if (this.ist > 0.05) { if (this.zustand !== 'laufen') { this.zustand = 'laufen'; this.sp.spiele(this.lauf, { blende: 0.18 }); } }
+      else if (this.zustand === 'laufen') {
+        if (this.platz && !this.platz.zurueck && rest < 0.05) { this.zustand = 'angriff'; this.schlag(); zahl.amTor++; }
+        else { this.zustand = 'warten'; if (zufall() < 0.4) this.sp.spiele('bruellen', { blende: 0.2, ab: 0 }); else this.sp.spiele('stehen', { blende: 0.25 }); }
+      }
+    }
+    this.stelle(); this.g.updateMatrixWorld(true); this.sp.aktualisiere(dt, strecke);
+  }
+  platzSuchen() {
+    let b = null; for (const p of PLAETZE) if (!p.wer && (!b || p.zurueck * 3 + Math.abs(p.quer - this.quer) < b.zurueck * 3 + Math.abs(b.quer - this.quer))) b = p; if (b) { b.wer = this; this.platz = b; }
+  }
+  entferne() { P.loese(this, 0.05); if (this.platz) this.platz.wer = null; this.platz = null; this.zustand = 'weg'; this.sinkt = 0; this.geloest = false; this.leben = 0; this.g.visible = false; this.balken = 0; for (const m of this.stoffe) m.emissive.setRGB(0, 0, 0); }
+}
+function nachruecken() { // wartende Orks füllen freie Plätze vorn am Tor
+  for (const p of PLAETZE) { if (p.wer || p.zurueck > 2.2) continue; let b = null; for (const o of PLAETZE) if (o.wer && o.zurueck > p.zurueck + 0.3 && o.wer.leben > 0 && Math.abs(o.quer - p.quer) < 0.75 && (!b || o.zurueck < b.zurueck)) b = o; if (b) { p.wer = b.wer; b.wer.platz = p; b.wer = null; } }
+}
+function torTreffer(n) {
+  tor.wackeln = 1; if (params.get('torfest') === '1' || tor.gefallen) return; tor.leben = Math.max(0, tor.leben - n / tor.max);
+  if (tor.leben <= 0) { tor.gefallen = 3; melde('Das Tor ist gefallen'); }
+}
+
+/* ================= Schützen ================= */
+const REICHWEITE = 11.5, STUFEN = [{ schaden: 34, tempo: 1.0 }, { schaden: 42, tempo: 1.15 }, { schaden: 52, tempo: 1.35 }];
+let feuer = params.get('feuer') === '1';
+class Schuetze {
+  constructor(satz, stufe, x, z) {
+    this.stufe = stufe; this.nr = stufe - 1; this.werte = STUFEN[stufe - 1]; this.g = new THREE.Group(); this.g.scale.setScalar(M); this.g.position.set(x, DECK, z); this.g.rotation.y = Math.PI; szene.add(this.g);
+    this.figur = neueFigur(satz); this.g.add(this.figur.objekt); this.stoff = params.get('stoff') === '0' ? null : erzeugeNachschwingen(this.figur);
+    this.sp = new Spieler(this.figur, MENSCH, { versatz: 0.17 + stufe * 0.29, streuung: 0.05, nachschwingen: this.stoff }); this.sp.spiele('stehen', { blende: 0 });
+    this.gier = this.gierSoll = Math.PI; this.zustand = 'stehen'; this.t = 0; this.ziel = null; this.zielpunkt = new V(); this.halten = 0; this.letzteLage = null; this.fehler = 0; this.dreht = false; this.schuesse = 0;
+    this.sp.auf('loslassen', () => this.los()); this.sp.auf('auflegen', () => { this.waehle(); if (!this.ziel) { this.zustand = 'bereit'; this.t = 0; this.sp.spiele('bereit', { blende: 0.3 }); } });
+    this.lage = null; this.flamme = null; this.wickel = null;
+  }
+  spannt() { const p = this.sp.phase; return this.sp.name === 'schuss' && p < LOS && p > 0.10; }
+  winkelZu(p, aus = {}) { const o = this.g.position, dx = p.x - o.x, dz = p.z - o.z; aus.gier = Math.atan2(dx, dz); aus.weit = Math.hypot(dx, dz); aus.hoehe = Math.atan2(p.y - o.y - 0.76, aus.weit) / GRAD; return aus; }
+  // Erster auf dem Weg, der in Reichweite ist und nicht schon genug Pfeile unterwegs hat
+  waehle(auch = null) {
+    let b = null, n = -1e9;
+    for (const e of lebende) {
+      if (e.leben <= 0 || e.unterwegs >= e.leben) continue; e.trefferpunkt(_a); this.winkelZu(_a, _wi); if (_wi.weit > REICHWEITE || _wi.hoehe < -43 || Math.abs(winkel(_wi.gier - Math.PI)) > 2.1) continue;
+      const w = e.s - Math.abs(winkel(_wi.gier - this.gier)) * 1.2 + (e === auch ? 1.5 : 0); if (w > n) { n = w; b = e; }
+    }
+    this.ziel = b; return b;
+  }
+  schritt(dt) {
+    this.t += dt; const sp = this.sp;
+    if (this.ziel && (this.ziel.leben <= 0 || this.ziel.zustand === 'weg')) { const alt = this.ziel; this.ziel = null; if (this.zustand === 'schuss' && sp.phase < LOS) { this.waehle(); schreibe('zielwechsel', { schuetze: this.nr, phase: sp.phase, neu: this.ziel?.nr ?? null, alt: alt.nr }); } }
+    if (this.zustand !== 'schuss') {
+      if (!this.ziel) this.waehle();
+      if (this.zustand === 'stehen' && this.ziel) { this.zustand = 'bereit'; this.t = 0; sp.spiele('bereit', { blende: 0.45 }); }
+      else if (this.zustand === 'bereit') { if (this.ziel && this.t > 0.5 && Math.abs(winkel(this.gierSoll - this.gier)) < 0.35) { this.zustand = 'schuss'; this.t = 0; this.halten = 0; sp.spiele('schuss', { blende: 0.12, ab: 0 }); } else if (!this.ziel && this.t > 4) { this.zustand = 'stehen'; sp.spiele('stehen', { blende: 0.5 }); } }
+    } else if (sp.phase < LOS && !this.ziel && !this.waehle()) { // Ziel gestorben und kein anderes da: absetzen
+      this.zustand = 'bereit'; this.t = 0; sp.spiele('bereit', { blende: 0.4 }); schreibe('abgesetzt', { schuetze: this.nr });
+    }
+    // Zielen: Punkt mit Vorhalt; das Einschwenken der Figur hinkt etwa 0,11 s nach, darum entsprechend weiter vorn zielen
+    let genau = true;
+    if (this.ziel) {
+      const e = this.ziel; if (!this.lage) this.lage = { ort: new V() };
+      if (!this.ursprung) this.ursprung = new V(); this.ursprung.set(...this.muendung()); P.vorhalt({ von: this.ursprung, ziel: e, art: feuer ? 'feuer' : 'pfeil', stufe: this.stufe }, this.zielpunkt); this.zielpunkt.addScaledVector(e.v, 0.11);
+      this.winkelZu(this.zielpunkt, _wi); const d = winkel(_wi.gier - this.gier) / GRAD; this.gierSoll = _wi.gier;
+      const darf = this.zustand !== 'schuss' || sp.phase < 0.12 || sp.phase > LOS + 0.05; if (Math.abs(d) > 30 && darf) this.dreht = true; if (Math.abs(d) < 3 || !darf) this.dreht = false;
+      this.imBereich = sp.zieleAuf(this.zielpunkt); this.fehler = Math.max(Math.abs(sp.ziel.hoehe - sp.zielIst.hoehe), Math.abs(sp.ziel.seite - sp.zielIst.seite)); genau = this.fehler < 2.5 && this.imBereich;
+    } else this.dreht = false;
+    const drehe = this.dreht ? clamp(winkel(this.gierSoll - this.gier) * 5, -3.2, 3.2) : 0; this.dreh = (this.dreh || 0) + (drehe - (this.dreh || 0)) * (1 - Math.exp(-dt * 12)); if (Math.abs(this.dreh) > 1e-4) { this.gier += this.dreh * dt; this.g.rotation.y = this.gier; }
+    // Voller Auszug, aber noch nicht im Ziel (neues Ziel mitten im Spannen): kurz halten
+    sp.tempo = this.werte.tempo; if (this.zustand === 'schuss' && sp.phase > VOLL && sp.phase < LOS) { if (!genau && this.halten < 0.8) { this.halten += dt; sp.tempo = 0.02; } } else this.halten = 0;
+    this.g.updateMatrixWorld(true); sp.aktualisiere(dt); this.brennpfeil();
+  }
+  muendung() { const r = this.figur.satz.rig, p = MENSCH.schuss.pfeilUrsprung ? (this._mz === undefined || Math.abs(this._mz - this.sp.ziel.hoehe) + Math.abs(this._ms - this.sp.ziel.seite) > 1.5 ? (this._mz = this.sp.ziel.hoehe, this._ms = this.sp.ziel.seite, this._mp = MENSCH.schuss.pfeilUrsprung(r, this.sp.ziel)) : this._mp) : (this._mp ||= new V(-0.05, 1.55, 0.2)); return this.figur.objekt.localToWorld(_a.copy(p)).toArray(); }
+  los() {
+    const sp = this.sp, l = sp.pfeilLage(), e = this.ziel && this.ziel.leben > 0 ? this.ziel : null, art = feuer ? 'feuer' : 'pfeil', krit = zufall() < 0.12, n = this.werte.schaden * (krit ? 2 : 1) * (art === 'feuer' ? 1.15 : 1);
+    const ziel = e || this.zielpunkt.clone(); let ideal = null; if (KAMPF.mitschreiben) { const p = P.vorhalt({ von: l.ort, ziel, art, stufe: this.stufe }); ideal = p.sub(l.ort).normalize().angleTo(l.richtung) / GRAD; }
+    if (e) e.unterwegs += n; else zahl.ohneZiel++;
+    zahl.schuesse++; this.schuesse++; this.letzteLage = l; const id = zahl.schuesse;
+    const nr = P.schiesse({ art, stufe: this.stufe, von: l.ort, richtung: l.richtung, drehung: l.drehung, ziel, kritisch: krit, beiTreffer: info => {
+      if (info.getroffen && e) { zahl.treffer++; if (krit) zahl.kritisch++; e.unterwegs = Math.max(0, e.unterwegs - n); schreibe('treffer', { schuss: id, gegner: e.nr, ort: info.ort.toArray(), abstand: info.ort.distanceTo(e.trefferpunkt(new V())), lebte: e.leben > 0 }); e.schaden(n, info); }
+      else { if (e) { e.unterwegs = Math.max(0, e.unterwegs - n); if (e.leben <= 0) zahl.zielWeg++; else zahl.daneben++; } schreibe('daneben', { schuss: id, gegner: e?.nr ?? null, lebt: e ? e.leben > 0 : null }); }
+    } });
+    this.pfeilNr = nr; letzterSchuss = { nr, id, schuetze: this, gegner: e, zeit: zahl.zeit };
+    schreibe('schuss', { schuss: id, nr, schuetze: this.nr, gegner: e?.nr ?? null, ort: l.ort.toArray(), richtung: l.richtung.toArray(), spitze: l.spitze.toArray(), ideal, hoehe: sp.zielIst.hoehe, seite: sp.zielIst.seite, imBereich: this.imBereich });
+    if (this.flamme) { this.flamme.aus(); this.flamme = null; }
+  }
+  // Feuerpfeil: Pechwickel und Flamme sitzen schon am Bogen auf dem Pfeil
+  brennpfeil() {
+    const k = this.figur.k.pfeil; if (!k) return; const zeigt = this.figur.pfeilModus && k.scale.x > 0.5 && feuer;
+    if (feuer && !this.wickel && wickelGeo) { this.wickel = new THREE.Mesh(wickelGeo, wickelStoff); this.wickel.castShadow = true; k.add(this.wickel); }
+    if (this.wickel) this.wickel.visible = !!zeigt;
+    const brennt = zeigt && this.sp.name === 'schuss' && this.sp.phase > 0.05 && this.sp.phase < LOS;       // Flamme erst beim Heben des Bogens
+    if (brennt && !this.flamme) this.flamme = FX.feuerAn((ort, r) => { k.updateWorldMatrix(true, false); ort.set(0, 0, 0.66); k.localToWorld(ort); r?.set(0, 0, 1).transformDirection(k.matrixWorld); return this.figur.pfeilModus ? undefined : false; }, { art: 'pfeil', staerke: 0.8 });
+    else if (!brennt && this.flamme) { this.flamme.aus(); this.flamme = null; }
+  }
+}
+const _wi = {}, LOS = MENSCH.schuss.phasen?.loslassen ?? 0.436, VOLL = Math.min(LOS - 0.01, (MENSCH.schuss.phasen?.voll ?? 0.36) + 0.02);
+let wickelGeo = null; const wickelStoff = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+
+/* ================= Lebensbalken: ein Zeichenaufruf ================= */
+const balkenNetz = (() => {
+  const g = new THREE.PlaneGeometry(1, 1), n = 64, a = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage), b = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage); g.setAttribute('iOrt', a); g.setAttribute('iWert', b);
+  const m = new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: { uSeite: { value: 1 }, uMin: { value: 0.1 } },
+    vertexShader: `attribute vec4 iOrt; attribute vec2 iWert; uniform float uSeite, uMin; varying vec2 vUv; varying vec2 vW;
+      void main() { vUv = uv; vW = iWert; vec4 p = projectionMatrix * viewMatrix * vec4(iOrt.xyz, 1.0); float b = max(0.62 * projectionMatrix[1][1] / p.w, uMin); p.xy += position.xy * vec2(b / uSeite, max(b * 0.125, uMin * 0.15)) * p.w; gl_Position = p; }`,
+    fragmentShader: `varying vec2 vUv; varying vec2 vW; void main() { float r = step(0.03, vUv.x) * step(vUv.x, 0.97) * step(0.18, vUv.y) * step(vUv.y, 0.82), u = (vUv.x - 0.03) / 0.94;
+      vec3 f = u < vW.x ? mix(vec3(0.85, 0.22, 0.12), vec3(0.45, 0.78, 0.25), smoothstep(0.25, 0.7, vW.x)) : vec3(0.16, 0.13, 0.11); gl_FragColor = vec4(mix(vec3(0.04), f * (0.8 + 0.3 * vUv.y), r), vW.y * 0.92); }` });
+  const im = new THREE.InstancedMesh(g, m, n); for (let i = 0; i < n; i++) im.setMatrixAt(i, new THREE.Matrix4()); im.frustumCulled = false; im.renderOrder = 50; im.count = 0; im.a = a; im.b = b; im.name = 'lebensbalken'; szene.add(im); return im;
+})();
+function balkenStellen() {
+  let n = 0; for (const e of gegner) { if (e.zustand === 'weg' || e.zustand === 'tot' || e.balken <= 0 || n >= 64) continue; const k = e.figur.k.kopf.matrixWorld.elements; balkenNetz.a.setXYZW(n, k[12], k[13] + 0.22, k[14], 0); balkenNetz.b.setXY(n++, clamp(e.leben / e.max, 0, 1), clamp(e.balken * 2, 0, 1)); }
+  balkenNetz.count = n; balkenNetz.visible = n > 0; balkenNetz.a.needsUpdate = balkenNetz.b.needsUpdate = true; balkenNetz.material.uniforms.uSeite.value = kamera.aspect; balkenNetz.material.uniforms.uMin.value = 64 / innerHeight;
+}
+
+/* ================= Laden ================= */
+let satzOrk, ORKCLIPS, P, FX, letzterSchuss = null;
+const gegner = [], lebende = [], schuetzen = [], HOECHST = clamp(wert('gegner', 14), 1, 60), GRUNDLEBEN = wert('leben', 100), DICHTE = wert('dichte', 1);
+const kamera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.05, 120), steuerung = new OrbitControls(kamera, renderer.domElement); steuerung.enableDamping = true; steuerung.maxPolarAngle = 1.5;
+const KAMPF = window.KAMPF = { fertig: false, mitschreiben: params.get('mitschreiben') === '1' || handbetrieb, protokoll, zahl, tor, THREE, szene, kamera, renderer, steuerung, gegner, schuetzen, lebende, bodenHoehe, wegPunkt, WL, fassung };
+try {
+  const [m1, m2, m3, ork, fp] = await Promise.all([ladeMensch(1), ladeMensch(2), ladeMensch(3), ladeOrk(), ladeGlb('../modelle/projektile/pfeil_feuer.glb').catch(() => null), natur()]);
+  satzOrk = ork; ORKCLIPS = ORK.clipsFuer ? ORK.clipsFuer(ork.rig) : ORK.CLIPS;
+  if (fp) wickelGeo = teilGeometrie([...(fp.teile.glut || []), ...fp.teile.schaft.filter(t => /pech|stoff/.test(t.mat.name))]);
+  FX = erzeugeEffekte(szene, { qualitaet, bodenHoehe, bodenFarbe, feuerschein: 0.6, feld: { minX: -13, maxX: 13, minZ: -23, maxZ: 10 } });
+  P = erzeugeProjektile(szene, { bodenHoehe, qualitaet, effekte: FX, licht: sonne.position.clone().sub(sonne.target.position) }); await P.bereit;
+  [m1, m2, m3].forEach((s, i) => schuetzen.push(new Schuetze(s, i + 1, TURM.x + (i - 1) * 1.08, TURM.z - 0.3)));
+  Object.assign(KAMPF, { P, FX, satzOrk });
+} catch (e) { el('laden').textContent = 'Fehler beim Laden: ' + e.message; throw e; }
+
+/* ================= Gruppen und Ablauf ================= */
+const nachschub = { naechste: 1.2, warte: [] };
+function neuerGegner(s, quer, o) { let e = gegner.find(g => g.zustand === 'weg'); if (!e) { if (gegner.length >= HOECHST + 14) return null; e = new Gegner(gegner.length); gegner.push(e); } e.start(s, quer, { leben: GRUNDLEBEN, ...o }); lebende.push(e); return e; }
+function nachschubSchritt(dt) {
+  nachschub.naechste -= dt;
+  if (nachschub.naechste <= 0) { const n = 4 + Math.floor(zufall() * 4); let t = 0; for (let i = 0; i < n; i++) { nachschub.warte.push({ t, quer: clamp(((i % 3) - 1) * 0.42 + zw(-0.14, 0.14), -0.6, 0.6), tempo: zw(1.45, 1.8) }); t += zw(0.22, 0.6); } nachschub.naechste = (8.5 + zw(0, 2)) / DICHTE; }
+  for (let i = 0; i < nachschub.warte.length; i++) { const w = nachschub.warte[i]; w.t -= dt; if (w.t <= 0) { if (lebende.length < HOECHST && neuerGegner(3.5, w.quer, { tempo: w.tempo })) nachschub.warte.splice(i--, 1); else w.t = 0.3; } }
+}
+// Kürzester Weg zum Zusehen: beim Start stehen schon Orks auf dem Weg
+function beginn() { nachschub.naechste = 3; nachschub.warte.length = 0; [[15.5, -0.35], [14.6, 0.3], [13.5, -0.1], [12.6, 0.45], [11.6, -0.4]].forEach(([s, q]) => neuerGegner(s, q)); }
+function alles_neu() {
+  P.leeren(); FX.leeren?.(); for (const g of gegner) if (g.zustand !== 'weg') g.entferne(); lebende.length = 0; for (const p of PLAETZE) p.wer = null; for (const k in zahl) zahl[k] = 0; tor.leben = 1; tor.gefallen = 0; protokoll.length = 0; hagel.bereit = 0;
+  for (const s of schuetzen) { s.ziel = null; s.zustand = 'stehen'; s.sp.spiele('stehen', { blende: 0.3 }); s.t = 0; } beginn();
+}
+const messung = { gegner: 0, schuetzen: 0, stoff: 0, projektile: 0, effekte: 0, alles: 0, max: 0, bild: 0 };
+const glatt = (k, v) => { messung[k] += (v - messung[k]) * 0.04; };
+// Ein Spielschritt (dt in Spielsekunden); lange Schritte werden geteilt, damit Laufwege und Zielen nicht springen
+function schritt(dt) { const n = Math.max(1, Math.ceil(dt / 0.1 - 1e-6)); for (let i = 0; i < n; i++) teilschritt(dt / n); }
+function teilschritt(dt) {
+  const t0 = performance.now(); zahl.zeit += dt; hagel.bereit = Math.max(0, hagel.bereit - dt);
+  if (KAMPF.nachschub !== false && !tor.gefallen) nachschubSchritt(dt); nachruecken();
+  for (const e of gegner) e.schritt(dt); for (let i = lebende.length - 1; i >= 0; i--) if (lebende[i].leben <= 0) lebende.splice(i, 1);
+  const t1 = performance.now(); for (const s of schuetzen) s.schritt(dt);
+  const t2 = performance.now(); P.update(dt, kamera); const t3 = performance.now(); FX.update(dt); const t4 = performance.now();
+  if (tor.wackeln > 0) { tor.wackeln = Math.max(0, tor.wackeln - dt * 4); torflug.rotation.x = Math.sin(tor.wackeln * 14) * 0.012 * tor.wackeln; }
+  if (tor.gefallen) { tor.gefallen -= dt; if (tor.gefallen <= 0) alles_neu(); }
+  glatt('gegner', t1 - t0); glatt('schuetzen', t2 - t1); glatt('projektile', t3 - t2); glatt('effekte', t4 - t3); glatt('alles', t4 - t0); messung.max = Math.max(messung.max * 0.998, t4 - t0); KAMPF.nachSchritt?.(dt);
+}
+
+/* ================= Pfeilhagel ================= */
+const hagel = { bereit: 0 };
+function hagelAuf(ort) {
+  if (hagel.bereit > 0) { melde('Pfeilhagel lädt noch', 700); return null; } hagel.bereit = 6; zahl.hagel++;
+  return P.hagel({ mitte: ort.clone(), radius: 1.5, anzahl: 44, dauer: 1.5, art: feuer ? 'feuer' : 'pfeil', ziele: () => lebende, herkunft: new V(TURM.x, 0, TURM.z + 6), beiEinschlag: info => { if (info.ziel && info.getroffen) { zahl.hagelTreffer++; info.ziel.schaden(22, info); } } });
+}
+
+/* ================= Kamera ================= */
+// Bildausschnitt so weit weg, dass alle Punkte ins Bild passen (Hochkant und Quer)
+function passend(richtung, ziel, punkte, fov, rand = 0.92) {
+  const r = richtung.clone().normalize(), c = kamera.clone(); c.fov = fov; c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); let d = 3;
+  for (; d < 60; d += 0.25) { c.position.copy(ziel).addScaledVector(r, d); c.lookAt(ziel); c.updateMatrixWorld(true); if (punkte.every(p => { _a.copy(p).project(c); return Math.abs(_a.x) < rand && _a.y < rand && _a.y > -rand + 0.12 && _a.z < 1; })) break; }
+  return [c.position.toArray(), ziel.toArray(), fov];
+}
+const hoch = () => innerWidth / innerHeight < 0.8, SCH = i => schuetzen[i].g.position;
+const ANSICHTEN = {
+  spiel: ['Spielkamera', () => passend(hoch() ? new V(0.10, 0.80, 1) : new V(0.30, 0.62, 1), hoch() ? new V(0.0, 0.4, 1.6) : new V(0.4, 0.3, 1.6), (hoch() ? [[-4.3, 0.3, -1.5], [4.4, 0.5, 5.6], [-2.4, 0, 6.0], [2.6, 0.9, -7]] : [[-4.6, 0.3, -1.5], [4.6, 0.5, 6.4], [-2.4, 0, 5.8], [4.6, 0.9, -7]]).map(p => new V(...p)), hoch() ? 46 : 34, 0.98)],
+  schuetze1: ['Schütze I', () => { const p = SCH(0); return [[p.x - 1.7, p.y + 0.95, p.z - 1.6], [p.x + 0.05, p.y + 0.52, p.z - 0.1], 40]; }],
+  schuetze2: ['Schütze II', () => { const p = SCH(1); return [[p.x + 1.1, p.y + 1.25, p.z + 1.9], [p.x - 0.05, p.y + 0.45, p.z - 0.4], 42]; }],
+  schuetze3: ['Schütze III', () => { const p = SCH(2); return [[p.x + 1.7, p.y + 0.85, p.z - 1.5], [p.x, p.y + 0.52, p.z - 0.05], 40]; }],
+  seite: ['Seite', () => [[-9.5, 2.6, 3.4], [-0.5, 0.9, 0.6], 40]],
+  tor: ['Tor', () => [[6.6, 1.5, 4.0], [3.2, 0.7, 6.9], 44]],
+  folgen: ['Pfeil folgen', () => null],
+};
+let ansichtName = 'spiel';
+function blick(pos, ziel, fov = 40) { kamera.fov = fov; kamera.aspect = innerWidth / innerHeight; kamera.updateProjectionMatrix(); steuerung.target.set(...ziel); kamera.position.set(...pos); kamera.lookAt(...ziel); kamera.updateMatrixWorld(true); }
+const mark = (sel, f) => document.querySelectorAll(sel).forEach(b => b.classList.toggle('an', f(b)));
+function ansicht(n) { if (!ANSICHTEN[n]) n = 'spiel'; ansichtName = n; const v = ANSICHTEN[n][1](); folge.p = null; if (v) blick(...v); steuerung.enabled = n !== 'folgen'; mark('#sichten [data-a]', b => b.dataset.a === n); }
+// Pfeil folgen: hinter dem Pfeil her, nach dem Einschlag kurz beim Getroffenen bleiben
+const folge = { p: null, nr: 0, rest: 0, ziel: new V(), dir: new V(0, -0.3, -1), ort: new V() };
+function folgen(dt) {
+  const f = folge; if (f.p && (f.p.nr !== f.nr || f.p.zustand === 0)) f.p = null;
+  if (f.rest > 0) f.rest -= dt; if ((!f.p || (f.p.zustand !== 1 && f.rest <= 0)) && letzterSchuss) { const p = P._innen.aktiv.find(p => p.nr === letzterSchuss.nr && p.zustand === 1); if (p) { f.p = p; f.nr = p.nr; f.neu = true; f.rest = 0; f.steckt = false; } }
+  if (!f.p) { if (!f.je) { const v = ANSICHTEN.seite[1](); blick(...v); } return; } f.je = true;
+  const p = f.p; if (p.zustand !== 1 && !f.steckt) { f.steckt = true; f.rest = 1.6; }
+  f.ziel.set(p.x, p.y, p.z); if (p.zustand === 2) { const e = p.welt.elements; f.ziel.set(e[12] + e[8] * 0.6, e[13] + e[9] * 0.6, e[14] + e[10] * 0.6); } else if (p.zustand === 1) f.dir.set(p.fx, p.fy * 0.6, p.fz).normalize();
+  const weit = p.zustand === 1 ? 1.15 : 2.0; _a.copy(f.ziel).addScaledVector(f.dir, -weit); _a.y += p.zustand === 1 ? 0.18 : 0.75; _a.x += f.dir.z * 0.35; _a.z -= f.dir.x * 0.35; _a.y = Math.max(_a.y, bodenHoehe(_a.x, _a.z) + 0.25);
+  const k = f.neu ? 1 : 1 - Math.exp(-dt * 9); kamera.fov = 46; kamera.updateProjectionMatrix(); kamera.position.lerp(_a, k); steuerung.target.lerp(f.ziel, f.neu ? 1 : 1 - Math.exp(-dt * 16)); kamera.lookAt(steuerung.target); kamera.updateMatrixWorld(true); f.neu = false;
+}
+
+/* ================= Bedienung ================= */
+let tempo = wert('tempo', 1), pause = params.get('pause') === '1', meldeUhr = 0;
+function melde(t, ms = 1800) { const m = el('meldung'); m.textContent = t; m.classList.add('an'); clearTimeout(meldeUhr); meldeUhr = setTimeout(() => m.classList.remove('an'), ms); }
+for (const [a, v] of Object.entries(ANSICHTEN)) { const b = document.createElement('button'); b.dataset.a = a; b.textContent = v[0]; b.onclick = () => ansicht(a); el('sichten').append(b); }
+const setzeTempo = t => { tempo = t; setzePause(false); mark('#tempi [data-t]', b => +b.dataset.t === t); }, setzePause = p => { pause = p; el('pause').textContent = p ? 'Start' : 'Pause'; el('pause').classList.toggle('an', p); };
+document.querySelectorAll('#tempi [data-t]').forEach(b => { b.onclick = () => setzeTempo(+b.dataset.t); }); mark('#tempi [data-t]', b => +b.dataset.t === tempo);
+el('pause').onclick = () => setzePause(!pause); setzePause(pause); el('neu').onclick = alles_neu;
+const setzeFeuer = f => { feuer = f; el('feuer').classList.toggle('an', f); }; el('feuer').onclick = () => setzeFeuer(!feuer); setzeFeuer(feuer);
+el('mehr').onclick = () => { el('leistung').hidden = !el('leistung').hidden; el('mehr').classList.toggle('an', !el('leistung').hidden); }; if (params.get('werte') === '1') el('mehr').onclick();
+{ // Antippen des Geländes ruft den Pfeilhagel, Ziehen dreht die Kamera
+  let a = null; const strahl = new THREE.Raycaster(), maus = new THREE.Vector2();
+  renderer.domElement.addEventListener('pointerdown', e => { a = e.isPrimary ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
+  renderer.domElement.addEventListener('pointerup', e => { if (!a || Math.hypot(e.clientX - a.x, e.clientY - a.y) > 9 || performance.now() - a.t > 450) return; maus.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); strahl.setFromCamera(maus, kamera); const o = bodenStrahl(strahl.ray); if (o) hagelAuf(o); });
+}
+function bodenStrahl(r) { const p = new V(); let vor = 0; for (let t = 0.5; t < 80; t += 0.2) { r.at(t, p); if (p.y < bodenHoehe(p.x, p.z)) { let a = vor, b = t; for (let i = 0; i < 12; i++) { const m = (a + b) / 2; r.at(m, p); if (p.y < bodenHoehe(p.x, p.z)) b = m; else a = m; } r.at(b, p); p.y = bodenHoehe(p.x, p.z); return Math.abs(p.x) < 13 && p.z > -23 && p.z < 10 ? p : null; } vor = t; } return null; }
+function anpassen() { renderer.setSize(innerWidth, innerHeight); kamera.aspect = innerWidth / innerHeight; kamera.updateProjectionMatrix(); if (ansichtName === 'spiel') ansicht('spiel'); }
+addEventListener('resize', anpassen);
+function anzeige(bps) {
+  el('zSchuss').textContent = zahl.schuesse; el('zTreffer').textContent = zahl.treffer; el('zGefallen').textContent = zahl.gefallen; el('torwert').textContent = Math.round(tor.leben * 100) + ' %'; el('torbalken').firstElementChild.style.width = tor.leben * 100 + '%';
+  if (!el('leistung').hidden) { const i = renderer.info, m = messung, f = x => x.toFixed(2).padStart(5); el('leistung').textContent = `${String(bps).padStart(3)} Bilder/s  Zeichnen ${f(m.bild)} ms\n${i.render.calls} Aufrufe  ${Math.round(i.render.triangles / 1000)}k Dreiecke\nGegner ${lebende.length}  Pfeile ${P.statistik().aktiv}+${P.statistik().steckend}\nRechnen ${f(m.alles)} ms (max ${f(m.max)})\n Orks ${f(m.gegner)}  Schützen ${f(m.schuetzen)}\n Pfeile ${f(m.projektile)}  Effekte ${f(m.effekte)}`; }
+}
+
+/* ================= Schleife ================= */
+function zeichne() { balkenStellen(); const t = performance.now(); renderer.render(szene, kamera); glatt('bild', performance.now() - t); }
+let letzt = performance.now(), bilder = 0, bps = 0, bt = letzt;
+function schleife(t) {
+  const dt = clamp((t - letzt) / 1000, 0, 0.1); letzt = t; bilder++; if (t - bt > 500) { bps = Math.round(bilder * 1000 / (t - bt)); bilder = 0; bt = t; anzeige(bps); }
+  if (!pause) schritt(dt * tempo); if (ansichtName === 'folgen') folgen(dt * Math.max(1, tempo)); else steuerung.update(); zeichne(); requestAnimationFrame(schleife);
+}
+Object.assign(KAMPF, {
+  schritt, zeichne, ansicht, blick, hagelAuf, neuerGegner, alles_neu, messung, PLAETZE, folgen, setzeFeuer, setzeTempo, setzePause, TURM, TOR, DECK, LOS, VOLL, ANSICHTEN,
+  get letzterSchuss() { return letzterSchuss; }, get tempo() { return tempo; }, get pause() { return pause; }, get ansichtName() { return ansichtName; },
+  bild(b, h) { if (b) { renderer.setPixelRatio(1); renderer.setSize(b, h, false); kamera.aspect = b / h; kamera.updateProjectionMatrix(); } zeichne(); return renderer.domElement.toDataURL('image/png'); },
+  statistik() { const p = P.statistik(); return { ...zahl, gegner: gegner.length, lebend: lebende.length, flug: p.aktiv, steckend: p.steckend, faehrten: p.faehrten, projektilAufrufe: p.drawCalls, aufrufe: renderer.info.render.calls, dreiecke: renderer.info.render.triangles, geometrien: renderer.info.memory.geometries, texturen: renderer.info.memory.textures, programme: renderer.info.programs.length, objekte: (() => { let n = 0; szene.traverse(() => n++); return n; })(), messung: { ...messung }, tor: tor.leben }; },
+});
+beginn(); ansicht(params.get('ansicht') || 'spiel'); el('laden').remove();
+// Alle Shader vor dem ersten Kampf übersetzen
+{ const v = gegner.map(g => g.g.visible); gegner.forEach(g => { g.g.visible = true; }); await renderer.compileAsync?.(szene, kamera).catch(() => {}); gegner.forEach((g, i) => { g.g.visible = v[i]; }); }
+zeichne(); KAMPF.fertig = true; letzt = performance.now(); if (!handbetrieb) requestAnimationFrame(schleife);

@@ -447,8 +447,8 @@ MLS_STELLEN = [((0.333, -0.060, 1.298), 0.036, 0.016),   # Ellbogen innen: Ende 
 # Grate, die eine quadratische Anpassung nicht wegnimmt: lokal reiner Laplace (Mitte, Radius, Schritte)
 LAPLACE_STELLEN = [((0.189, -0.060, 1.412), 0.045, 100), ((0.050, -0.100, 1.716), 0.035, 40),
                    ((0.209, -0.062, 0.516), 0.018, 25),                       # Knubbel außen über dem Knie
-                   ((0.0, -0.14, 0.875), 0.022, 20), ((0.0, -0.15, 0.915), 0.022, 20),   # Mittellinie Unterbauch
-                   ((0.0, -0.155, 0.955), 0.022, 20), ((0.0, -0.158, 0.995), 0.022, 15),
+                   ((0.0, -0.14, 0.875), 0.030, 12), ((0.0, -0.15, 0.915), 0.030, 12),   # Mittellinie Unterbauch (nach dem
+                   ((0.0, -0.155, 0.955), 0.030, 12), ((0.0, -0.158, 0.995), 0.030, 10),  # Neuvernetzen nur noch leicht)
                    ((0.0064, -0.1650, 1.6172), 0.0055, 8)]                    # Rand der Nasenlöcher   # vordere Achselfalte: heller Grat über der Schulter zur Achsel
 
 
@@ -524,6 +524,28 @@ def knaeuel_weg(V, F):
     return V, F
 
 
+def box_neuvernetzen(V, F, lo, hi, ziel, name):
+    """Bereich (Quader lo..hi) isotrop neu vernetzen: z. B. Mittellinie Unterbauch, wo von der Hälftenreduktion ein
+    Streifen kleiner Dreiecke zwischen großen liegt (sichtbare senkrechte Linie)"""
+    try:
+        import pymeshlab as ml
+    except ImportError:
+        return V, F
+    lo = np.array(lo); hi = np.array(hi)
+    zv = ((V >= lo) & (V <= hi)).all(1)
+    sel = zv[F].all(1).astype(float)
+    ms = ml.MeshSet(); ms.add_mesh(ml.Mesh(vertex_matrix=V, face_matrix=F.astype(np.int32), f_scalar_array=sel))
+    ms.compute_selection_by_condition_per_face(condselect='fq > 0.5')
+    ms.meshing_isotropic_explicit_remeshing(iterations=10, adaptive=False, selectedonly=True,
+                                            targetlen=ml.PureValue(ziel), featuredeg=60, checksurfdist=True,
+                                            maxsurfdist=ml.PureValue(0.0005), splitflag=True, collapseflag=True,
+                                            swapflag=True, smoothflag=True, reprojectflag=True)
+    m = ms.current_mesh(); n0 = len(F)
+    V = m.vertex_matrix().astype(float); F = m.face_matrix().astype(np.int64)
+    print('teile: %s neu vernetzt %d -> %d Dreiecke' % (name, n0, len(F)))
+    return V, F
+
+
 def mund_neuvernetzen(V, F, ziel=0.0010):
     """Lippen bis Kinn gleichmaessig neu vernetzen (isotrop, Kantenlaenge ~1 mm): nimmt die langen schmalen
     Dreiecke an der Mundspalte, die als senkrechte Rillen/Kamm sichtbar waren"""
@@ -544,6 +566,65 @@ def mund_neuvernetzen(V, F, ziel=0.0010):
     V2 = m.vertex_matrix().astype(float); F2 = m.face_matrix().astype(np.int64)
     print('teile: Mund neu vernetzt %d -> %d Dreiecke' % (len(F), len(F2)))
     return V2, F2
+
+
+def spalte_kaemmen(V, F, runden=20, lam=0.5):
+    """Sägezahn an der Lippenfuge: senkrechte Rillen auf den Rinnenwänden und der Unterlippenkante (aus der alten
+    Fläche). Glättung nur in Zeilenrichtung (x): jede Kante zählt nach ihrem x-Anteil, senkrechte Kanten fast nicht.
+    Damit verschwinden senkrechte Zacken, das Querprofil der Rinne (Verlauf in z) bleibt."""
+    V = V.copy()
+    dz = V[:, 2] - MUND_Z(V[:, 0])
+    w = (np.clip((0.0225 - np.abs(V[:, 0])) / 0.003, 0, 1) * np.clip((V[:, 1] + 0.140) / -0.004, 0, 1)
+         * np.clip((0.0035 - np.abs(dz + 0.0008)) / 0.0012, 0, 1))
+    E = np.r_[F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]
+    E = np.unique(np.sort(E, 1), axis=0)
+    zone = w > 0
+    E = E[zone[E[:, 0]] | zone[E[:, 1]]]
+    for _ in range(runden):
+        d = V[E[:, 1]] - V[E[:, 0]]
+        ke = (d[:, 0] ** 2 / ((d ** 2).sum(1) + 1e-30)) ** 2
+        S = np.zeros_like(V); K = np.zeros(len(V))
+        np.add.at(S, E[:, 0], ke[:, None] * d); np.add.at(S, E[:, 1], -ke[:, None] * d)
+        np.add.at(K, E[:, 0], ke); np.add.at(K, E[:, 1], ke)
+        L = S / np.maximum(K, 1e-12)[:, None]
+        Nv = normalen(V, F)[zone]
+        Ln = (L[zone] * Nv).sum(1)                       # nur entlang der Normalen: kein Gleiten auf der Fläche,
+        V[zone] += (lam * w[zone] * Ln)[:, None] * Nv    # Spaltlage und Rinnenprofil bleiben
+    print('teile: Lippenfuge in Zeilenrichtung geglättet an %d Punkten' % zone.sum())
+    return V
+
+
+def spalte_teilen(V, F):
+    """Kanten im Mundbereich, die die Spaltlinie kreuzen, genau auf der Linie teilen (beide Nachbardreiecke mit, das Netz
+    bleibt geschlossen). Das Spaltfeld |dz| - h hat auf der Linie einen Knick; ohne Punkt dort verfehlt der Schnitt
+    Kanten, die das ganze schmale Band überspannen -> Kerben/Zacken in der dunklen Spalte."""
+    dz = V[:, 2] - MUND_Z(V[:, 0])
+    nah = np.abs(dz) < 1e-7
+    V = V.copy(); V[nah, 2] += 2e-7; dz[nah] += 2e-7
+    E = np.r_[F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]
+    Es = np.sort(E, 1); Eu, inv = np.unique(Es, axis=0, return_inverse=True); inv = inv.ravel()
+    m = 0.5 * (V[Eu[:, 0]] + V[Eu[:, 1]])
+    kreuz = ((dz[Eu[:, 0]] * dz[Eu[:, 1]]) < 0) & (np.abs(m[:, 0]) < 0.0180) & (m[:, 1] < -0.135) & (np.abs(m[:, 2] - 1.5962) < 0.004)
+    idx = np.full(len(Eu), -1); ke = np.where(kreuz)[0]
+    d0 = dz[Eu[ke, 0]]; d1 = dz[Eu[ke, 1]]; t = d0 / (d0 - d1)
+    P = V[Eu[ke, 0]] + t[:, None] * (V[Eu[ke, 1]] - V[Eu[ke, 0]])
+    idx[ke] = len(V) + np.arange(len(ke)); V = np.vstack([V, P])
+    sp = idx[inv].reshape(3, -1).T                 # je Dreieck: neuer Punkt auf Kante (0,1), (1,2), (2,0) oder -1
+    neu = []
+    for f, e in zip(F, sp):
+        k = (e >= 0).sum()
+        if k == 0: neu.append(f); continue
+        if k == 1:
+            i = int(np.argmax(e >= 0)); a, b, c = f[i], f[(i + 1) % 3], f[(i + 2) % 3]; p_ = e[i]
+            neu += [(a, p_, c), (p_, b, c)]; continue
+        if k == 2:
+            # gemeinsamer Punkt a der beiden geteilten Kanten
+            i = [j for j in range(3) if e[j] >= 0 and e[(j + 2) % 3] >= 0][0]
+            a, b, c = f[i], f[(i + 1) % 3], f[(i + 2) % 3]; p_ = e[i]; q = e[(i + 2) % 3]
+            neu += [(a, p_, q), (p_, b, c), (p_, c, q)]; continue
+        neu.append(f)
+    print('teile: Spaltlinie: %d Kanten geteilt' % len(ke))
+    return V, np.array(neu, dtype=np.int64)
 
 
 def umklapper_weg(V, F, grad=100.0, runden=40):
@@ -876,6 +957,8 @@ def main(roh, ziel):
     V = taubin(V, F, wz, schritte=10)
     V = knick_glaetten(V, F, 8.0, 0.012, int(os.environ.get('KOERPER_KNICK', '3')), 'fein')
     if os.environ.get('KOERPER_KNAEUEL', '1') == '1': V, F = knaeuel_weg(V, F)
+    if os.environ.get('KOERPER_MITTE_NETZ', '1') == '1':
+        V, F = box_neuvernetzen(V, F, (-0.035, -0.30, 0.86), (0.035, -0.06, 1.06), 0.006, 'Mittellinie Unterbauch')
     V = mitte_glaetten(V, F)
     V = stellen_glaetten(V, F)
     V = falten_reparieren(V, F)
@@ -883,6 +966,7 @@ def main(roh, ziel):
     if os.environ.get('KOERPER_MUNDRASTEN', '0') == '1': V = mund_einrasten(V, F)
     # Mundspalte als weiche Rinne (geschlossener Mund): Punkte entlang der Lippenlinie leicht nach innen
     N0 = normalen(V, F)
+    N0 = normalen_raeumlich(V, F, N0, 0.004, nur=(np.abs(V[:, 0]) < 0.03) & (V[:, 1] < -0.13) & (np.abs(V[:, 2] - 1.596) < 0.015))   # glatte Schieberichtung für die Rinne (sonst Sägezahn an der Lippenfuge)
     global MUND_Z
     if os.environ.get('KOERPER_MUNDLINIE', '0') == '1': MUND_Z = mundlinie(V)
     x = V[:, 0]; dz = V[:, 2] - MUND_Z(V[:, 0])
@@ -891,7 +975,9 @@ def main(roh, ziel):
     tief = 0.0010 * np.exp(-(dz / 0.0014) ** 2) * quer * vorn
     V = V - N0 * tief[:, None]
     V = gesicht_glaetten(V, F, 0.0030, 4, lippen=True)
+    if os.environ.get('KOERPER_KAMM', '1') == '1': V = spalte_kaemmen(V, F)
     if os.environ.get('KOERPER_UMKLAPPER', '1') == '1': V = umklapper_weg(V, F)   # nach der Rinne: nimmt die Zacken an der Mundspalte
+    if os.environ.get('KOERPER_SPALTE_TEILEN', '1') == '1': V, F = spalte_teilen(V, F)
     N = normalen(V, F)
     N = normalen_raeumlich(V, F, N, float(os.environ.get('KOERPER_NRAD', '0.006')))
     # Kopf (ohne Ohren): mit kleinem Radius, nimmt die Facetten, Formen (Lider, Nase, Lippen) bleiben
@@ -905,6 +991,8 @@ def main(roh, ziel):
         N = normalen(V, F)
         N = normalen_raeumlich(V, F, N, float(os.environ.get('KOERPER_NRAD', '0.006')))
         N = normalen_raeumlich(V, F, N, float(os.environ.get('KOERPER_NRAD_KOPF', '0.0022')), nur=(V[:, 2] > 1.53) & ~ohr)
+        # Mittellinie Unterbauch (Nabel bis Schritt): Schattierung über 12 mm mitteln, die Form bleibt
+        N = normalen_raeumlich(V, F, N, 0.012, nur=(np.abs(V[:, 0]) < 0.015) & (V[:, 1] < -0.05) & (V[:, 2] > 0.86) & (V[:, 2] < 1.04))
     if os.environ.get('KOERPER_DUMP'): np.savez(os.environ['KOERPER_DUMP'] + '_nach.npz', V=V, F=F)
     netz = Netz(V, N)
     TEILE = teile_laden()
@@ -921,7 +1009,7 @@ def main(roh, ziel):
         Fk = teile['kopf']
         pts = lippen_polygon().copy()
         # Lippenrot auf die geformte Lippenkante: seitlich und unten (Unterlippe, Mundwinkel) etwas enger
-        pts[:, 0] *= 0.80; pts[:, 1] *= np.where(pts[:, 1] < 0, 0.50, 0.95)
+        pts[:, 0] *= 0.80; pts[:, 1] *= np.where(pts[:, 1] < 0, 0.42, 0.95)
         lip, rest = schneiden(netz, Fk, feld_polygon(pts, 1.5962, -0.125), ('L',))
         # schmale, zu den Mundwinkeln auslaufende Spalte (Linse statt Balken)
         def _spalte(P):
@@ -934,7 +1022,7 @@ def main(roh, ziel):
     Vg, Ng = netz.P()
     # Materialien
     mat_def = {'haut': ((0.80, 0.58, 0.46), 0.55), 'lippen': ((0.76, 0.52, 0.46), 0.45),
-               'mundspalte': ((0.30, 0.12, 0.11), 0.6), 'nasenloch': ((0.22, 0.10, 0.09), 0.7)}
+               'mundspalte': ((0.36, 0.16, 0.14), 0.6), 'nasenloch': ((0.22, 0.10, 0.09), 0.7)}
     materials = []; mi = {}
     for nm, (c, r) in mat_def.items():
         mi[nm] = len(materials)

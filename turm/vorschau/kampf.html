@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grenzwacht – Kampf-Szene</title>
+<style>
+  :root { --tinte: #f2ecdd; --glas: #1c1a16b8; --rand: #ffffff2e; --gold: #e0b458; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #9fb0bb; color: var(--tinte); font: 14px/1.35 system-ui, sans-serif; overflow: hidden; -webkit-user-select: none; user-select: none; }
+  canvas { display: block; touch-action: none; position: fixed; inset: 0; }
+  .feld { background: var(--glas); border: 1px solid var(--rand); border-radius: 10px; }
+  #oben { position: fixed; top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); display: flex; gap: 8px; justify-content: space-between; align-items: flex-start; pointer-events: none; }
+  #zaehler { padding: 7px 11px; display: grid; grid-template-columns: repeat(3, auto); gap: 0 14px; font-variant-numeric: tabular-nums; }
+  #zaehler b { display: block; font-size: 17px; line-height: 1.15; } #zaehler span { font-size: 11px; opacity: .8; }
+  #tor { flex: 0 1 220px; padding: 7px 11px; font-size: 12px; } #torbalken { height: 7px; border-radius: 4px; background: #0007; margin-top: 4px; overflow: hidden; }
+  #torbalken i { display: block; height: 100%; width: 100%; background: var(--gold); }
+  #leistung { position: fixed; left: max(8px, env(safe-area-inset-left)); top: calc(max(8px, env(safe-area-inset-top)) + 58px); padding: 5px 9px; font: 11px/1.4 ui-monospace, monospace; white-space: pre; pointer-events: none; }
+  #unten { position: fixed; left: 0; right: 0; bottom: 0; padding: 8px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
+  .reihe { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  button { pointer-events: auto; background: var(--glas); color: var(--tinte); border: 1px solid var(--rand); border-radius: 10px; padding: 0 13px; min-height: 44px; min-width: 44px; font: inherit; font-size: 13.5px; }
+  button.an { background: #6b5526e0; border-color: var(--gold); } button:disabled { opacity: .5; }
+  #meldung { position: fixed; left: 50%; top: 34%; transform: translate(-50%, -50%); padding: 12px 20px; font-size: 18px; text-align: center; opacity: 0; transition: opacity .25s; pointer-events: none; } #meldung.an { opacity: 1; }
+  #laden { position: fixed; inset: 0; display: grid; place-items: center; background: #23272c; font-size: 16px; text-align: center; padding: 20px; }
+  body.bild #oben, body.bild #unten, body.bild #leistung, body.bild #meldung { display: none; }
+  @media (max-height: 480px) { button { min-height: 38px; padding: 0 10px; font-size: 12.5px; } #unten { flex-direction: row; justify-content: center; } .reihe { flex-wrap: nowrap; } #unten #tempi, #unten #sichten { gap: 4px; } }
+</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js" } }</script>
+</head>
+<body>
+<div id="oben">
+  <div id="zaehler" class="feld"><div><b id="zSchuss">0</b><span>Schüsse</span></div><div><b id="zTreffer">0</b><span>Treffer</span></div><div><b id="zGefallen">0</b><span>Gefallen</span></div></div>
+  <div id="tor" class="feld">Tor <span id="torwert">100 %</span><div id="torbalken"><i></i></div></div>
+</div>
+<div id="leistung" class="feld" hidden></div>
+<div id="meldung" class="feld"></div>
+<div id="unten">
+  <div class="reihe" id="sichten"></div>
+  <div class="reihe" id="tempi">
+    <button id="pause" aria-label="Pause">Pause</button><button data-t="1">1×</button><button data-t="2">2×</button><button data-t="4">4×</button><button data-t="0.15">Zeitlupe</button>
+    <button id="feuer">Feuerpfeile</button><button id="mehr">Werte</button><button id="neu">Neu</button>
+  </div>
+</div>
+<div id="laden">Kampf-Szene lädt …</div>
+<script type="module" src="kampf.js"></script>
+</body>
+</html>

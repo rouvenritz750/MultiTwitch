@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grenzwacht – Projektile</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #2a2d33; color: #ece6d8; font: 14px/1.35 system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; touch-action: none; }
+  #oben { position: fixed; top: 0; left: 0; right: 0; padding: max(8px, env(safe-area-inset-top)) 12px 8px; pointer-events: none; text-shadow: 0 1px 3px #000a; }
+  #oben h1 { margin: 0; font-size: 17px; } #werte { font-size: 12px; opacity: .9; white-space: pre-line; }
+  #unten { position: fixed; left: 0; right: 0; bottom: 0; padding: 14px 8px max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; background: linear-gradient(transparent, #1c1f24cc 35%); }
+  .reihe { display: flex; gap: 6px; justify-content: safe center; align-items: center; overflow-x: auto; scrollbar-width: none; }
+  button { background: #33373f; color: #f0ece2; border: 1px solid #6b717d; border-radius: 8px; padding: 8px 11px; font: inherit; font-size: 13px; min-height: 38px; white-space: nowrap; }
+  button.an { background: #556070; border-color: #c8d2e0; }
+  body.bild #oben, body.bild #unten { display: none; }
+</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js" } }</script>
+</head>
+<body>
+<div id="oben"><h1 id="name">Projektile</h1><div id="werte">lädt …</div></div>
+<div id="unten">
+  <div class="reihe" id="szenen"></div>
+  <div class="reihe" id="arten"></div>
+  <div class="reihe" id="kameras"></div>
+  <div class="reihe"><button id="hagel">Pfeilhagel!</button><button id="pause">Pause</button><button id="lupe">Zeitlupe</button><button data-t="1">1×</button><button data-t="2">2×</button><button data-t="4">4×</button><button data-q="niedrig">Niedrig</button><button data-q="mittel">Mittel</button><button data-q="hoch">Hoch</button></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from '../../vendor/three/addons/controls/OrbitControls.js';
+import { ladeGlb, teilGeometrie } from '../glb.js';
+import { erzeugeProjektile, ARTEN } from '../projektile/projektile.js';
+
+// URL: ?szene=lauf|dauer|hagel|flaechen|modelle|last  &art=pfeil|feuer|bolzen|elb  &stufe=1..3  &kamera=spiel|seite|schuetze|ziel|boden|nah
+//      &tempo=1|2|4  &lupe=1  &qualitaet=niedrig|mittel|hoch  &effekte=0  &gelaende=echt  &saat=Zahl  &bild=1 (ohne Bedienung, Zeit nur über GW.schritt)
+const params = new URLSearchParams(location.search), bildmodus = params.get('bild') === '1';
+if (bildmodus) document.body.classList.add('bild');
+const el = id => document.getElementById(id);
+let saat = +(params.get('saat') || 7);
+const zufall = () => { saat = (saat + 0x6D2B79F5) | 0; let t = Math.imul(saat ^ (saat >>> 15), 1 | saat); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+
+/* ---------- Szene ---------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: bildmodus });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = params.get('schatten') !== '0'; renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.prepend(renderer.domElement);
+// &gelaende=echt: Landschaft und Licht aus umgebung.js, Weg aus karte.js (langsamer, für die Abnahme)
+const LAND = params.get('gelaende') === 'echt' ? (await import('../umgebung.js')).erzeugeUmgebung(renderer) : null, VZ = LAND ? 3.4 : 0;
+const szene = LAND ? LAND.szene : new THREE.Scene(); if (!LAND) szene.background = new THREE.Color(0xa9bac8); if (!LAND) {
+szene.fog = new THREE.Fog(0xa9bac8, 26, 70);
+const sonne = new THREE.DirectionalLight(0xffe2bd, 2.9); sonne.position.set(9, 14, 7); sonne.castShadow = true; sonne.shadow.mapSize.set(2048, 2048);
+Object.assign(sonne.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 50 }); sonne.shadow.bias = -0.0005; sonne.shadow.normalBias = 0.02; szene.add(sonne);
+szene.add(new THREE.HemisphereLight(0xc3d2ea, 0x6a5a44, 1.1));
+if (params.get('umgebungslicht') !== '0') {
+  const u = new THREE.Scene(); u.background = new THREE.Color(0x8fa2b4);
+  const f = (b, h, farbe, s, x, y, z) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(b, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(farbe).multiplyScalar(s), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); u.add(m); };
+  f(5, 5, 0xffe8c8, 9, 6, 9, 5); f(24, 24, 0xbfd2ea, 1, 0, 10, 0); f(24, 24, 0x5a5038, 1, 0, -8, 0);
+  szene.environment = new THREE.PMREMGenerator(renderer).fromScene(u, 0.03).texture; szene.environmentIntensity = 0.45;
+}
+}
+
+/* ---------- Gelände ---------- */
+const gitter = (x, z) => { const h = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); }, i = Math.floor(x), j = Math.floor(z), w = t => t * t * (3 - 2 * t), u = w(x - i), v = w(z - j); return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v; };
+const wolke = (x, z) => gitter(x, z) * 0.55 + gitter(x * 2.1 + 9, z * 2.1) * 0.28 + gitter(x * 4.3, z * 4.3 + 5) * 0.17;
+const WEG = LAND ? new THREE.CatmullRomCurve3((await import('../karte.js')).WEG.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal') : new THREE.CatmullRomCurve3([[-9, -4.5], [-5.5, -3.2], [-2.5, -4.2], [0.5, -2.2], [3.5, -3.4], [6, -1.6], [5, 0.8], [1.5, 0.2], [-2, 1.2], [-5.5, 0.4], [-8, -1.6]].map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'centripetal');
+let S0 = 0;                          // Startversatz auf dem Weg, damit die Szenen in beiden Geländen an derselben Stelle spielen
+if (LAND) { let d = 1e9; for (let i = 0; i <= 400; i++) { const p = WEG.getPointAt(i / 400), q = Math.hypot(p.x + 6.5, p.z + 0.5); if (q < d) { d = q; S0 = i / 400 * WEG.getLength() - 16; } } }
+const WL = WEG.getLength(), WP = WEG.getSpacedPoints(260);
+const wegAbstand = (x, z) => { let d = 1e9; for (const p of WP) d = Math.min(d, (p.x - x) ** 2 + (p.z - z) ** 2); return Math.sqrt(d); };
+const roh = (x, z) => { const t = THREE.MathUtils.smoothstep(wegAbstand(x, z), 0.6, 2.2); return t * (wolke(x * 0.35 + 20, z * 0.35 + 20) - 0.4) * 0.9 + (wolke(x * 1.7, z * 1.7) - 0.5) * 0.05; };
+const BN = 200, BG = 30, hoehen = new Float32Array((BN + 1) ** 2);
+for (let j = 0; j <= BN; j++) for (let i = 0; i <= BN; i++) hoehen[j * (BN + 1) + i] = roh((i / BN - 0.5) * BG, (j / BN - 0.5) * BG);
+function bodenHoehe(x, z) {   // genau das gezeichnete Dreiecksnetz
+  if (LAND) return LAND.bodenHoehe(x, z);
+  const a = THREE.MathUtils.clamp((x / BG + 0.5) * BN, 0, BN - 1e-3), b = THREE.MathUtils.clamp((z / BG + 0.5) * BN, 0, BN - 1e-3), i = Math.floor(a), j = Math.floor(b), u = a - i, v = b - j, n = j * (BN + 1) + i;
+  const h00 = hoehen[n], h10 = hoehen[n + 1], h01 = hoehen[n + BN + 1], h11 = hoehen[n + BN + 2];
+  return u + v <= 1 ? h00 + (h10 - h00) * u + (h01 - h00) * v : h11 + (h01 - h11) * (1 - u) + (h10 - h11) * (1 - v);
+}
+if (!LAND) {
+  const g = new THREE.PlaneGeometry(BG, BG, BN, BN).rotateX(-Math.PI / 2), p = g.attributes.position, c = new Float32Array(p.count * 3), F = (h) => new THREE.Color(h), gr1 = F(0x5d6b35), gr2 = F(0x7d7a45), er = F(0x86704f), er2 = F(0x6b573d), q = new THREE.Color();
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, hoehen[i]); const w = 1 - THREE.MathUtils.smoothstep(wegAbstand(x, z) + (wolke(x * 2, z * 2) - 0.5) * 0.7, 0.5, 0.95); q.copy(gr1).lerp(gr2, wolke(x * 0.8 + 3, z * 0.8)).lerp(er2.clone().lerp(er, wolke(x * 1.5, z * 1.5 + 7)), Math.max(w, THREE.MathUtils.smoothstep(wolke(x * 0.9 + 40, z * 0.9), 0.62, 0.74) * 0.7)); c.set([q.r, q.g, q.b], i * 3); }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals();
+  const n = 256, d = new Uint8Array(n * n * 4), per = (x, y, f) => { const a = x / n * f, b = y / n * f, s = x / n, t = y / n; return (gitter(a, b) * (1 - s) + gitter(a - f, b) * s) * (1 - t) + (gitter(a, b - f) * (1 - s) + gitter(a - f, b - f) * s) * t; };
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const v = 0.62 + 0.38 * (per(x, y, 12) * 0.35 + per(x, y, 34) * 0.35 + per(x, y, 90) * 0.5); const k = (y * n + x) * 4; d[k] = d[k + 1] = d[k + 2] = Math.min(255, v * 255); d[k + 3] = 255; }
+  const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(20, 20); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, map: t, roughness: 0.97, bumpMap: t, bumpScale: 1.2 })); m.receiveShadow = true; szene.add(m);
+  // Grasbüschel für Maßstab und Tiefe
+  const hal = []; for (let i = 0; i < 9; i++) { const w = i * 2.4, r = 0.03 + 0.03 * (i % 3), x = Math.cos(w) * r, z = Math.sin(w) * r, h = 0.1 + 0.05 * ((i * 7) % 5) / 5, nx = Math.cos(w) * 0.05, nz = Math.sin(w) * 0.05, b = 0.006; hal.push(x - b * Math.sin(w), 0, z + b * Math.cos(w), x + b * Math.sin(w), 0, z - b * Math.cos(w), x + nx, h, z + nz); }
+  for (let i = 0, n = hal.length; i < n; i += 9) hal.push(...hal.slice(i, i + 3), ...hal.slice(i + 6, i + 9), ...hal.slice(i + 3, i + 6));   // beide Seiten, Normale immer oben
+  const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(hal, 3)); hg.setAttribute('normal', new THREE.Float32BufferAttribute(hal.map((_, i) => i % 3 === 1 ? 1 : 0), 3));
+  const N = 2600, im = new THREE.InstancedMesh(hg, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }), N), D = new THREE.Object3D(); let k = 0;
+  while (k < N) { const x = (zufall() - 0.5) * 24, z = (zufall() - 0.5) * 24; if (wegAbstand(x, z) < 0.8 + zufall() * 0.4 || gitter(x * 0.9, z * 0.9) < 0.35) { if (zufall() < 0.9) continue; } D.position.set(x, bodenHoehe(x, z) - 0.005, z); D.rotation.y = zufall() * 6.3; D.scale.setScalar(0.5 + zufall() * 0.7); D.updateMatrix(); im.setMatrixAt(k, D.matrix); im.setColorAt(k++, q.copy(gr1).lerp(gr2, zufall() * 0.9).multiplyScalar(1.15)); }
+  im.receiveShadow = true; szene.add(im);
+}
+const vc = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+if (!LAND) Promise.all([ladeGlb('../modelle/natur_baeume.glb'), ladeGlb('../modelle/natur_steine.glb')]).then(([b, s]) => {
+  const setze = (glb, name, liste) => { const im = new THREE.InstancedMesh(teilGeometrie(glb.teile[name]), vc, liste.length), D = new THREE.Object3D(); liste.forEach(([x, z, g, r], i) => { D.position.set(x, bodenHoehe(x, z) - 0.05, z); D.rotation.y = r; D.scale.setScalar(g); D.updateMatrix(); im.setMatrixAt(i, D.matrix); }); im.castShadow = im.receiveShadow = true; szene.add(im); };
+  setze(b, 'nadel1', [[-9, -8, 1.1, 1], [-3, -8.6, 1.3, 2], [3.5, -8, 1.0, 3], [10.5, -4, 1.2, 0], [-11, 3, 1.1, 5]]); setze(b, 'nadel2', [[-6, -9.5, 1.3, 0], [0.5, -9.4, 1.1, 1], [7.5, -8.2, 1.3, 2], [11, 2, 1.1, 1]]);
+  setze(b, 'busch1', [[-7.5, 2.6, 0.7, 0], [2.6, -5.6, 0.8, 2], [8.2, -2.2, 0.7, 1]]); setze(s, 'fels1', [[-0.8, -5.9, 0.6, 1], [8.6, 3.2, 0.7, 0]]); setze(s, 'stein', [[3.2, 1.7, 0.18, 0], [-3.9, -1.3, 0.22, 3], [-0.2, -0.9, 0.12, 2]]);
+}).catch(e => console.info('Deko fehlt', e));
+
+/* ---------- Ersatzfiguren (nur Vorschau): gleiche Knochennamen wie die echten ---------- */
+const kapsel = (r, l, x = 0, y = 0, z = 0, sx = 1, sz = 1) => new THREE.CapsuleGeometry(r, l, 5, 12).scale(sx, 1, sz).translate(x, y, z);
+const matHaut = new THREE.MeshStandardMaterial({ color: 0x6b7350, roughness: 0.75 }), matLeder = new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 0.8 }), matEisen = new THREE.MeshStandardMaterial({ color: 0x74777c, metalness: 0.8, roughness: 0.45 }), matHolz = new THREE.MeshStandardMaterial({ color: 0x80603c, roughness: 0.85 }), matTuch = new THREE.MeshStandardMaterial({ color: 0x5c6b78, roughness: 0.9 }), matGesicht = new THREE.MeshStandardMaterial({ color: 0xc89a76, roughness: 0.7 });
+class Figur {
+  constructor({ wache = false } = {}) {
+    const k = this.k = {}, haut = wache ? matGesicht : matHaut, tuch = wache ? matTuch : matLeder;
+    this.objekt = new THREE.Group(); this.objekt.scale.setScalar(0.5); this.kipp = new THREE.Group(); this.objekt.add(this.kipp);
+    const b = (n, e, x, y, z) => { const o = k[n] = new THREE.Object3D(); o.position.set(x, y, z); (e ? k[e] : this.kipp).add(o); return o; };
+    const m = (n, geo, mat) => { const q = new THREE.Mesh(geo, mat); q.castShadow = q.receiveShadow = true; k[n].add(q); return q; };
+    b('becken', null, 0, 0.96, 0); b('rumpf', 'becken', 0, 0.12, 0); b('brust', 'rumpf', 0, 0.15, 0); b('hals', 'brust', 0, 0.27, 0); b('kopf', 'hals', 0, 0.12, 0.01);
+    m('becken', kapsel(0.135, 0.06, 0, 0.0, 0, 1.15, 0.85), matLeder); m('rumpf', kapsel(0.135, 0.12, 0, 0.06, 0, 1.12, 0.82), tuch); m('brust', kapsel(0.15, 0.1, 0, 0.1, 0, 1.25, 0.86), tuch); m('hals', kapsel(0.055, 0.06, 0, 0.02, 0), haut); m('kopf', kapsel(0.09, 0.07, 0, 0.09, 0.01, 0.92, 1.1), haut);
+    for (const [s, v] of [['l', 1], ['r', -1]]) {
+      b('oberarm_' + s, 'brust', v * 0.2, 0.2, 0); b('unterarm_' + s, 'oberarm_' + s, 0, -0.27, 0); b('hand_' + s, 'unterarm_' + s, 0, -0.25, 0);
+      m('oberarm_' + s, kapsel(0.052, 0.2, 0, -0.13, 0), tuch); m('unterarm_' + s, kapsel(0.042, 0.19, 0, -0.12, 0), haut); m('hand_' + s, kapsel(0.04, 0.05, 0, -0.04, 0, 0.7, 1), haut);
+      b('oberschenkel_' + s, 'becken', v * 0.1, -0.03, 0); b('unterschenkel_' + s, 'oberschenkel_' + s, 0, -0.44, 0); b('fuss_' + s, 'unterschenkel_' + s, 0, -0.41, 0);
+      m('oberschenkel_' + s, kapsel(0.075, 0.31, 0, -0.21, 0), matLeder); m('unterschenkel_' + s, kapsel(0.053, 0.3, 0, -0.2, 0), matLeder); m('fuss_' + s, new THREE.CapsuleGeometry(0.045, 0.14, 4, 8).rotateX(Math.PI / 2).translate(0, -0.03, 0.05), matLeder);
+    }
+  }
+  laufe(ph, w = 1) { const k = this.k, s = Math.sin(ph), c = Math.cos(ph); k.becken.position.y = 0.94 + 0.025 * Math.cos(2 * ph) * w; k.becken.rotation.y = 0.12 * s * w; k.rumpf.rotation.set(0.12 * w, -0.2 * s * w, 0);
+    for (const [q, v, d] of [['l', s, c], ['r', -s, -c]]) { k['oberschenkel_' + q].rotation.x = (-0.65 * v - 0.12) * w; k['unterschenkel_' + q].rotation.x = (0.35 + 0.65 * Math.max(0, d)) * w; k['oberarm_' + q].rotation.x = 0.7 * v * w; k['unterarm_' + q].rotation.x = -0.9 * w - 0.1; k['oberarm_' + q].rotation.z = q === 'l' ? 0.14 : -0.14; } }
+}
+/* ---------- laufende Ziele ---------- */
+const ziele = [], vT = new THREE.Vector3(), vP = new THREE.Vector3();
+class Gegner {
+  constructor(i, opt = {}) {
+    this.i = i; this.f = new Figur(); szene.add(this.f.objekt); this.s = (opt.s ?? i * 1.7) + S0; this.tempo = opt.tempo ?? 1.15 + 0.12 * ((i * 5) % 4); this.versatz = opt.versatz ?? ((i * 7) % 5 - 2) * 0.16; this.ph = i; this.leben = this.voll = opt.leben ?? 9;
+    this.tot = 0; this.zuck = 0; this.seite = 1; this.fall = 1; this.v = new THREE.Vector3(); this.steht = opt.steht; this.pos = new THREE.Vector3(); this.oberflaeche = opt.oberflaeche; this.r = new THREE.Vector3(0, 0, 1);
+    if (opt.oberflaeche === 'metall' || opt.oberflaeche === 'holz') { const m = opt.oberflaeche === 'metall'; const s = new THREE.Mesh(m ? new THREE.CylinderGeometry(0.3, 0.3, 0.035, 28).rotateX(Math.PI / 2) : new THREE.BoxGeometry(0.62, 0.95, 0.045), m ? matEisen : matHolz); s.castShadow = s.receiveShadow = true; s.position.set(0, 0.12, 0.26); this.f.k.brust.add(s); this.schild = true; }
+    this.schritt(0);
+  }
+  schritt(dt) {
+    const o = this.f.objekt, k = this.f.k;
+    if (this.tot) {
+      this.tot += dt; const u = THREE.MathUtils.clamp((this.tot - 0.01) / 0.75, 0, 1), w = u * u * (3 - 2 * u) * (1 + 0.05 * Math.sin(u * 9)); this.f.kipp.rotation.x = -1.5 * w * this.fall; this.f.kipp.position.y = 0.13 * w; for (const s of 'lr') k['unterschenkel_' + s].rotation.x = 0.9 * Math.sin(Math.min(1, u * 1.3) * Math.PI); this.v.set(0, 0, 0);
+      if (this.tot > 5.5) { szene.remove(o); if (this.tot > 6.2) { szene.add(o); this.f.kipp.rotation.x = 0; this.f.kipp.position.y = 0; this.tot = 0; this.leben = this.voll; this.s += 6; } } return;
+    }
+    if (!this.steht) this.s += this.tempo * dt; const u = ((this.s / WL) % 1 + 1) % 1; WEG.getPointAt(u, vP); WEG.getTangentAt(u, vT);
+    const x = vP.x - vT.z * this.versatz, z = vP.z + vT.x * this.versatz; this.pos.set(x, bodenHoehe(x, z), z); if (this.steht) this.pos.set(this.steht[0], bodenHoehe(this.steht[0], this.steht[1] + VZ), this.steht[1] + VZ);
+    if (!this.steht) this.v.copy(vT).multiplyScalar(this.tempo); o.position.copy(this.pos); o.rotation.y = this.steht ? this.steht[2] || 0 : Math.atan2(vT.x, vT.z);
+    this.ph += dt * this.tempo * 5.6; this.f.laufe(this.ph, this.steht ? 0 : 1);
+    this.zuck = Math.max(0, this.zuck - dt / 0.28); const q = Math.sin(this.zuck * Math.PI) * this.zuck; k.brust.rotation.set(-0.35 * q, 0.3 * q * this.seite, 0); k.kopf.rotation.x = 0.4 * q;
+  }
+  trefferpunkt(out) { this.f.k.brust.updateWorldMatrix(true, false); return out.set(0, 0.09, 0).applyMatrix4(this.f.k.brust.matrixWorld); }
+  geschwindigkeit(out) { return out.copy(this.v); }
+  knochenObjekt(n) { return this.f.k[n] || null; }
+  lebt() { return !this.tot && this.f.objekt.parent === szene; }
+  treffer({ richtung, staerke = 1 }) { this.zuck = Math.min(1, 0.7 + 0.3 * staerke); this.seite = Math.sin(this.i + this.zuck * 9) > 0 ? 1 : -1; }
+  schaden(n, richtung) { this.leben -= n; if (this.leben <= 0 && !this.tot) { const o = this.f.objekt.rotation.y; this.fall = Math.sin(o) * richtung.x + Math.cos(o) * richtung.z < 0 ? 1 : -1; this.tot = 0.01; } else this.treffer({ richtung }); }
+  weg() { szene.remove(this.f.objekt); }
+}
+/* ---------- Ersatz-Schütze: zieht den Bogen, liefert pfeilLage() ---------- */
+const HOCH = new THREE.Vector3(0, 1, 0), ZUG = 0.62;
+class Schuetze {
+  constructor(x, z, { y = 0, takt = 1.25, versatz = 0 } = {}) {
+    z += VZ;
+    this.f = new Figur({ wache: true }); const o = this.f.objekt; szene.add(o); o.position.set(x, bodenHoehe(x, z) + y, z); this.takt = takt; this.t = -versatz; this.ziel = null; this.los = false; this.schuesse = 0;
+    this.bogen = new THREE.Group(); this.bogen.position.set(0, 1.44, 0); this.f.kipp.add(this.bogen);      // Pfeilachse geht durch den Drehpunkt
+    const arc = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 0.72, -0.17], [0, 0.42, 0.0], [0, 0.1, 0.055], [0, -0.1, 0.055], [0, -0.42, 0], [0, -0.72, -0.17]].map(p => new THREE.Vector3(...p))), 30, 0.012, 7); this.holz = new THREE.Mesh(arc, matHolz); this.holz.castShadow = true; this.holz.position.set(0, 0, 0.64); this.bogen.add(this.holz);
+    this.sehne = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), new THREE.LineBasicMaterial({ color: 0xe8e0c8 })); this.sehne.frustumCulled = false; this.bogen.add(this.sehne);
+    this.pfeil = new THREE.Group(); this.bogen.add(this.pfeil); this.zug = 0; this.gier = 0; this.nick = 0; this.schritt(0);
+  }
+  modell(geo, mat) { this.pfeil.clear(); if (geo) this.pfeil.add(new THREE.Mesh(geo, mat)); }
+  zieleAuf(p) { const o = this.f.objekt.position, dx = p.x - o.x, dz = p.z - o.z, dy = p.y - (o.y + 0.72); this.gier = Math.atan2(dx, dz); this.nick = Math.atan2(dy, Math.hypot(dx, dz)); }
+  pfeilLage() { this.pfeil.updateWorldMatrix(true, false); const m = this.pfeil.matrixWorld, ort = new THREE.Vector3().setFromMatrixPosition(m), richtung = new THREE.Vector3(m.elements[8], m.elements[9], m.elements[10]).normalize(); return { ort, spitze: ort.clone().addScaledVector(richtung, 0.4), richtung, drehung: this.pfeil.getWorldQuaternion(new THREE.Quaternion()) }; }
+  schritt(dt) {
+    this.t += dt; const u = this.t / this.takt; this.los = false;
+    if (u >= 1) { this.t -= this.takt; this.los = true; this.pfeil.visible = false; this.abT = 0; } else { const w = Math.max(0, u); this.zug = THREE.MathUtils.smoothstep(w, 0.42, 0.8); if (w > 0.3) this.pfeil.visible = true; }
+    const zug = this.los ? 1 : this.zug, nock = 0.47 - ZUG * zug;            // Nocke auf der Pfeilachse
+    this.f.objekt.rotation.y = this.gier; this.bogen.rotation.x = -this.nick; this.pfeil.position.z = nock;
+    const a = this.sehne.geometry.attributes.position, sz = 0.47; a.setXYZ(0, 0, 0.72, sz); a.setXYZ(1, 0, 0, this.pfeil.visible ? nock : sz); a.setXYZ(2, 0, -0.72, sz); a.needsUpdate = true;
+    // Arme grob zur Hand führen (nur Platzhalter)
+    const k = this.f.k; k.brust.rotation.y = -1.1; k.hals.rotation.y = 1.0; k.oberschenkel_l.rotation.set(-0.12, -0.6, 0.12); k.oberschenkel_r.rotation.set(0.12, -0.6, -0.14);
+    this.arm('l', vP.set(0, 0, 0.66)); this.arm('r', vP.set(-0.02, 0, nock - 0.01));
+    if (this.los) this.zug = 0;
+  }
+  arm(s, p) { // Hand auf Punkt p im Bogenrahmen (Zwei-Knochen-Lösung)
+    const k = this.f.k, o = k['oberarm_' + s], u = k['unterarm_' + s]; this.bogen.updateWorldMatrix(true, false); o.parent.updateWorldMatrix(true, false);
+    const z = p.applyMatrix4(this.bogen.matrixWorld); o.parent.worldToLocal(z); const d = z.sub(o.position), l = THREE.MathUtils.clamp(d.length(), 0.1, 0.515), a = 0.27, b = 0.25; d.normalize();
+    const w = Math.acos(THREE.MathUtils.clamp((a * a + l * l - b * b) / (2 * a * l), -1, 1)), e = Math.acos(THREE.MathUtils.clamp((a * a + b * b - l * l) / (2 * a * b), -1, 1));
+    const achse = vT.crossVectors(d, HOCH).normalize(); if (s === 'l') achse.negate(); const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), d); o.quaternion.setFromAxisAngle(achse, s === 'r' ? w : -w * 0.6).multiply(q); const la = achse.clone().applyQuaternion(o.quaternion.clone().invert()); u.quaternion.setFromAxisAngle(la, s === 'r' ? -(Math.PI - e) : (Math.PI - e) * 0.6);
+  }
+  weg() { szene.remove(this.f.objekt); this.sehne.geometry.dispose(); }
+}
+
+/* ---------- echte Figuren aus turm/animation (nur Szene „Echte Figuren“) ---------- */
+let echt = null; const saetze = {};
+async function ladeEcht(s) {
+  if (!echt) { const [sk, sp, cm, co] = await Promise.all(['skelett', 'spieler', 'clips-mensch', 'clips-ork'].map(n => import(`../animation/${n}.js`))); echt = { ...sk, Spieler: sp.Spieler, mensch: cm.CLIPS_MENSCH || cm.CLIPS, ork: co.CLIPS_ORK || co.CLIPS }; }
+  const basis = '../modelle/mensch/', gelenke = new URL(basis + 'gelenke.json', location.href).href;
+  return saetze[s] ||= (async () => {
+    if (params.get('fassung') !== 'voll') { const g = `mensch${s}_spiel.glb`; if ((await fetch(basis + g, { method: 'HEAD' })).ok) return echt.ladeBausatz({ basis, koerper: g, gelenke, waffe: g }); }
+    return echt.ladeBausatz({ basis, koerper: 'koerper.glb', gelenke, teile: [`haare${s}.glb`, `kleidung${s}.glb`], waffe: `waffe${s}.glb` });
+  })();
+}
+class EchtSchuetze {
+  constructor(satz, x, z) { z += VZ; this.g = new THREE.Group(); this.g.scale.setScalar(0.5); this.g.position.set(x, bodenHoehe(x, z), z); szene.add(this.g); this.figur = echt.neueFigur(satz); this.g.add(this.figur.objekt); this.f = { objekt: this.g }; this.t = 0; this.takt = 1; this.schuesse = 0; this.ziel = null; this.gier = 0;
+    this.sp = new echt.Spieler(this.figur, echt.mensch, { versatz: 0.2 }); this.sp.spiele('schuss', { blende: 0, ab: 0.45 }); this.sp.auf('loslassen', () => { this.los = true; this.lage = this.sp.pfeilLage(); }); }
+  modell() {} pfeilLage() { return this.lage; }
+  zieleAuf(p) { const o = this.g.position; this.gier = Math.atan2(p.x - o.x, p.z - o.z); this.punkt = p; }
+  schritt(dt) { this.los = false; let d = this.gier - this.g.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); this.g.rotation.y += d * (1 - Math.exp(-dt * 6)); if (this.punkt) this.sp.zieleAuf(this.punkt); this.sp.aktualisiere(dt); this.g.updateMatrixWorld(true); }
+  weg() { szene.remove(this.g); this.figur.entsorgen?.(); }
+}
+class EchtGegner extends Gegner {
+  constructor(satz, i, opt) { super(i, opt); szene.remove(this.f.objekt); this.g = new THREE.Group(); this.g.scale.setScalar(0.5); this.figur = echt.neueFigur(satz); this.g.add(this.figur.objekt); szene.add(this.g); this.figur.objekt.traverse(o => { if (/bogen|pfeil|sehne/i.test(o.name)) o.visible = false; }); this.sp = new echt.Spieler(this.figur, echt.ork, { versatz: i * 0.31, streuung: 0.06 }); this.sp.spiele('laufen', { blende: 0 }); }
+  schritt(dt) { if (!this.sp) return super.schritt(dt); const s0 = this.s, tot = this.tot; super.schritt(dt); szene.remove(this.f.objekt); this.g.position.copy(this.f.objekt.position); if (!tot) this.g.rotation.y = this.f.objekt.rotation.y; if (tot && !this.tot) this.sp.belebe('laufen'); this.g.visible = !(this.tot > 5.5); this.sp.aktualisiere(dt, this.tot ? null : Math.max(0, this.s - s0) * 2); this.g.updateMatrixWorld(true); }
+  trefferpunkt(o) { return this.sp ? this.sp.trefferpunkt(o) : super.trefferpunkt(o); } knochenObjekt(n) { return this.sp.knochenObjekt(n); } lebt() { return !this.tot; }
+  treffer(o) { this.sp?.treffer(o); } schaden(n, richtung) { this.leben -= n; if (this.leben <= 0 && !this.tot) { this.tot = 0.01; this.sp.sterbe({ richtung }); } else this.sp.treffer({ richtung, staerke: 1 }); }
+  weg() { szene.remove(this.g); this.figur.entsorgen?.(); }
+}
+
+/* ---------- Projektile ---------- */
+let qualitaet = params.get('qualitaet') || 'hoch';
+const FB = [new THREE.Color(0x7d6849), new THREE.Color(0x625f3a)], bodenFarbe = (x, z) => FB[wegAbstand(x, z) < 0.85 ? 0 : 1];
+const P = erzeugeProjektile(szene, { bodenHoehe, bodenFarbe, qualitaet, effekte: params.get('effekte') === '0' ? false : undefined, arten: [['pfeil', 1], ['pfeil', 2], ['pfeil', 3], ['feuer', 1], ['bolzen', 1], ['bolzen', 3], ['elb', 1]] });
+let art = ARTEN[params.get('art')] ? params.get('art') : 'pfeil', stufe = +(params.get('stufe') || 1), tempo = +(params.get('tempo') || 1), lupe = params.get('lupe') === '1', pause = false, name = '', nurEiner = params.get('einer') === '1';
+const zaehl = { schuss: 0, treffer: 0, boden: 0 };
+let letzterTreffer = null; const schuetzen = [];
+const kamera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.02, 120), steuerung = new OrbitControls(kamera, renderer.domElement); steuerung.enableDamping = true; steuerung.maxPolarAngle = 1.56;
+const matGlb = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.15 });
+async function pfeilAmBogen() {
+  const n = ARTEN[art].modell(stufe); let geo = null;
+  try { geo = teilGeometrie(Object.values((await ladeGlb(`../modelle/projektile/${n}_nah.glb`)).teile).flat()); } catch { try { geo = teilGeometrie(Object.values((await ladeGlb(`../modelle/projektile/${n}.glb`)).teile).flat()); } catch { /* fehlt noch */ } }
+  for (const s of schuetzen) s.modell(geo, matGlb);
+}
+function treffer(info) {
+  letzterTreffer = info; if (info.getroffen) zaehl.treffer++; else zaehl.boden++;
+  if (info.getroffen && info.ziel?.schaden) info.ziel.schaden(info.kritisch ? 3 : 1, info.richtung);
+}
+function naechstesZiel(s) { let b = null, d0 = 9.5; for (const z of ziele) if (z.lebt()) { const d = z.pos.distanceTo(s.f.objekt.position); if (d < d0 && d > 1.2) { d0 = d; b = z; } } return b; }
+function schiessen(s, dt) {
+  if (!s.ziel || !s.ziel.lebt() || (s.t / s.takt < 0.3 && !s.sp)) s.ziel = s.fest || naechstesZiel(s);
+  if (s.ziel) { const o = s.f.objekt.position, von = vP.set(0, 0, -0.075).applyAxisAngle(HOCH, s.gier); von.x += o.x; von.y += o.y + 0.72; von.z += o.z; s.zieleAuf(P.vorhalt({ von: von.clone(), ziel: s.ziel, art, stufe })); }
+  s.schritt(dt);
+  if (s.los && s.ziel) { const l = s.pfeilLage(); zaehl.schuss++; s.schuesse++; P.schiesse({ art, stufe, von: l.ort, richtung: l.richtung, drehung: l.drehung, ziel: s.ziel, kritisch: s.schuesse % 6 === 5, beiTreffer: treffer }); GW.letzteLage = l; }
+}
+const mitteHagel = new THREE.Vector3();
+function hagelAus(x, z, n = 44) { if (x === undefined) { const l = ziele.filter(q => q.lebt()), b = l[l.length >> 1]; if (b) { WEG.getPointAt(((b.s + b.tempo * 1.5) / WL) % 1, vP); x = vP.x; z = vP.z; } else x = z = 0; } mitteHagel.set(x, bodenHoehe(x, z), z); return P.hagel({ mitte: mitteHagel, radius: 1.6, anzahl: n, dauer: 1.6, art: art === 'feuer' ? 'feuer' : 'pfeil', stufe, ziele: () => ziele, beiEinschlag: treffer }); }
+
+/* ---------- Szenen ---------- */
+const SZENEN = {
+  lauf: ['Bogenschuss', () => { schuetzen.push(new Schuetze(1.4, 4.6, { takt: 1.5 })); ziele.push(new Gegner(0, { s: 19, tempo: 1.2, versatz: 0, leben: 14 })); }, 'seite'],
+  dauer: ['Dauerfeuer', () => { for (let i = 0; i < 9; i++) schuetzen.push(new Schuetze(-4 + i, 4.6 + 0.5 * (i % 2), { takt: 0.9 + 0.05 * (i % 4), versatz: i * 0.11 })); for (let i = 0; i < 12; i++) ziele.push(new Gegner(i, { s: i * WL / 12 })); }, 'spiel'],
+  hagel: ['Pfeilhagel', () => { for (let i = 0; i < 9; i++) ziele.push(new Gegner(i, { s: 16 + (i % 3) * 0.75 + Math.floor(i / 3) * 0.9, versatz: ((i * 5) % 3 - 1) * 0.42, tempo: 1.1, leben: 3 })); for (let i = 0; i < 3; i++) schuetzen.push(new Schuetze(-1 + i * 1.5, 5.2, { takt: 1.3, versatz: i * 0.3 })); hagelT = 1; }, 'spiel'],
+  flaechen: ['Holz & Metall', () => { const W = [['holz', -1.6], ['metall', 1.6], [undefined, 0]]; W.forEach(([o, x], i) => { const g = new Gegner(i, { steht: [x, 0.2, 0], oberflaeche: o, leben: 1e9 }); ziele.push(g); const s = new Schuetze(x, 4.6, { takt: 1.1, versatz: i * 0.35 }); s.fest = g; schuetzen.push(s); }); }, 'spiel'],
+  modelle: ['Modelle', () => modelleZeigen(), 'nah'],
+  echt: ['Echte Figuren', async () => { const s = await ladeEcht(stufe); if (name !== 'echt') return; schuetzen.push(new EchtSchuetze(s, 1.4, 4.6), new EchtSchuetze(s, -0.6, 4.9)); for (let i = 0; i < 3; i++) ziele.push(new EchtGegner(s, i, { s: 17 - i * 1.7, tempo: 1.25, versatz: 0.2 * (i - 1), leben: 6 })); setzeKamera(kam); }, 'seite'],
+  last: ['Belastung 200 + 200', () => { for (let i = 0; i < 40; i++) ziele.push(new Gegner(i, { s: i * WL / 40, leben: 1e9 })); }, 'spiel'],
+};
+let hagelT = 0, lastT = 0, schau = null;
+function modelleZeigen() {
+  schau = new THREE.Group(); szene.add(schau); const liste = [['pfeil', 1], ['pfeil', 2], ['pfeil', 3], ['feuer', 1], ['bolzen', 1], ['bolzen', 3], ['elb', 1]], y0 = bodenHoehe(0, 5) + 0.42;
+  schau.position.set(0, y0, 5);
+  liste.forEach(([a, s], i) => { const y = (3 - i) * 0.036, L = P._innen.gruppen.find(g => g.name === ARTEN[a].modell(s))?.laenge || 0.8; P.schiesse({ art: a, stufe: s, von: new THREE.Vector3(-L * 0.25, y0 + y, 5), richtung: new THREE.Vector3(1, 0, 0), ziel: new THREE.Vector3(50, y0, 5) }); });
+}
+function lastSchritt(dt) { // hält 200 Pfeile in der Luft (langsam und weit) und 200 steckende
+  lastT += dt; const st = P.statistik(); let n = 0;
+  while (P.statistik().aktiv < 200 && n++ < 60) { const w = zufall() * 6.28, r = 6 + zufall() * 4, x = Math.cos(w) * r, z = Math.sin(w) * r, auf = ziele[zufall() * ziele.length | 0], boden = zufall() < 0.55; const a = zufall() * 6.28, q = 1 + zufall() * 7; P.schiesse({ art: ['pfeil', 'pfeil', 'pfeil', art][zufall() * 4 | 0], stufe: 1 + (zufall() * 3 | 0), von: new THREE.Vector3(x, 1.5 + zufall() * 3, z), ziel: boden ? new THREE.Vector3(Math.cos(a) * q, 0, Math.sin(a) * q) : auf, tempo: 9 + zufall() * 3 }); }
+}
+const KAMERAS = {
+  spiel: ['Spielkamera', () => [[0.3, 11.5, 11.4 + VZ], [0.3, 0, 0.6 + VZ]]], seite: ['Seite', () => [[8.4, 2.6, 5.6 + VZ], [0.4, 0.6, 1.3 + VZ]]], schuetze: ['Schütze', () => { const s = schuetzen[0]?.f.objekt.position || vP.set(0, 0, 5); return [[s.x + 0.75, s.y + 1.05, s.z + 0.9], [s.x, s.y + 0.65, s.z - 0.35]]; }],
+  ziel: ['Ziel', () => { const z = ziele[0]?.pos || vP.set(0, 0, 0); return [[z.x + 1.1, z.y + 0.9, z.z + 1.15], [z.x, z.y + 0.58, z.z]]; }], boden: ['Boden', () => [[1.2, 0.5, 2.6 + VZ], [0, 0.1, 0.4 + VZ]]], nah: ['Nah', () => [[0.02, bodenHoehe(0, 5) + 0.5, 5.62], [0, bodenHoehe(0, 5) + 0.42, 5]]],
+};
+let kam = null;
+const mark = (sel, f) => document.querySelectorAll(sel).forEach(b => b.classList.toggle('an', f(b)));
+function setzeKamera(k) { kam = k; const [p, z] = KAMERAS[k][1](), hoch = kamera.aspect < 0.8 ? (k === 'spiel' ? 1.25 : 1.5) : 1; steuerung.target.set(...z); kamera.position.set(...p).sub(steuerung.target).multiplyScalar(hoch).add(steuerung.target); steuerung.update(); mark('#kameras [data-k]', b => b.dataset.k === k); }
+function setzeSzene(n, k) {
+  name = n; P.leeren(); for (const o of [...ziele, ...schuetzen]) o.weg(); ziele.length = schuetzen.length = 0; hagelT = lastT = 0; if (schau) szene.remove(schau); schau = null; zaehl.schuss = zaehl.treffer = zaehl.boden = 0;
+  GW.laden = SZENEN[n][1](); GW.laden?.catch?.(e => { console.error(e); el('werte').textContent = 'Fehler: ' + e.message; }); pfeilAmBogen(); setzeKamera(k || SZENEN[n][2]); mark('#szenen [data-s]', b => b.dataset.s === n); el('name').textContent = 'Projektile – ' + SZENEN[n][0];
+}
+function setzeArt(a, s) { const neu = stufe !== s && name === 'echt'; art = a; stufe = s; if (neu) setzeSzene('echt', kam); pfeilAmBogen(); mark('#arten [data-a]', b => b.dataset.a === a && +b.dataset.s === s); }
+
+/* ---------- Bedienung ---------- */
+const knopf = (reihe, daten, text, f) => { const b = document.createElement('button'); Object.assign(b.dataset, daten); b.textContent = text; b.onclick = f; el(reihe).append(b); };
+for (const [n, v] of Object.entries(SZENEN)) knopf('szenen', { s: n }, v[0], () => setzeSzene(n));
+for (const [a, s, t] of [['pfeil', 1, 'Pfeil I'], ['pfeil', 2, 'Pfeil II'], ['pfeil', 3, 'Pfeil III'], ['feuer', 1, 'Feuerpfeil'], ['bolzen', 1, 'Bolzen'], ['bolzen', 3, 'Runenbolzen'], ['elb', 1, 'Elbenpfeil']]) knopf('arten', { a, s }, t, () => setzeArt(a, s));
+for (const [k, v] of Object.entries(KAMERAS)) knopf('kameras', { k }, v[0], () => setzeKamera(k));
+el('hagel').onclick = () => hagelAus();
+el('pause').onclick = () => { pause = !pause; el('pause').textContent = pause ? 'Weiter' : 'Pause'; el('pause').classList.toggle('an', pause); };
+el('lupe').onclick = () => { lupe = !lupe; el('lupe').classList.toggle('an', lupe); }; el('lupe').classList.toggle('an', lupe);
+const zeigeTempo = () => mark('[data-t]', b => +b.dataset.t === tempo), zeigeQ = () => mark('[data-q]', b => b.dataset.q === qualitaet);
+document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { tempo = +b.dataset.t; zeigeTempo(); });
+document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { params.set('qualitaet', b.dataset.q); params.set('szene', name); params.set('art', art); params.set('stufe', stufe); location.search = params; });
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); kamera.aspect = innerWidth / innerHeight; kamera.updateProjectionMatrix(); });
+
+/* ---------- Ablauf ---------- */
+let updateMs = 0, updateMax = 0;
+function schritt(dt) {
+  LAND?.update?.(dt);
+  for (const z of ziele) z.schritt(dt);
+  if (!(nurEiner && zaehl.schuss)) for (const s of schuetzen) schiessen(s, dt); else for (const s of schuetzen) s.schritt(Math.min(dt, s.takt * 0.25 - s.t > 0 ? dt : 0));
+  if (name === 'hagel') { hagelT -= dt; if (hagelT <= 0) { hagelT = 5; hagelAus(); } }
+  if (name === 'last') lastSchritt(dt);
+  if (name === 'modelle') { for (const p of P._innen.aktiv) p.neu = true; }
+  const t0 = performance.now(); P.update(name === 'modelle' ? 0 : dt, kamera); const ms = performance.now() - t0; updateMs += (ms - updateMs) * 0.05; updateMax = Math.max(updateMax * 0.995, ms);
+}
+const GW = window.GW = { THREE, P, szene, kamera, steuerung, renderer, ziele, schuetzen, zaehl, bodenHoehe, setzeSzene, setzeArt, setzeKamera, hagelAus, schritt, Gegner, Schuetze, WEG, fertig: false,
+  bild() { steuerung.update(); renderer.render(szene, kamera); }, kameraAuf(p, z) { steuerung.target.set(...z); kamera.position.set(...p); steuerung.update(); }, get letzterTreffer() { return letzterTreffer; }, get letzteLage() { return this._l; }, set letzteLage(l) { this._l = l; } };
+await P.bereit;
+setzeSzene(SZENEN[params.get('szene')] ? params.get('szene') : 'lauf', KAMERAS[params.get('kamera')] ? params.get('kamera') : null); setzeArt(art, stufe); zeigeTempo(); zeigeQ(); await GW.laden;
+await new Promise(r => setTimeout(r, 300));
+GW.fertig = true;
+let letzt = performance.now(), bilder = 0, bps = 0, bt = letzt;
+function schleife(t) {
+  const dt = Math.min(0.1, (t - letzt) / 1000); letzt = t; bilder++;
+  if (t - bt > 500) { bps = Math.round(bilder * 1000 / (t - bt)); bilder = 0; bt = t; }
+  if (!bildmodus) {
+    if (!pause) schritt(dt * tempo * (lupe ? 0.12 : 1));
+    steuerung.update(); renderer.render(szene, kamera);
+    const s = P.statistik();
+    el('werte').textContent = `${bps} Bilder/s · Pfeile ${updateMs.toFixed(2)} ms (max ${updateMax.toFixed(1)}) · ${s.drawCalls} von ${renderer.info.render.calls} Zeichenaufrufen\n${s.aktiv} fliegen · ${s.steckend} stecken · Schüsse ${zaehl.schuss} · Treffer ${zaehl.treffer} · daneben ${zaehl.boden}`;
+  }
+  requestAnimationFrame(schleife);
+}
+requestAnimationFrame(schleife);
+</script>
+</body>
+</html>

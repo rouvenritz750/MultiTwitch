@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grenzwacht – Effekte</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #2a2d33; color: #ece6d8; font: 14px/1.35 system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; touch-action: none; }
+  #oben { position: fixed; top: 0; left: 0; right: 0; padding: max(8px, env(safe-area-inset-top)) 12px 8px; pointer-events: none; text-shadow: 0 1px 3px #000a; }
+  #oben h1 { margin: 0; font-size: 17px; } #werte { font-size: 12px; opacity: .9; white-space: pre-line; font-variant-numeric: tabular-nums; }
+  #unten { position: fixed; left: 0; right: 0; bottom: 0; padding: 8px 8px max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; background: linear-gradient(transparent, #1c1f24cc 35%); }
+  .reihe { display: flex; gap: 6px; justify-content: safe center; align-items: center; overflow-x: auto; scrollbar-width: none; }
+  button, select { background: #33373fdd; color: #f0ece2; border: 1px solid #6b717d; border-radius: 8px; padding: 8px 11px; font: inherit; font-size: 13px; min-height: 40px; white-space: nowrap; flex: none; }
+  button.an { background: #556070; border-color: #c8d2e0; }
+  body.bild #oben, body.bild #unten { display: none; }
+</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js" } }</script>
+</head>
+<body>
+<div id="oben"><h1 id="name">Effekte</h1><div id="werte">lädt …</div></div>
+<div id="unten">
+  <div class="reihe" id="effekte"></div>
+  <div class="reihe" id="schalter"></div>
+  <div class="reihe" id="ansichten"></div>
+</div>
+<script type="module">
+// URL: ?effekt=<name> &ansicht=nah|spiel|weit &grund=hell|dunkel|wiese &qualitaet=niedrig|mittel|hoch &tempo=0.1…4
+//      &t=Sekunden (hält zu dieser Zeit an) &bild=1 (ohne Bedienung, Zeit nur über window.V) &figur=0 (Ersatzkörper, lädt schneller)
+//      &umgebung=1 (echte Karte) &x= &z= (Ort auf der Karte)
+import * as THREE from 'three';
+import { OrbitControls } from '../../vendor/three/addons/controls/OrbitControls.js';
+import { erzeugeEffekte } from '../projektile/effekte.js';
+import { ladeGlb } from '../glb.js';
+
+const params = new URLSearchParams(location.search), bildmodus = params.get('bild') === '1', echteKarte = params.get('umgebung') === '1';
+if (bildmodus) document.body.classList.add('bild');
+const el = id => document.getElementById(id);
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: bildmodus });
+renderer.setPixelRatio(bildmodus ? 1 : Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.prepend(renderer.domElement);
+
+/* ---------- Szene: Licht und Nebel wie im Spiel ---------- */
+const staubFarbe = [0, 0, 0]; let szene, bodenHoehe, ox = +(params.get('x') || 0), oz = +(params.get('z') || 0), grund = params.get('grund') || 'dunkel', boden = null;
+const GRUND = { hell: [0xd8c7a2, 0xc3cdd8], dunkel: [0x5a4c3a, 0x2b2f38], wiese: [0x66763f, 0x8f777a] };
+if (echteKarte) {
+  const m = await import('../umgebung.js'), u = m.erzeugeUmgebung(renderer); szene = u.szene; bodenHoehe = u.bodenHoehe;
+  if (!params.has('x')) { ox = -0.2; oz = 3.7; }
+} else {
+  szene = new THREE.Scene(); szene.fog = new THREE.Fog(0x8f777a, 45, 175); szene.background = new THREE.Color();
+  const sonne = new THREE.DirectionalLight(0xffd0a0, 2.7); sonne.position.set(20, 17, 9).normalize().multiplyScalar(20); sonne.castShadow = true;
+  sonne.shadow.mapSize.set(2048, 2048); Object.assign(sonne.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 45 }); sonne.shadow.bias = -0.0005; sonne.shadow.normalBias = 0.015;
+  szene.add(sonne, new THREE.HemisphereLight(0xb0bfe6, 0x5a4a38, 1.35));
+  bodenHoehe = (x, z) => 0.22 * Math.sin(x * 0.55 + 0.4) * Math.cos(z * 0.5) + 0.05 * Math.sin(x * 1.7) * Math.sin(z * 1.9 + 1);
+  const g = new THREE.PlaneGeometry(40, 40, 160, 160).rotateX(-Math.PI / 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, bodenHoehe(p.getX(i), p.getZ(i))); g.computeVertexNormals();
+  const c = document.createElement('canvas'); c.width = c.height = 512; { const k = c.getContext('2d'); k.fillStyle = '#b8b8b8'; k.fillRect(0, 0, 512, 512); let s = 5; const z = () => (s = s * 16807 % 2147483647) / 2147483647; for (let i = 0; i < 9000; i++) { const h = 120 + z() * 130 | 0; k.fillStyle = `rgba(${h},${h},${h},${0.12 + z() * 0.3})`; k.beginPath(); k.ellipse(z() * 512, z() * 512, 1 + z() * 6, 1 + z() * 4, z() * 6, 0, 7); k.fill(); } }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(16, 16); t.anisotropy = 4;
+  boden = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: t, roughness: 1 })); boden.receiveShadow = true; szene.add(boden);
+}
+function setzeGrund(g) { grund = GRUND[g] ? g : 'dunkel'; new THREE.Color(GRUND[grund][0]).lerp(new THREE.Color(0x9a8468), 0.35).toArray(staubFarbe); if (boden) { boden.material.color.set(GRUND[grund][0]).multiplyScalar(1.7); szene.background.set(GRUND[grund][1]); } }
+setzeGrund(grund);
+const hy = (x, z) => bodenHoehe(ox + x, oz + z), welt = (x, y, z) => new THREE.Vector3(ox + x, hy(x, z) + y, oz + z);
+
+/* ---------- Prüfkörper: Bretterwand, Eisenplatte, Figur, Pfeile ---------- */
+const schatten = o => { o.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = true; }); return o; };
+const wand = new THREE.Group();
+for (let i = 0; i < 7; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.17, 1.3 + 0.05 * Math.sin(i * 9), 0.06), new THREE.MeshStandardMaterial({ color: new THREE.Color(0x7a5434).multiplyScalar(0.8 + 0.3 * Math.abs(Math.sin(i * 5))), roughness: 0.9 })); b.position.set((i - 3) * 0.175, 0.6, 0); wand.add(b); }
+wand.position.copy(welt(-2.4, 0, -0.1)); szene.add(schatten(wand));
+const platte = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.05, 48).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x5c6066, roughness: 0.55, metalness: 0.35 })); platte.position.copy(welt(2.3, 0.62, -0.1)); platte.rotation.y = 0.35; szene.add(schatten(platte));
+const figur = new THREE.Group(); figur.position.copy(welt(0.9, 0, -0.4)); figur.rotation.order = 'YXZ'; szene.add(figur);
+async function ladeFigur() {
+  if (params.get('figur') !== '0') try {
+    for (const d of ['koerper', 'kleidung1', 'haare1']) { const q = await ladeGlb('../modelle/mensch/' + d + '.glb'); for (const [n, l] of Object.entries(q.teile)) { if (/helm|griff|faust|spann/.test(n)) continue; for (const { geo, mat } of l) figur.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...mat.farbe.slice(0, 3)), roughness: mat.rauheit, metalness: mat.metall, side: THREE.DoubleSide }))); } }
+    figur.scale.setScalar(0.5); schatten(figur); return;
+  } catch (e) { console.warn('Figur nicht geladen, Ersatzkörper', e); figur.clear(); }
+  const m = new THREE.MeshStandardMaterial({ color: 0x5b5a48, roughness: 0.9 }), teil = (r, l, x, y, z = 0, w = 0) => { const t = new THREE.Mesh(new THREE.CapsuleGeometry(r, l, 6, 14), m); t.position.set(x, y, z); t.rotation.z = w; figur.add(t); };
+  teil(0.085, 0.2, 0, 0.58); teil(0.052, 0.04, 0, 0.81); teil(0.04, 0.34, 0.06, 0.22); teil(0.04, 0.34, -0.06, 0.22); teil(0.028, 0.3, 0.16, 0.56, 0, 0.35); teil(0.028, 0.3, -0.16, 0.56, 0, -0.35); schatten(figur);
+}
+const pfeilGeo = [new THREE.CylinderGeometry(0.0022, 0.0022, 0.36, 6).rotateX(Math.PI / 2).translate(0, 0, 0.18), new THREE.ConeGeometry(0.006, 0.026, 6).rotateX(Math.PI / 2).translate(0, 0, 0.373), new THREE.BoxGeometry(0.018, 0.0006, 0.05).translate(0, 0, 0.035), new THREE.BoxGeometry(0.0006, 0.018, 0.05).translate(0, 0, 0.035)];
+const pfeilMat = [0x8a6a44, 0x6a6e74, 0xb8ab94, 0xb8ab94].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 }));
+const pfeile = []; for (let i = 0; i < 70; i++) { const g = new THREE.Group(); pfeilGeo.forEach((q, j) => g.add(new THREE.Mesh(q, pfeilMat[j]))); g.visible = false; schatten(g); szene.add(g); pfeile.push(g); }
+const Z = new THREE.Vector3(0, 0, 1), rV = new THREE.Vector3();
+function legePfeil(i, ort, richtung, tief = 0) { const p = pfeile[i]; p.visible = true; rV.copy(richtung).normalize(); p.quaternion.setFromUnitVectors(Z, rV); p.position.copy(ort).addScaledVector(rV, -0.386 + tief); return p; }
+
+/* ---------- Effekte ---------- */
+let fx = null, qualitaet = params.get('qualitaet') || 'hoch', lauf = null, effekt = 'boden';
+const neueEffekte = q => { fx?.entsorgen(); qualitaet = q; fx = erzeugeEffekte(szene, { qualitaet: q, bodenHoehe, bodenFarbe: echteKarte ? undefined : () => staubFarbe }); };
+const R = (x, y, z) => new THREE.Vector3(x, y, z).normalize();
+const wurf = (a, v, t) => new THREE.Vector3(a.x + v.x * t, a.y + v.y * t - 2.45 * t * t, a.z + v.z * t);
+const wurfV = (v, t) => new THREE.Vector3(v.x, v.y - 4.9 * t, v.z);
+// Pfeilflug von a nach b in T Sekunden, liefert schritt(t) → true, solange er fliegt
+function flieger(i, a, b, T, { krit = false, brennt = false, art = 'boden', nachher } = {}) {
+  const v = new THREE.Vector3((b.x - a.x) / T, (b.y - a.y) / T + 2.45 * T, (b.z - a.z) / T), griff = params.get('spur') === 'griff' ? fx.spur({ krit }) : null, art0 = krit ? 'krit' : brennt ? 'feuer' : 'pfeil'; let da = false, brand = null;
+  const zeichne = (t, rest) => { if (griff || rest <= 0) return; const p = wurf(a, v, t), w = wurfV(v, t); fx.spurZeichne(art0, p.x, p.y, p.z, w.x, w.y, w.z, 0, -4.9, 0, Math.min(rest, t, krit ? 0.2 : 0.1), 1); };
+  if (brennt) brand = fx.feuerAn(out => { pfeile[i].getWorldDirection(rV); out.copy(pfeile[i].position).addScaledVector(rV, 0.35); });
+  return t => { if (da) { zeichne(T, (krit ? 0.2 : 0.1) - (t - T)); return false; } const u = Math.min(t, T), p = wurf(a, v, u), r = wurfV(v, u); legePfeil(i, p, r); pfeile[i].updateMatrixWorld(); griff?.punkt(pfeile[i].position); zeichne(u, 1);
+    if (t >= T) { da = true; griff?.aus(); legePfeil(i, b, r, 0.05); fx.einschlag(art, b, r); if (krit) fx.krit(b, r); nachher?.(brand); } return !da; };
+}
+const EFFEKTE = {
+  boden: { titel: 'Boden', ort: [0, 0.1, 0.3], weite: 0.95, dauer: 1.6, zeiten: [0.03, 0.08, 0.16, 0.3, 0.5, 0.75, 1.05, 1.4], start() { const o = welt(0, 0, 0.3), r = R(0.75, -0.6, -0.35); legePfeil(0, o, r, 0.05); fx.staub(o, r); } },
+  koerper: { titel: 'Körper', ort: [0.9, 0.62, -0.35], weite: 0.85, dauer: 1.6, zeiten: [0.02, 0.06, 0.12, 0.2, 0.32, 0.5, 0.8, 1.2], start() { const o = welt(0.93, 0.64, -0.4).add(new THREE.Vector3(0, 0, 0.075)), r = R(0.25, -0.2, -1); legePfeil(0, o, r, 0.06); fx.spritzer(o, r); } },
+  holz: { titel: 'Holz', ort: [-2.4, 0.6, 0], weite: 0.95, dauer: 1.8, zeiten: [0.02, 0.06, 0.12, 0.22, 0.36, 0.55, 0.85, 1.3], start() { const o = welt(-2.35, 0.68, -0.07), r = R(0.35, -0.25, -1); legePfeil(0, o, r, 0.03); fx.splitter(o, r, { normale: { x: 0, y: 0, z: 1 } }); } },
+  metall: { titel: 'Metall', ort: [2.3, 0.55, 0], weite: 1.2, dauer: 1, zeiten: [0.016, 0.04, 0.08, 0.13, 0.2, 0.3, 0.42, 0.6], start() { const o = welt(2.33, 0.66, -0.07), r = R(0.5, -0.35, -1); fx.funken(o, r, { normale: { x: 0.34, y: 0, z: 0.94 } }); } },
+  krit: { titel: 'Kritisch', ort: [0.9, 0.62, -0.35], weite: 1.0, dauer: 1.2, zeiten: [0.02, 0.05, 0.09, 0.14, 0.2, 0.28, 0.4, 0.6], start() { const o = welt(0.93, 0.64, -0.4).add(new THREE.Vector3(0, 0, 0.075)), r = R(0.25, -0.2, -1); legePfeil(0, o, r, 0.06); fx.spritzer(o, r, { staerke: 1.25 }); fx.krit(o, r); } },
+  spur: { titel: 'Luftspur', ort: [0, 0.7, 0], weite: 2.2, dauer: 1.2, zeiten: [0.035, 0.07, 0.1, 0.135, 0.17, 0.22, 0.28, 0.36], start() { const f = flieger(0, welt(-1.6, 1.0, 0.5), welt(1.6, 0, 0.1), 0.18); return t => f(t); } },
+  kritspur: { titel: 'Spur kritisch', ort: [0, 0.7, 0], weite: 2.2, dauer: 1.4, zeiten: [0.035, 0.07, 0.1, 0.135, 0.17, 0.22, 0.28, 0.36], start() { const f = flieger(0, welt(-1.6, 1.0, 0.5), welt(1.6, 0, 0.1), 0.18, { krit: true }); return t => f(t); } },
+  feuerpfeil: { titel: 'Feuerpfeil', ort: [0, 0.35, 0.2], weite: 1.7, dauer: 4, zeiten: [0.17, 0.21, 0.25, 0.29, 0.4, 0.7, 1.3, 2.4], start() { const f = flieger(0, welt(-3, 1.2, 1.0), welt(0.35, 0, 0.2), 0.3, { brennt: true }); return t => f(t); } },
+  brennt: { titel: 'Figur brennt', ort: [0.9, 0.55, -0.4], weite: 1.35, dauer: 5, zeiten: [0.15, 0.4, 0.8, 1.3, 1.8, 2.3, 2.8, 3.3], start() { const z = [[0, 0.62, 0.02], [0, 0.48, 0], [0.13, 0.6, 0], [-0.13, 0.6, 0], [0.05, 0.3, 0], [-0.05, 0.3, 0], [0, 0.72, -0.02]].map(p => { const o = new THREE.Object3D(); o.position.set(...p).multiplyScalar(1 / figur.scale.x); figur.add(o); return o; }); let i = 0; fx.feuerAn({ knochenObjekt: () => z[i++ % z.length], trefferpunkt: o => { figur.getWorldPosition(o); o.y += 0.58; } }, { dauer: 4 }); } },
+  bodenfeuer: { titel: 'Bodenfeuer', ort: [0, 0.25, 0.3], weite: 1.25, dauer: 9, zeiten: [0.15, 0.5, 1, 1.5, 2, 2.5, 4.6, 6.5], start() { fx.feuerAn(welt(0, 0, 0.3), { dauer: 4 }); } },
+  hagel: { titel: 'Pfeilhagel', ort: [0, 0.2, 0.3], weite: 4.6, dauer: 4, zeiten: [0.15, 0.5, 0.85, 1.05, 1.4, 1.9, 2.5, 3.0], start() {
+    const m = welt(0, 0, 0.3), rad = 1.7, vor = 0.9; fx.hagelMarkierung({ mitte: m, radius: rad, dauer: 3.1, vorlauf: vor }); let s = 99; const z = () => (s = s * 16807 % 2147483647) / 2147483647, l = [];
+    for (let i = 0; i < 48; i++) { const w = z() * 6.283, r = Math.sqrt(z()) * rad * 0.95, x = Math.cos(w) * r, q = 0.3 + Math.sin(w) * r, b = welt(x, 0, q), a = b.clone().add(new THREE.Vector3(-2.2 + z() * 0.3, 6.5, 2.2)); l.push([vor - 0.28 + i / 48 * 1.6, a, b]); }
+    const f = []; return t => l.forEach(([t0, a, b], i) => { if (t < t0) return; f[i] ||= flieger(i, a, b, 0.28); f[i](t - t0); }); } },
+  schritt: { titel: 'Schwerer Schritt', ort: [0, 0.15, 0.3], weite: 1.3, dauer: 1.8, zeiten: [0.04, 0.12, 0.25, 0.4, 0.6, 0.85, 1.15, 1.5], start() { fx.schritt(welt(-0.1, 0, 0.3), { staerke: 1.3 }); let b = false; return t => { if (t > 0.55 && !b) { b = true; fx.schritt(welt(0.3, 0, 0.1), { staerke: 1.3 }); } }; } },
+  sturz: { titel: 'Sturz', ort: [0.9, 0.2, 0], weite: 1.7, dauer: 2.6, zeiten: [0.3, 0.52, 0.62, 0.75, 0.95, 1.25, 1.65, 2.1], start() { let b = false; return t => { const u = Math.min(t / 0.55, 1); figur.rotation.x = Math.PI / 2 * 0.97 * u * u; if (u >= 1 && !b) { b = true; fx.sturz(figur.position, { x: 0, y: 0, z: 1 }); } }; } },
+  alles: { titel: 'Alles zugleich', ort: [0, 0.3, 0], weite: 5, dauer: 6, zeiten: [0.2, 0.6, 1, 1.5, 2, 2.6, 3.2, 4], start() { const l = ['hagel', 'brennt', 'bodenfeuer'].map(n => EFFEKTE[n].start()).filter(Boolean); let n = 0; return t => { l.forEach(f => f(t)); while (n * 0.05 < t) { const a = ['holz', 'metall', 'koerper', 'krit', 'schritt'][n % 5]; if (a === 'holz') fx.splitter(welt(-2.4 + Math.sin(n) * 0.4, 0.6 + Math.cos(n * 3) * 0.3, -0.07), R(0.3, -0.2, -1), { normale: { x: 0, y: 0, z: 1 } }); else if (a === 'metall') fx.funken(welt(2.3, 0.62, -0.07), R(0.5, -0.3, -1)); else if (a === 'krit') fx.krit(welt(0.9, 0.6, -0.3), R(0, 0, -1)); else if (a === 'koerper') fx.spritzer(welt(0.9, 0.6, -0.3), R(0, 0, -1)); else fx.schritt(welt(Math.sin(n * 2) * 2, 0, 1.4), { staerke: 1.4 }); n++; } }; } },
+};
+function starte(name) {
+  effekt = EFFEKTE[name] ? name : 'boden'; fx.leeren(); for (const p of pfeile) p.visible = false; figur.rotation.set(0, 0, 0);
+  lauf = { t: 0, tick: EFFEKTE[effekt].start() || null }; szene.updateMatrixWorld(); lauf.tick?.(0);
+  el('name').textContent = EFFEKTE[effekt].titel; mark('#effekte button', b => b.dataset.e === effekt);
+}
+function schritt(dt) { if (!lauf) return; lauf.t += dt; fx.spurenBeginn(); lauf.tick?.(lauf.t); fx.spurenEnde(); fx.update(dt); }
+
+/* ---------- Kamera ---------- */
+const kamera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 300), steuerung = new OrbitControls(kamera, renderer.domElement); steuerung.enableDamping = true;
+let blick = params.get('ansicht') || 'nah';
+function ansicht(a) {
+  blick = a; const E = EFFEKTE[effekt], ziel = welt(...E.ort);
+  if (a === 'nah') { kamera.fov = 30; const d = E.weite / 2 / Math.tan(15 * Math.PI / 180) * (kamera.aspect < 1 ? 1 / Math.max(kamera.aspect, 0.55) : 1); kamera.position.copy(ziel).add(new THREE.Vector3(0.28, 0.36, 0.9).normalize().multiplyScalar(d)); }
+  else { kamera.fov = 50; const d = a === 'spiel' ? 16 : 34; kamera.position.copy(ziel).add(new THREE.Vector3(0, 0.78, 0.63).normalize().multiplyScalar(d)); }
+  kamera.updateProjectionMatrix(); steuerung.target.copy(ziel); steuerung.update(); mark('#ansichten button', b => b.dataset.a === a);
+}
+
+/* ---------- Bedienung ---------- */
+const mark = (sel, f) => document.querySelectorAll(sel).forEach(b => b.classList.toggle('an', !!f(b)));
+const knopf = (wo, text, fn, daten = {}) => { const b = document.createElement('button'); b.textContent = text; Object.assign(b.dataset, daten); b.onclick = () => fn(b); el(wo).append(b); return b; };
+let tempo = +(params.get('tempo') || 1), pause = false, schleife = true;
+for (const [n, e] of Object.entries(EFFEKTE)) knopf('effekte', e.titel, () => { starte(n); ansicht(blick); pause = false; }, { e: n });
+for (const [t, w] of [['Zeitlupe 0,1×', 0.1], ['0,3×', 0.3], ['1×', 1], ['2×', 2], ['4×', 4]]) knopf('schalter', t, () => { tempo = w; mark('#schalter [data-t]', b => +b.dataset.t === w); }, { t: w });
+const pk = knopf('schalter', 'Pause', () => { pause = !pause; pk.classList.toggle('an', pause); });
+for (const [a, t] of [['nah', 'Nah'], ['spiel', 'Spielkamera'], ['weit', 'Übersicht']]) knopf('ansichten', t, () => ansicht(a), { a });
+for (const [a, t] of [['hell', 'Heller Grund'], ['dunkel', 'Dunkler Grund'], ['wiese', 'Wiese']]) if (!echteKarte) knopf('ansichten', t, () => { setzeGrund(a); mark('#ansichten [data-g]', b => b.dataset.g === a); }, { g: a });
+for (const q of ['niedrig', 'mittel', 'hoch']) knopf('ansichten', 'Qualität ' + q, () => { neueEffekte(q); starte(effekt); mark('#ansichten [data-q]', b => b.dataset.q === q); }, { q });
+
+/* ---------- Automatische Bilder ---------- */
+// V.streifen({ effekt, ansicht, grund, zeiten, b, h, fps }) → PNG-Daten-URL mit allen Einzelbildern nebeneinander
+const V = window.V = {
+  EFFEKTE, starte, schritt, ansicht, setzeGrund, neueEffekte, get fx() { return fx; }, renderer, szene, kamera, THREE, welt,
+  groesse(b, h) { renderer.setPixelRatio(1); renderer.setSize(b, h); kamera.aspect = b / h; kamera.updateProjectionMatrix(); },
+  bild(voll) { if (voll) { const b = renderer.domElement.width, h = renderer.domElement.height; kamera.setViewOffset(b * voll / h, voll, (b * voll / h - b) / 2, (voll - h) / 2, b, h); } else kamera.clearViewOffset(); renderer.render(szene, kamera); },
+  streifen({ effekt: e = 'boden', ansicht: a = 'nah', grund: g = 'dunkel', zeiten, b = 360, h = 360, fps = 60, spalten = 4, voll = 1080, saat = 7 }) {
+    this.groesse(b, h); setzeGrund(g); fx.zufallSetzen(saat); starte(e); ansicht(a); const z = zeiten || EFFEKTE[e].zeiten, c = document.createElement('canvas'), zl = Math.ceil(z.length / spalten); c.width = b * spalten; c.height = h * zl; const k = c.getContext('2d'); let i = 0, n = 0;
+    while (i < z.length) { while (n / fps < z[i] - 1e-6) { schritt(1 / fps); n++; } this.bild(a === 'nah' ? 0 : voll); const x = (i % spalten) * b, y = (i / spalten | 0) * h; k.drawImage(renderer.domElement, x, y); k.fillStyle = '#fff'; k.strokeStyle = '#000'; k.lineWidth = 3; k.font = '13px sans-serif'; const s = z[i].toFixed(2).replace('.', ',') + ' s'; k.strokeText(s, x + 7, y + 17); k.fillText(s, x + 7, y + 17); i++; }
+    kamera.clearViewOffset(); return c.toDataURL('image/png');
+  },
+};
+
+await ladeFigur(); neueEffekte(['niedrig', 'mittel', 'hoch'].includes(qualitaet) ? qualitaet : 'hoch');
+starte(params.get('effekt') || 'boden'); ansicht(blick);
+mark('#schalter [data-t]', b => +b.dataset.t === tempo); mark('#ansichten [data-g]', b => b.dataset.g === grund); mark('#ansichten [data-q]', b => b.dataset.q === qualitaet);
+if (params.has('t')) { const T = +params.get('t'); for (let t = 0; t < T; t += 1 / 60) schritt(Math.min(1 / 60, T - t)); pause = true; pk.classList.add('an'); }
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); kamera.aspect = innerWidth / innerHeight; kamera.updateProjectionMatrix(); });
+V.bild(); V.bereit = true;
+let letzt = performance.now(), n = 0, fps = 0, tF = letzt;
+if (!bildmodus) renderer.setAnimationLoop(jetzt => {
+  const dt = Math.min((jetzt - letzt) / 1000, 0.25); letzt = jetzt; steuerung.update();
+  if (!pause) { schritt(dt * tempo); if (schleife && lauf.t > EFFEKTE[effekt].dauer + 0.4) starte(effekt); }
+  renderer.render(szene, kamera); n++;
+  if (jetzt - tF > 500) { fps = n * 1000 / (jetzt - tF); n = 0; tF = jetzt; const s = fx.statistik(); el('werte').textContent = `${fps.toFixed(0)} Bilder/s · Zeit ${lauf.t.toFixed(2)} s · ${s.partikel} von ${s.hoechstzahl} Partikeln (Staub ${s.staub}, Glut ${s.glut}, Brocken ${s.brocken}) · Spur ${s.spur}\n${s.drawCalls} Draw-Calls der Effekte · update ${s.updateMs.toFixed(3)} ms · Speicher ${s.speicherKB} KB · Texturen ${s.texturMs.toFixed(0)} ms, Gelände ${s.gelaendeMs.toFixed(0)} ms`; }
+});
+</script>
+</body>
+</html>
