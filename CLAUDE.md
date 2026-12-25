@@ -26,3 +26,13 @@ Die genaue Zahl und den Zuschnitt entscheidet Claude:
   gemeinsame Liste.
 - Es bleibt bei höchstens 10 Agents gleichzeitig, bis der Nutzer eine andere Grenze nennt.
 - Danach kurz berichten, wer was macht.
+
+## Nachrichten des Nutzers für Agents übersetzen
+Wird aus einer Nachricht des Nutzers Arbeit für Agents (neue Agents oder neue Anweisungen an laufende), übersetzt
+**immer zuerst ein eigener Agent** die Nachricht in klare Aufträge: Agent-Typ `auftrag-uebersetzer`
+(`.claude/agents/auftrag-uebersetzer.md`; ist der Typ in der Sitzung nicht verfügbar, ein allgemeiner Agent mit dieser
+Datei als Anleitung).
+- Mitgeben: Wortlaut der Nachricht, laufende Agents mit Zuständigkeiten, Pfade der Planungsdateien.
+- Claude prüft die Aufträge gegen den Wortlaut, bevor sie rausgehen, und bleibt verantwortlich.
+- Reine Fragen, Zwischenstände und Kleinigkeiten, die Claude selbst sofort erledigt, brauchen keine Übersetzung.
+- Der Übersetzer zählt zur Grenze von 10 Agents. Gilt auch bei „yalla“.
