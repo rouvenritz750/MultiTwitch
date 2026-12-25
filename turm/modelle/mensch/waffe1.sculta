@@ -1,0 +1,180 @@
+# Grenzwacht – Mensch Stufe 1 (Bauernschütze): Waffe – Agent WAFFE, Neubau.
+# Englischer Eiben-Langbogen (~1,75 m, D-Querschnitt: heller Splint am Rücken, rotbrauner Kern am Bauch,
+# Hanfwicklung am Griff, Hornnocken), Kriegspfeil (Eschenschaft, graue Gänsefedern, Bodkin-Spitze) und
+# Stoffköcher mit Lederboden auf dem Rücken rechts.
+#
+# Koordinaten: Meter, Sculta Z oben, Figur schaut nach −Y, linke Körperseite = +X (Vertrag mensch).
+# Bogen: im eigenen Rahmen gebaut (Z = Bogenachse, −Y = Bogenrücken/Ziel, +Y = Bauch/Sehnenseite,
+# X = Breite), Griffmitte im Ursprung; dann 10° nach vorn gekippt und in die linke Hand gesetzt
+# (Griff zwischen Daumen und Zeigefinger, ohne die Hand zu durchdringen; geprüft an koerper.glb).
+# Teile: bogen (Griff, Drehpunkt Griffmitte), bogen_oben / bogen_unten (Wurfarme, Drehpunkt am Griffende),
+# pfeil (einzeln, entlang −Y, Nocke bei y = 0), rumpf_koecher (Köcher + Pfeile, bewegt sich mit dem Rumpf).
+
+# ---------------------------------------------------------------- Materialien
+def splint(m) = mat(m, "eibe_splint", color=(0.86, 0.74, 0.52), roughness=0.42)
+def kern(m) = mat(m, "eibe_kern", color=(0.52, 0.27, 0.12), roughness=0.38)
+def ast(m) = mat(m, "eibe_ast", color=(0.40, 0.19, 0.08), roughness=0.45)
+def hanf(m) = mat(m, "hanf", color=(0.66, 0.56, 0.39), roughness=0.92)
+def hanf2(m) = mat(m, "hanf_bund", color=(0.50, 0.41, 0.28), roughness=0.9)
+def horn(m) = mat(m, "horn", color=(0.80, 0.71, 0.55), roughness=0.28)
+def esche(m) = mat(m, "esche", color=(0.80, 0.68, 0.50), roughness=0.55)
+def leim(m) = mat(m, "leim_gruenspan", color=(0.42, 0.47, 0.33), roughness=0.5)
+def faden(m) = mat(m, "faden", color=(0.30, 0.24, 0.17), roughness=0.85)
+def feder_a(m) = mat(m, "feder_grau", color=(0.46, 0.45, 0.42), roughness=0.85, double_sided=true)
+def feder_b(m) = mat(m, "feder_grau_dunkel", color=(0.30, 0.29, 0.27), roughness=0.85, double_sided=true)
+def feder_h(m) = mat(m, "feder_hahn", color=(0.78, 0.76, 0.71), roughness=0.8, double_sided=true)
+def kiel(m) = mat(m, "federkiel", color=(0.86, 0.83, 0.74), roughness=0.4)
+def eisen(m) = mat(m, "eisen_geschmiedet", color=(0.36, 0.36, 0.37), metallic=0.85, roughness=0.42)
+def stoff(m) = mat(m, "stoff_leinen", color=(0.56, 0.50, 0.38), roughness=0.95)
+def stoff2(m) = mat(m, "stoff_saum", color=(0.48, 0.42, 0.31), roughness=0.95)
+def leder(m) = mat(m, "leder_boden", color=(0.33, 0.20, 0.11), roughness=0.7)
+def kordel(m) = mat(m, "kordel", color=(0.40, 0.33, 0.22), roughness=0.9)
+def innen(m) = mat(m, "koecher_innen", color=(0.07, 0.06, 0.05), roughness=1.0)
+
+def brand(m) = mat(m, "inschrift_eingebrannt", color=(0.10, 0.045, 0.018), roughness=0.9)
+
+# ---------------------------------------------------------------- Lage des Bogens (linke Hand)
+_GX = 0.465
+_GY = -0.282
+_GZ = 1.110
+_KIPP = 10
+def platz(m) = m | rot(_KIPP, 0, 0) | move(_GX, _GY, _GZ)
+_SK = sin(_KIPP * pi / 180)
+_CK = cos(_KIPP * pi / 180)
+
+# ---------------------------------------------------------------- Bogenform (Rahmen des Bogens)
+# Gespannter Bogen: Mittelteil steif, Wurfarme biegen sich zur Sehnenseite (+Y), Standhöhe ~15 cm.
+_L2 = 0.875
+_G0 = 0.06
+_D = 0.150
+def bend(s) = (_D * ((s - _G0) / (_L2 - _G0))**2 if s > _G0 else 0)
+def dyc(s) = (2 * _D * (s - _G0) / (_L2 - _G0)**2 if s > _G0 else 0)
+_S0 = 0.040
+_ST = 0.838
+_N = 34
+_ss = [_S0 + (_ST - _S0) * (i / (_N - 1))**1.3 for i in range(_N)]
+# Übergang ("fade") vom ovalen Griffquerschnitt in den D-Querschnitt zwischen s = 0,045 und 0,145
+_ff = [clamp((s - 0.045) / 0.10, 0, 1)**2 * (3 - 2 * clamp((s - 0.045) / 0.10, 0, 1)) for s in _ss]
+# Verjüngung im D-Teil: Breite 28 mm × Tiefe 35 mm -> 12 × 13 mm an der Spitze
+_sc = [1 - 0.60 * ((s - _S0) / (_ST - _S0))**1.35 for s in _ss]
+# Querschnitt je Station: halbe Breite, Rückenhöhe (Splint), Bauchtiefe (Kern), Exponenten (1 = oval, klein = flach)
+_AA = [0.0124 + (0.0140 * _sc[i] - 0.0124) * _ff[i] for i in range(_N)]
+_HB = [0.0118 + (0.0085 * _sc[i] - 0.0118) * _ff[i] for i in range(_N)]
+_HH = [0.0146 + (0.0265 * _sc[i] - 0.0146) * _ff[i] for i in range(_N)]
+_EB = [1.0 - 0.72 * _ff[i] for i in range(_N)]
+# Grenze Splint/Kern leicht wellig (folgt den Jahresringen)
+_WV = [_ff[i] * _sc[i] * (0.0011 * sin(37 * _ss[i]) + 0.0006 * sin(91 * _ss[i] + 1.0)) for i in range(_N)]
+_EK = [1.0 - 0.2 * _ff[i] for i in range(_N)]
+_KK = [sqrt(1 + dyc(s)**2) for s in _ss]
+_YE = [(_HB[i] - _HH[i]) / 2 * _KK[i] + bend(_ss[i]) for i in range(_N)]
+def sg(c) = 1 if c >= 0 else -1
+_arm_splint = loft([(_ss[i], [(_AA[i] * sg(cos(j * pi / 12)) * abs(cos(j * pi / 12))**_EB[i], _YE[i] + _KK[i] * _WV[i] - _KK[i] * (_HB[i] + _WV[i]) * abs(sin(j * pi / 12))**_EB[i]) for j in range(13)]) for i in range(_N)])
+  | splint() | smooth(60)
+_arm_kern = loft([(_ss[i], [(_AA[i] * cos(pi + j * pi / 12), _YE[i] + _KK[i] * _WV[i] + 0.00003 + _KK[i] * (_HH[i] - _WV[i]) * abs(sin(pi + j * pi / 12))**_EK[i]) for j in range(13)]) for i in range(_N)])
+  | kern() | smooth(60)
+# Äste/Pins im Kern (kleine dunkle Flecken, typisch für Eibe), knapp unter der Bauchfläche
+def astfleck(s, x, k) = sphere(1, segs=12, rings=8) | scale(0.0022 * k, 0.0009, 0.0042 * k) | move(x, bend(s) + 0.0175 * (1 - 0.6 * ((s - _S0) / (_ST - _S0))**1.35) - 0.0006, s) | ast() | smooth(60)
+_aeste_o = [astfleck(0.23, 0.004, 1.0), astfleck(0.47, -0.004, 0.8), astfleck(0.62, 0.002, 0.7)]
+# Hornnocke: kegelig, mit Sehnenrille, über das Armende gesteckt
+_tip = _ST
+_ang = atan(dyc(_tip)) * 180 / pi
+_nocke = revolve([(0, -0.032), (0.0072, -0.032), (0.0078, -0.020), (0.0076, -0.006), (0.0071, 0.004), (0.0060, 0.016), (0.0048, 0.026), (0.0044, 0.031), (0.0050, 0.034), (0.0046, 0.038), (0.0025, 0.0405), (0, 0.041)], segs=28)
+  | cut(torus(0.0074, 0.0011, segs=28, rings=10), at=(0, 0, -0.001)) | repair()
+  | horn() | smooth(40)
+  | rot(-_ang, 0, 0) | move(0, bend(_tip), _tip)
+
+_oben = [_arm_splint, _arm_kern, _nocke] + _aeste_o
+# Wurfarme um 3,5 % gestreckt (Bogen Nocke–Nocke gut 1,80 m)
+_oben_l = _oben | move(0, 0, -0.04) | scale(1, 1, 1.035) | move(0, 0, 0.04)
+bogen_oben = _oben_l | platz() | repair(weld_tol=0.00002) | pivot((_GX, _GY - 0.05 * _SK, _GZ + 0.05 * _CK))
+bogen_unten = _oben_l | scale(1, 1, -1) | platz() | repair(weld_tol=0.00002) | pivot((_GX, _GY + 0.05 * _SK, _GZ - 0.05 * _CK))
+
+# Griff: Hanfwicklung als feine schraubenförmig gewundene Schnur (Steigung 2,6 mm; eine Fläche mit Rillen),
+# etwas dickere Bundwindungen an den Enden
+_RX = 0.0155
+_RY = 0.0180
+_P = 0.0026
+_Z0 = -0.052
+_Z1 = 0.054
+_NS = 166
+_wzl = [_Z0 + (_Z1 - _Z0) * k / (_NS - 1) for k in range(_NS)]
+# Radius-Faktor: Schnurwulst (Schraubenlinie, Steigung _P) und leichte Verjüngung an den Wickelenden
+_wickel = loft([(z, [(_RX * cos(j * pi / 7) * (1 + 0.012 * (2 * abs(cos((j * pi / 7 - 2 * pi * z / _P) / 2)) - 1)) * (1 - 0.03 * max(0, 1 - (z - _Z0) / 0.003) - 0.03 * max(0, 1 - (_Z1 - z) / 0.003)), _RY * sin(j * pi / 7) * (1 + 0.012 * (2 * abs(cos((j * pi / 7 - 2 * pi * z / _P) / 2)) - 1)) * (1 - 0.03 * max(0, 1 - (z - _Z0) / 0.003) - 0.03 * max(0, 1 - (_Z1 - z) / 0.003))) for j in range(14)]) for z in _wzl])
+  | hanf() | smooth(70)
+def bund(z) = torus(1, 0.09, segs=32, rings=10) | scale(_RX * 0.99, _RY * 0.99, 0.02) | move(0, 0, z) | hanf2() | smooth(60)
+bogen = [_wickel, bund(_Z0 + 0.0015), bund(_Z1 - 0.0015)] | platz() | repair(weld_tol=0.00002) | pivot((_GX, _GY, _GZ))
+
+# ---------------------------------------------------------------- Pfeil (im eigenen Rahmen entlang +Z, Nocke bei z = 0)
+# Schaft Esche, zum Kopf hin dicker (10 mm), zur Nocke 8 mm; Selbstnocke mit Horneinlage; Federn 17 cm,
+# auf Grünspan-Leim, Faden-Bund an beiden Enden; geschmiedete Bodkin-Spitze mit Tülle.
+# Alle Stücke liegen mit winzigen Fugen (0,02–0,03 mm) aneinander statt sich zu durchdringen – unsichtbar, aber
+# die Vereinigung bleibt exakt.
+_SN = [(0, 0.0), (0.0035, 0.0), (0.0041, 0.0006), (0.0046, 0.0028), (0.0048, 0.0065), (0.0047, 0.0105), (0.0043, 0.0150), (0.00405, 0.0199), (0, 0.0199)]
+_schlitz = [box(0.0033, 0.02, 0.0085, at=(0, 0, 0.0)), cyl(0.00165, 0.02, segs=20, axis=y) | move(0, 0, 0.0042)]
+_pf_nocke = revolve(_SN, segs=32) | cut(_schlitz) | esche() | smooth(40)
+# Hornspan quer zur Kerbe (verstärkt die Nocke, sichtbar als heller Streifen beiderseits der Kerbe)
+_pf_horn = box(0.012, 0.0022, 0.0175, at=(0, 0, 0.0088)) | intersect(revolve(_SN, segs=32) | scale(1.012, 1.012, 1)) | cut(_schlitz | scale(1.03, 1.1, 1.0)) | horn() | smooth(30)
+_ZF0 = 0.026
+_ZF1 = 0.196
+_TW = 0.30
+# Leimband unter den Federn: eigener Schaftabschnitt
+_pf_leim = revolve([(0, 0.0200), (0.00405, 0.0200), (0.00420, 0.2020), (0, 0.2020)], segs=24) | leim() | smooth(40)
+_pf_schaft = revolve([(0, 0.2022), (0.00420, 0.2022), (0.0047, 0.45), (0.0050, 0.68), (0.0050, 0.7118), (0, 0.7118)], segs=20) | esche() | smooth(40)
+def rg(z) = 0.00405 + 0.00015 * (z - 0.02) / 0.182
+def ring(z) = torus(rg(z) + 0.00053, 0.0005, segs=24, rings=6) | move(0, 0, z) | faden() | smooth(60)
+# Feder: dünne, gewölbte Fahne (Gitter t = Länge von der Nocke weg, v = Höhe), schraubig um ~17° gedreht (Drall),
+# vorn flach auslaufend (Parabelschnitt), hinten hoch mit kleinen Kerben (ausgefranste Fahne), sitzt auf dem Kiel.
+def fpt(t, v, ph, b) = ((0.00405 + 0.00015 * (_ZF0 + t * (_ZF1 - _ZF0) - 0.02) / 0.182 + b + v * (0.0130 * min(1, t / 0.05 + 0.35) * (1 - t)**0.5 * (1 - 0.10 * v * max(0, sin(47 * t + 0.6))**10) + 0.0005)) * cos(ph + _TW * t) - (0.0026 * v * v * sin(pi * t) + 0.00032 * v * sin(2 * pi * (17 * t - 1.3 * v))) * sin(ph + _TW * t), (0.00405 + 0.00015 * (_ZF0 + t * (_ZF1 - _ZF0) - 0.02) / 0.182 + b + v * (0.0130 * min(1, t / 0.05 + 0.35) * (1 - t)**0.5 * (1 - 0.10 * v * max(0, sin(47 * t + 0.6))**10) + 0.0005)) * sin(ph + _TW * t) + (0.0026 * v * v * sin(pi * t) + 0.00032 * v * sin(2 * pi * (17 * t - 1.3 * v))) * cos(ph + _TW * t), _ZF0 + t * (_ZF1 - _ZF0))
+def fahne(ph, v0, v1, nt, t0=0, t1=1) = sheet([[fpt(t0 + (t1 - t0) * i / nt, v0 + (v1 - v0) * j / 2, ph, 0.00125) for i in range(nt + 1)] for j in range(3)], t=0.0006)
+# Fahnen mit welliger Oberfläche (Bündel der Federäste) und je einem kleinen Spalt in der äußeren Hälfte
+# einfache Fahne (ohne Kiel) für die Pfeile im Köcher
+def kfahne(ph, nt) = sheet([[fpt(i / nt, j / 2, ph, 0.0001) for i in range(nt + 1)] for j in range(3)], t=0.0006)
+def federkiel(ph) = tube([((0.00405 + 0.00015 * (0.023 + 0.176 * t - 0.02) / 0.182 + 0.00062) * cos(ph + _TW * (0.023 + 0.176 * t - _ZF0) / 0.17), (0.00405 + 0.00015 * (0.023 + 0.176 * t - 0.02) / 0.182 + 0.00062) * sin(ph + _TW * (0.023 + 0.176 * t - _ZF0) / 0.17), 0.023 + 0.176 * t) for t in [k / 10 for k in range(11)]], r=0.0006, segs=8) | kiel() | smooth(60)
+def feder(ph, nt) = [fahne(ph, 0, 0.45, nt) | feder_b() | smooth(70), fahne(ph, 0.468, 1, nt // 2, 0, 0.56) | feder_a() | smooth(70), fahne(ph, 0.468, 1, nt // 2, 0.575, 1) | feder_a() | smooth(70)]
+def federh(ph, nt) = [fahne(ph, 0, 0.45, nt) | feder_b() | smooth(70), fahne(ph, 0.468, 1, nt // 2, 0, 0.56) | feder_h() | smooth(70), fahne(ph, 0.468, 1, nt // 2, 0.575, 1) | feder_h() | smooth(70)]
+_pf_federn = federh(pi / 2, 36) + feder(pi / 2 + 2 * pi / 3, 36) + feder(pi / 2 + 4 * pi / 3, 36)
+_pf_kiele = [federkiel(pi / 2), federkiel(pi / 2 + 2 * pi / 3), federkiel(pi / 2 + 4 * pi / 3)]
+# Bodkin: runde Tülle mit Schmiedenaht, vierkantiges Blatt (Rautenquerschnitt, Flächen leicht hohl geschliffen,
+# Kanten fein gefast), Spitze leicht ballig
+_tuelle = revolve([(0, 0.7120), (0.0054, 0.7120), (0.0057, 0.7135), (0.0057, 0.720), (0.0056, 0.730), (0.0053, 0.738), (0.0050, 0.7440), (0, 0.7440)], segs=40) | eisen() | smooth(70)
+_naht_t = tube([(0.0056, 0, 0.7135), (0.00555, 0, 0.725), (0.0051, 0, 0.738)], r=0.00035, segs=6) | eisen() | smooth(60)
+def bk(z, h) = (z, [((cos(c * pi / 2) * h - sin(c * pi / 2) * e * h) if e < 1 else (0.46 * h * (cos(c * pi / 2) - sin(c * pi / 2))), (sin(c * pi / 2) * h + cos(c * pi / 2) * e * h) if e < 1 else (0.46 * h * (sin(c * pi / 2) + cos(c * pi / 2)))) for c in range(4) for e in [-0.045, 0.045, 7.0]])
+_spitze = loft([bk(0.7443 + 0.052 * k / 12, 0.0064 * (1 - k / 12)**0.78 + 0.00012) for k in range(13)]) | eisen() | smooth(25)
+_pfeil_lokal = [_spitze, _tuelle, _naht_t, _pf_schaft, _pf_leim, _pf_horn, _pf_nocke, ring(0.0215), ring(0.2005)] + _pf_kiele + _pf_federn
+pfeil = _pfeil_lokal | rot(90, 0, 0) | repair(weld_tol=0.00002) | pivot((0, 0, 0))
+
+# ---------------------------------------------------------------- Köcher (Rahmen: Z = Köcherachse, Boden bei z = 0,
+# X quer über den Rücken, +Y vom Körper weg). Lage: Boden (−0.05, 0.166, 0.99) rechts neben dem Gugelzipfel, Öffnung über der rechten
+# Schulter (−0.15, 0.172, 1.52) auf der Kapuze; berechnet an koerper.glb (2 cm Platz) und kleidung1.glb (6 mm Platz).
+_QL = 0.561
+_QX = 0.052
+_QY = 0.042
+def faltr(th, z) = (1 + 0.055 * sin(3 * th + 8 * z + 0.7) * (1 - 0.7 * max(0, 1 - ((z - 0.51) / 0.03)**2)) + 0.04 * sin(5 * th - 11 * z + 2.0) - 0.08 * (1 - abs(sin(2.5 * th + 6 * z + 0.4)))**6 + 0.025 * sin(30 * z + 2 * th) * max(0, 1 - (z - 0.035) / 0.18) - 0.07 * max(0, 1 - ((z - 0.51) / 0.022)**2)**2 + 0.07 * max(0, (z - 0.50) / 0.06)**1.5) * (1 + 0.035 * sin(pi * z / 0.56))
+_qsec = [(z, [(_QX * cos(j * pi / 18) * faltr(j * pi / 18, z), _QY * sin(j * pi / 18) * faltr(j * pi / 18, z)) for j in range(36)]) for z in [0.035 + 0.0219 * k for k in range(25)]]
+_beutel = loft(_qsec) | shell(0.0022, open_top=true) | stoff() | smooth(70)
+_saum = torus(1, 0.075, segs=40, rings=10) | scale(_QX * 1.06, _QY * 1.06, 0.05) | move(0, 0, 0.555) | stoff2() | smooth(60)
+_naht = tube([(0, _QY * faltr(pi / 2, z) + 0.0004, z) for z in [0.06 + 0.05 * k for k in range(10)]], r=0.0011) | stoff2() | smooth(60)
+_schnur = torus(1, 0.045, segs=40, rings=8) | scale(_QX * 0.975, _QY * 0.975, 0.04) | move(0, 0, 0.51) | kordel() | smooth(60)
+_schnur_ende = [tube([(_QX * 0.90, -0.018, 0.51), (_QX * 1.05, -0.022, 0.48), (_QX * 1.07, -0.026, 0.44), (_QX * 1.05, -0.028, 0.41)], r=0.0016) | kordel() | smooth(60), sphere(0.0034, segs=14, rings=8) | move(_QX * 1.05, -0.028, 0.408) | kordel() | smooth(60)]
+_boden = revolve([(0, -0.004), (0.70, -0.004), (0.93, 0.004), (1.0, 0.02), (1.04, 0.07), (0.98, 0.074), (0, 0.074)], segs=40) | scale(_QX, _QY, 1) | leder() | smooth(50)
+_dunkel = loft([(0.50, [(_QX * 0.90 * cos(j * pi / 12), _QY * 0.90 * sin(j * pi / 12)) for j in range(24)]), (0.505, [(_QX * 0.90 * cos(j * pi / 12), _QY * 0.90 * sin(j * pi / 12)) for j in range(24)])]) | innen()
+# Ösen für den Köchergurt (Gurt selbst macht KLEIDUNG): oben am rechten Rand, unten am linken Rand
+# Lederboden mit Stichen am oberen Rand
+_stiche = [sphere(1, segs=6, rings=4) | scale(0.0008, 0.0008, 0.0026) | move(cos(2 * pi * k / 20) * _QX * 1.045, sin(2 * pi * k / 20) * _QY * 1.045, 0.060) | faden() | smooth(60) for k in range(20)]
+_oesen = [torus(0.009, 0.0022, segs=16, rings=8) | rot(90, 0, 0) | move(-_QX - 0.004, 0, 0.49) | kordel() | smooth(60), torus(0.009, 0.0022, segs=16, rings=8) | rot(90, 0, 0) | move(_QX + 0.004, 0, 0.09) | kordel() | smooth(60)]
+# Pfeile im Köcher: Spitze nach unten, Federn ragen 20–24 cm heraus, leicht aufgefächert
+def kpfeil(ph) = [revolve([(0, 0.2022), (0.00420, 0.2022), (0.00445, 0.30), (0, 0.30)], segs=6) | esche() | smooth(40), revolve([(0, 0.0200), (0.00405, 0.0200), (0.00420, 0.2020), (0, 0.2020)], segs=6) | leim() | smooth(40), revolve(_SN, segs=6) | cut(_schlitz) | esche() | smooth(40), kfahne(ph, 10) | feder_h() | smooth(70), kfahne(ph + 2 * pi / 3, 10) | feder_a() | smooth(70), kfahne(ph + 4 * pi / 3, 10) | feder_a() | smooth(70)]
+# (x, y, Nockenhöhe über dem Rand, Fächerwinkel um Y, um X, Federdrehung) – so verteilt, dass sich keine Federn berühren
+_KP = [(0.0000, 0.0000, 0.204, 0.00, 0.00, 1.074), (0.0215, 0.0137, 0.249, 5.27, -2.97, 0.916), (0.0030, 0.0201, 0.218, 0.80, -3.70, 1.485), (-0.0109, 0.0174, 0.247, -2.24, -4.33, 1.458), (-0.0243, 0.0041, 0.226, -6.29, -0.80, 1.910), (-0.0212, -0.0056, 0.223, -4.65, 1.01, 0.911), (-0.0104, -0.0164, 0.217, -1.43, 3.12, 1.198), (0.0034, -0.0192, 0.219, 0.51, 5.50, 1.924), (0.0234, -0.0107, 0.227, 6.39, 2.43, 0.265)]
+_kpfeile = [kpfeil(k[5]) | repair(weld_tol=0.00002) | rot(180, 0, 0) | move(0, 0, k[2]) | rot(k[4], 0, 0) | rot(0, k[3], 0) | move(k[0], k[1], _QL) for k in _KP]
+_koecher_lokal = [_beutel, _saum, _naht, _schnur, _boden, _dunkel] + _schnur_ende + _oesen + _stiche + _kpfeile
+rumpf_koecher = _koecher_lokal | rot(0, -10.68, 0) | rot(-0.65, 0, 0) | move(-0.05, 0.166, 0.99) | pivot((0, -0.016, 1.084))
+
+# >>> INSCHRIFT bogen_oben (erzeugt von waffe_schrift.py, nicht von Hand ändern)
+_ins_o = [
+  sweep(ellipse2d(0.00064, 0.00005, segs=4), [(0.46393, -0.30916, 1.18347), (0.46444, -0.30926, 1.18373), (0.46496, -0.30936, 1.18397), (0.46547, -0.30938, 1.18422), (0.46596, -0.30940, 1.18450), (0.46639, -0.30945, 1.18487), (0.46672, -0.30952, 1.18532), (0.46691, -0.30962, 1.18585), (0.46688, -0.30975, 1.18640), (0.46666, -0.30988, 1.18692), (0.46635, -0.31001, 1.18738), (0.46600, -0.31013, 1.18782), (0.46561, -0.31025, 1.18823), (0.46518, -0.31037, 1.18861), (0.46473, -0.31044, 1.18895), (0.46425, -0.31047, 1.18925), (0.46375, -0.31049, 1.18952), (0.46323, -0.31050, 1.18976), (0.46270, -0.31050, 1.18998), (0.46217, -0.31052, 1.19018), (0.46163, -0.31054, 1.19036), (0.46108, -0.31055, 1.19052), (0.46052, -0.31056, 1.19065), (0.45996, -0.31043, 1.19074), (0.45939, -0.31024, 1.19075), (0.45882, -0.31004, 1.19065), (0.45828, -0.30985, 1.19046), (0.45778, -0.30966, 1.19020), (0.45733, -0.30939, 1.18986), (0.45697, -0.30903, 1.18943), (0.45694, -0.30885, 1.18888), (0.45717, -0.30886, 1.18837), (0.45753, -0.30898, 1.18793), (0.45800, -0.30904, 1.18762), (0.45855, -0.30916, 1.18749), (0.45912, -0.30934, 1.18748), (0.45969, -0.30954, 1.18754), (0.46026, -0.30975, 1.18763), (0.46082, -0.30990, 1.18775), (0.46136, -0.30996, 1.18791), (0.46190, -0.31003, 1.18811), (0.46242, -0.31012, 1.18834)], scales=[0.119, 0.444, 0.646, 0.823, 0.984, 0.983, 0.927, 0.798, 0.595, 0.431, 0.357, 0.415, 0.466, 0.516, 0.569, 0.620, 0.658, 0.683, 0.704, 0.723, 0.744, 0.767, 0.799, 0.847, 0.910, 0.961, 0.989, 1.000, 0.782, 0.782, 0.621, 0.395, 0.487, 0.686, 0.834, 0.897, 0.927, 0.946, 0.828, 0.706, 0.579, 0.448], up=(-0.13870, -0.96370, -0.22812), cap="flat"),
+  sweep(ellipse2d(0.00064, 0.00005, segs=4), [(0.46555, -0.31082, 1.19076), (0.46591, -0.31088, 1.19119), (0.46616, -0.31097, 1.19169), (0.46632, -0.31108, 1.19223), (0.46645, -0.31119, 1.19277), (0.46666, -0.31130, 1.19329), (0.46703, -0.31137, 1.19371), (0.46753, -0.31142, 1.19399), (0.46799, -0.31145, 1.19425), (0.46831, -0.31150, 1.19453), (0.46835, -0.31157, 1.19484), (0.46823, -0.31164, 1.19513), (0.46789, -0.31172, 1.19540), (0.46741, -0.31180, 1.19563), (0.46693, -0.31189, 1.19593), (0.46680, -0.31201, 1.19644), (0.46703, -0.31212, 1.19695), (0.46735, -0.31221, 1.19741), (0.46772, -0.31229, 1.19784), (0.46813, -0.31236, 1.19822), (0.46858, -0.31242, 1.19857), (0.46907, -0.31247, 1.19887), (0.46958, -0.31250, 1.19912), (0.47010, -0.31252, 1.19934), (0.47064, -0.31246, 1.19952), (0.47120, -0.31235, 1.19967), (0.47176, -0.31223, 1.19975), (0.47232, -0.31207, 1.19964), (0.47279, -0.31187, 1.19933), (0.47314, -0.31166, 1.19889), (0.47333, -0.31139, 1.19837), (0.47315, -0.31135, 1.19784), (0.47281, -0.31137, 1.19740), (0.47236, -0.31139, 1.19705), (0.47183, -0.31148, 1.19687), (0.47126, -0.31164, 1.19695), (0.47073, -0.31183, 1.19715), (0.47022, -0.31203, 1.19741), (0.46973, -0.31217, 1.19770)], scales=[0.442, 0.558, 0.645, 0.729, 0.863, 0.946, 0.998, 0.998, 0.472, 0.472, 0.472, 0.388, 0.602, 0.627, 0.368, 0.627, 0.756, 0.970, 0.986, 0.996, 1.000, 0.997, 0.990, 0.981, 0.969, 0.947, 0.874, 0.697, 0.482, 0.422, 0.716, 0.770, 0.989, 0.997, 0.915, 0.664, 0.495, 0.370, 0.265], up=(0.14326, -0.96281, -0.22908), cap="flat"),
+  sweep(ellipse2d(0.00064, 0.00005, segs=4), [(0.46748, -0.31282, 1.20018), (0.46722, -0.31294, 1.20068), (0.46705, -0.31306, 1.20121), (0.46714, -0.31318, 1.20176), (0.46721, -0.31329, 1.20231), (0.46697, -0.31341, 1.20281), (0.46651, -0.31350, 1.20314), (0.46600, -0.31358, 1.20338), (0.46546, -0.31364, 1.20358), (0.46492, -0.31370, 1.20377), (0.46438, -0.31371, 1.20394), (0.46384, -0.31372, 1.20412), (0.46329, -0.31374, 1.20430), (0.46275, -0.31375, 1.20449), (0.46222, -0.31377, 1.20469), (0.46171, -0.31380, 1.20494), (0.46123, -0.31385, 1.20525), (0.46081, -0.31393, 1.20562), (0.46043, -0.31401, 1.20604), (0.46012, -0.31411, 1.20651), (0.45992, -0.31422, 1.20703), (0.45998, -0.31434, 1.20758), (0.46043, -0.31442, 1.20790), (0.46099, -0.31446, 1.20803), (0.46156, -0.31449, 1.20811), (0.46213, -0.31452, 1.20817), (0.46269, -0.31455, 1.20823), (0.46326, -0.31459, 1.20832), (0.46381, -0.31465, 1.20845), (0.46435, -0.31471, 1.20866), (0.46487, -0.31479, 1.20889), (0.46538, -0.31483, 1.20914), (0.46588, -0.31487, 1.20942), (0.46635, -0.31491, 1.20974), (0.46674, -0.31498, 1.21014), (0.46689, -0.31509, 1.21067), (0.46673, -0.31521, 1.21120), (0.46642, -0.31532, 1.21167), (0.46604, -0.31543, 1.21209), (0.46558, -0.31552, 1.21242), (0.46508, -0.31560, 1.21269), (0.46455, -0.31563, 1.21291), (0.46400, -0.31564, 1.21306), (0.46345, -0.31560, 1.21297), (0.46311, -0.31550, 1.21253), (0.46279, -0.31539, 1.21206)], scales=[0.190, 0.292, 0.495, 0.685, 0.637, 0.401, 0.614, 0.692, 0.721, 0.734, 0.739, 0.738, 0.731, 0.717, 0.688, 0.626, 0.542, 0.461, 0.374, 0.446, 0.581, 0.581, 0.581, 0.943, 0.926, 0.922, 0.929, 0.946, 0.971, 0.986, 0.991, 0.996, 1.000, 0.958, 0.901, 0.715, 0.469, 0.376, 0.493, 0.598, 0.667, 0.718, 0.657, 0.651, 0.430, 0.115], up=(-0.00205, -0.97759, -0.21049), cap="flat"),
+]
+bogen_oben_inschrift = _ins_o | brand() | pivot((_GX, _GY - 0.05 * _SK, _GZ + 0.05 * _CK))
+# <<< INSCHRIFT bogen_oben

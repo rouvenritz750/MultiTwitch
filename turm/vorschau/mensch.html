@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grenzwacht – Mensch (Bogenschütze) Vorschau</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #2a2d33; color: #ece6d8; font: 14px/1.35 system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; touch-action: none; }
+  #oben { position: fixed; top: 0; left: 0; right: 0; padding: max(8px, env(safe-area-inset-top)) 10px 8px; pointer-events: none; }
+  #oben h1 { margin: 0; font-size: 17px; }
+  #werte { font-size: 12px; opacity: .85; white-space: pre-line; }
+  #unten { position: fixed; left: 0; right: 0; bottom: 0; padding: 8px 8px max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; }
+  .reihe { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  button { background: #33373f; color: #f0ece2; border: 1px solid #6b717d; border-radius: 8px; padding: 7px 11px; font: inherit; font-size: 13px; }
+  button.an { background: #556070; border-color: #c8d2e0; }
+</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js" } }</script>
+</head>
+<body>
+<div id="oben"><h1 id="name">Mensch – Bogenschütze</h1><div id="werte">lädt …</div></div>
+<div id="unten">
+  <div class="reihe" id="stufen"><button data-s="1">I Bauernschütze</button><button data-s="2">II Grenzwächter</button><button data-s="3">III Hauptmann</button></div>
+  <div class="reihe" id="ansichten">
+    <button data-a="ganz">Ganzkörper</button><button data-a="kopf">Kopf</button><button data-a="haende">Hände</button><button data-a="rueck">Rückseite</button>
+    <button id="drehen">Drehen</button><button id="refknopf" hidden>Referenz daneben</button>
+  </div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from '../../vendor/three/addons/controls/OrbitControls.js';
+import { ladeGlb } from '../glb.js';
+
+// URL-Parameter: ?stufe=1|2|3  &nur=koerper,haare,kleidung,waffe  &ansicht=ganz|kopf|haende|rueck  &drehen=1  &ref=<glb>
+const params = new URLSearchParams(location.search);
+const stufe = Math.min(3, Math.max(1, +(params.get('stufe') || 1)));
+const nur = params.get('nur') ? params.get('nur').split(',') : null;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = new URLSearchParams(location.search).get('schatten') !== '0';
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const szene = new THREE.Scene();
+szene.background = new THREE.Color(0x3a3e46);
+
+// Studio-Umgebung (PMREM) aus einer kleinen Lichtkasten-Szene
+{
+  const umg = new THREE.Scene();
+  umg.add(new THREE.Mesh(new THREE.BoxGeometry(20, 12, 20), new THREE.MeshBasicMaterial({ color: 0x4a4d55, side: THREE.BackSide })));
+  const panel = (w, h, farbe, staerke, pos) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(farbe).multiplyScalar(staerke), side: THREE.DoubleSide }));
+    m.position.set(...pos); m.lookAt(0, 1, 0); umg.add(m);
+  };
+  panel(6, 4, 0xfff1e0, 4, [5, 5, 6]);
+  panel(4, 6, 0xdde8ff, 2, [-7, 3, 2]);
+  panel(8, 3, 0xffffff, 3, [0, 5.8, -6]);
+  panel(10, 10, 0xffffff, 1.2, [0, 5.9, 0]);
+  const pm = new THREE.PMREMGenerator(renderer);
+  szene.environment = pm.fromScene(umg, 0.03).texture;
+  szene.environmentIntensity = 0.55;
+}
+// drei Lichter: Haupt-, Füll-, Kantenlicht
+const haupt = new THREE.DirectionalLight(0xfff0e0, 2.4); haupt.position.set(2.5, 4, 3); haupt.castShadow = true;
+haupt.shadow.mapSize.set(4096, 4096); Object.assign(haupt.shadow.camera, { left: -1.2, right: 1.2, top: 2.0, bottom: -0.1, near: 0.5, far: 12 });
+haupt.shadow.bias = -0.0004; haupt.shadow.normalBias = 0.012;
+szene.add(haupt);
+const fuell = new THREE.DirectionalLight(0xc8d8ff, 0.8); fuell.position.set(-3, 2, 2); szene.add(fuell);
+const kante = new THREE.DirectionalLight(0xffffff, 1.6); kante.position.set(-1, 3, -4); szene.add(kante);
+szene.add(new THREE.HemisphereLight(0xdde4f0, 0x40382e, 0.35));
+
+const boden = new THREE.Mesh(new THREE.CircleGeometry(4, 64), new THREE.MeshStandardMaterial({ color: 0x55585e, roughness: 0.95 }));
+boden.rotation.x = -Math.PI / 2; boden.receiveShadow = true; szene.add(boden);
+
+const kamera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.01, 50);
+const steuerung = new OrbitControls(kamera, renderer.domElement);
+steuerung.enableDamping = true;
+
+// Material aus GLB-Material (Farbe linear). Haut/Lippen bekommen etwas Glanz/Sheen, Augen klaren Lack.
+const matCache = new Map();
+function material(m) {
+  if (matCache.has(m)) return matCache.get(m);
+  const [r, g, b, a] = m.farbe;
+  const p = { color: new THREE.Color(r, g, b), metalness: m.metall, roughness: m.rauheit,
+    emissive: new THREE.Color(...m.leuchten), transparent: a < 1, opacity: a, side: THREE.FrontSide };
+  const n = m.name.toLowerCase();
+  if (/haut|lippe|nagel|naegel/.test(n)) Object.assign(p, { sheen: 0.4, sheenRoughness: 0.6, sheenColor: new THREE.Color(1, 0.75, 0.65), clearcoat: n.includes('lipp') ? 0.4 : 0.06, clearcoatRoughness: 0.5 });
+  if (/auge|iris|pupill/.test(n)) Object.assign(p, { clearcoat: 1, clearcoatRoughness: 0.03 });
+  if (/haar|bart|braue|wimper|stoff|wolle|leinen|filz/.test(n)) Object.assign(p, { sheen: 0.6, sheenRoughness: 0.8, sheenColor: new THREE.Color(r, g, b).lerp(new THREE.Color(1, 1, 1), 0.3) });
+  if (a < 1 || /haar|feder|umhang/.test(n)) p.side = THREE.DoubleSide;
+  const mat = new THREE.MeshPhysicalMaterial(p);
+  matCache.set(m, mat);
+  return mat;
+}
+
+const figur = new THREE.Group(); szene.add(figur);
+// Sculta-GLB ist schon Y-oben in Metern; Figur schaut nach +Z.
+const dateien = [['koerper', 'koerper.glb'], ['haare', `haare${stufe}.glb`], ['kleidung', `kleidung${stufe}.glb`], ['waffe', `waffe${stufe}.glb`]];
+const info = [];
+let dreiecke = 0;
+const teileNachDatei = {};
+for (const [art, datei] of dateien) {
+  if (nur && !nur.includes(art)) continue;
+  try {
+    const glb = await ladeGlb(`../modelle/mensch/${datei}?v=${Date.now()}`);
+    teileNachDatei[art] = glb;
+    let d = 0;
+    for (const [name, prims] of Object.entries(glb.teile)) {
+      const g = new THREE.Group(); g.name = art + ':' + name;
+      for (const { geo, mat } of prims) {
+        if (!geo.attributes.normal) geo.computeVertexNormals();
+        const mesh = new THREE.Mesh(geo, material(mat));
+        mesh.castShadow = mesh.receiveShadow = true;
+        g.add(mesh);
+        d += (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
+      }
+      figur.add(g);
+    }
+    dreiecke += d;
+    info.push(`${datei}: ${glb.namen.length} Teile, ${Math.round(d)} Dreiecke`);
+  } catch (e) { info.push(`${datei}: –`); }
+}
+// Linke Hand: mit geladener Waffe die Griffhand (hand_l_griff, hand_l_griff_handschuh), sonst die offene Hand
+// (hand_l, hand_l_naegel, hand_l_handschuh). &griff=1 / &griff=0 erzwingt das eine oder andere.
+{
+  const gp = params.get('griff');
+  const griff = gp === '1' || (gp !== '0' && !!teileNachDatei.waffe);
+  for (const g of figur.children) {
+    const n = g.name.split(':')[1] || '';
+    if (/^hand_l_griff/.test(n)) g.visible = griff;
+    else if (/^hand_l(_naegel|_handschuh)?$/.test(n)) g.visible = !griff || !figur.children.some(h => h.name.endsWith(':hand_l_griff'));
+  }
+}
+// Nahtlose Teilgrenzen: Körperteile sind an den Gelenkebenen geschnitten (Kappen liegen innen). Damit die
+// Schattierung über die Schnittkante durchläuft, werden die Normalen deckungsgleicher Randpunkte aller
+// Körperteile gemittelt (nur ähnlich gerichtete Normalen, Kappen bleiben unberührt).
+function naehteGlaetten(gruppen) {
+  const tab = new Map(), q = v => Math.round(v * 2e4);
+  const eintraege = [];
+  for (const g of gruppen) g.traverse(o => {
+    if (!o.isMesh) return;
+    const p = o.geometry.attributes.position, n = o.geometry.attributes.normal;
+    for (let i = 0; i < p.count; i++) {
+      const k = q(p.getX(i)) + ',' + q(p.getY(i)) + ',' + q(p.getZ(i));
+      let l = tab.get(k); if (!l) tab.set(k, l = []);
+      l.push([n, i]);
+    }
+  });
+  for (const l of tab.values()) {
+    if (l.length < 2) continue;
+    for (const [n, i] of l) {
+      const nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i);
+      let sx = 0, sy = 0, sz = 0;
+      for (const [m, j] of l) {
+        const mx = m.getX(j), my = m.getY(j), mz = m.getZ(j);
+        if (nx * mx + ny * my + nz * mz > 0.6) { sx += mx; sy += my; sz += mz; }
+      }
+      const s = Math.hypot(sx, sy, sz) || 1;
+      eintraege.push([n, i, sx / s, sy / s, sz / s]);
+    }
+  }
+  for (const [n, i, x, y, z] of eintraege) n.setXYZ(i, x, y, z);
+  for (const g of gruppen) g.traverse(o => { if (o.isMesh) o.geometry.attributes.normal.needsUpdate = true; });
+}
+naehteGlaetten(figur.children.filter(g => g.name.startsWith('koerper:')));
+// optional: Vergleichsmodell daneben (&ref=<url einer GLB>, z. B. für den Vergleichs-Agenten)
+const refUrl = params.get('ref');
+const refGruppe = new THREE.Group(); refGruppe.visible = false; szene.add(refGruppe);
+if (refUrl) {
+  try {
+    const glb = await ladeGlb(refUrl);
+    const refMat = new THREE.MeshStandardMaterial({ color: 0x9aa7b8, roughness: 0.6 });
+    for (const prims of Object.values(glb.teile)) for (const { geo } of prims) {
+      if (!geo.attributes.normal) geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, refMat); m.castShadow = m.receiveShadow = true; refGruppe.add(m);
+    }
+    refGruppe.position.x = -0.9;
+  } catch (e) { info.push('Referenz: –'); }
+}
+document.getElementById('name').textContent = `Mensch ${['I', 'II', 'III'][stufe - 1]} – ${['Bauernschütze', 'Grenzwächter', 'Hauptmann der Wache'][stufe - 1]}`;
+document.getElementById('werte').textContent = info.join('\n') + `\ngesamt ${Math.round(dreiecke)} Dreiecke`;
+
+const ANSICHTEN = {
+  ganz: { ziel: [0, 0.95, 0], pos: [1.6, 1.35, 4.6] },
+  kopf: { ziel: [0, 1.67, 0.06], pos: [0.22, 1.70, 0.75] },
+  haende: { ziel: [0.48, 1.08, 0.27], pos: [1.05, 1.18, 0.85] },
+  rueck: { ziel: [0, 0.95, 0], pos: [-1.4, 1.35, -4.6] },
+};
+function ansicht(a) {
+  const v = ANSICHTEN[a] || ANSICHTEN.ganz;
+  steuerung.target.set(...v.ziel); kamera.position.set(...v.pos); steuerung.update();
+  document.querySelectorAll('#ansichten [data-a]').forEach(b => b.classList.toggle('an', b.dataset.a === a));
+}
+let drehen = params.get('drehen') === '1';
+document.querySelectorAll('#ansichten [data-a]').forEach(b => b.onclick = () => ansicht(b.dataset.a));
+document.querySelectorAll('#stufen [data-s]').forEach(b => {
+  b.classList.toggle('an', +b.dataset.s === stufe);
+  b.onclick = () => { params.set('stufe', b.dataset.s); location.search = params.toString(); };
+});
+const rk = document.getElementById('refknopf');
+if (refUrl) { rk.hidden = false; rk.onclick = () => { refGruppe.visible = !refGruppe.visible; rk.classList.toggle('an', refGruppe.visible); figur.position.x = refGruppe.visible ? 0.45 : 0; refGruppe.position.x = -0.45; }; }
+const db = document.getElementById('drehen');
+db.classList.toggle('an', drehen);
+db.onclick = () => { drehen = !drehen; db.classList.toggle('an', drehen); };
+ansicht(params.get('ansicht') || 'ganz');
+
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); kamera.aspect = innerWidth / innerHeight; kamera.updateProjectionMatrix(); });
+let letzt = performance.now();
+function schleife(t) {
+  const dt = Math.min(0.05, (t - letzt) / 1000); letzt = t;
+  if (drehen) figur.rotation.y += dt * 0.5;
+  steuerung.update();
+  renderer.render(szene, kamera);
+  requestAnimationFrame(schleife);
+}
+requestAnimationFrame(schleife);
+// für automatische Bilder: GW.kamera([x,y,z],[zx,zy,zz]) setzt Kamera, GW.fertig = true nach dem Laden
+window.GW = {
+  fertig: true, ansicht,
+  kamera(pos, ziel) { steuerung.target.set(...ziel); kamera.position.set(...pos); steuerung.update(); renderer.render(szene, kamera); },
+  teile: () => figur.children.map(c => c.name),
+};
+</script>
+</body>
+</html>
