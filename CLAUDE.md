@@ -14,3 +14,15 @@ Licht und Partikel.
   schauen sollen, schauen im Skript nach −Y.
 - Laden im Browser ohne fremden GLTFLoader: kleiner eigener GLB-Leser (Beispiel `turm/glb.js`, `schach/brett3d.js`).
 - `.sculta`-Skripte und `.glb`-Dateien kommen mit ins Repo.
+
+## Codewort „yalla“
+Sagt der Nutzer „yalla“, die laufende Arbeit ohne Rückfrage sinnvoll auf etwa **doppelt so viele Agents** aufteilen.
+Die genaue Zahl und den Zuschnitt entscheidet Claude:
+- Nur aufteilen, was sich wirklich trennen lässt. Bringt eine Verdopplung nichts, weniger Agents nehmen und es kurz sagen.
+- Ist eine Aufgabe besonders wichtig, dürfen mehrere Agents gleichzeitig daran arbeiten (zum Beispiel getrennte
+  Entwürfe, von denen der beste weiterläuft, oder Bauen und Prüfen parallel).
+- Ist die Aufgabe extrem groß, bei Bedarf einen eigenen Agenten nur für die Koordinierung einsetzen.
+- Jede Datei hat genau einen Besitzer, gemeinsame Formate stehen vorher fest, Wünsche an andere Agents kommen in eine
+  gemeinsame Liste.
+- Es bleibt bei höchstens 10 Agents gleichzeitig, bis der Nutzer eine andere Grenze nennt.
+- Danach kurz berichten, wer was macht.
