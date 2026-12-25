@@ -1,0 +1,78 @@
+# Grenzwacht – Geschoss „pfeil_feuer“ (Nahfassung). Erzeugt von bau.py, nicht von Hand ändern.
+# Meter, Nocke im Ursprung, Spitze entlang Sculta −Y (GLB +Z).
+# ---------------- Materialien
+def esche(m) = mat(m, "esche", color=(0.8, 0.68, 0.5), roughness=0.55)
+def faser(m) = mat(m, "esche_faser", color=(0.62, 0.49, 0.33), roughness=0.65)
+def leim(m) = mat(m, "leim_gruenspan", color=(0.42, 0.47, 0.33), roughness=0.5)
+def horn(m) = mat(m, "horn", color=(0.8, 0.71, 0.55), roughness=0.28)
+def faden(m) = mat(m, "faden", color=(0.3, 0.24, 0.17), roughness=0.85)
+def kiel(m) = mat(m, "federkiel", color=(0.86, 0.83, 0.74), roughness=0.4)
+def feder_a(m) = mat(m, "feder_grau", color=(0.46, 0.45, 0.42), roughness=0.85, double_sided=true)
+def feder_a2(m) = mat(m, "feder_grau_streif", color=(0.39, 0.38, 0.355), roughness=0.85, double_sided=true)
+def feder_b(m) = mat(m, "feder_grau_dunkel", color=(0.3, 0.29, 0.27), roughness=0.85, double_sided=true)
+def feder_h(m) = mat(m, "feder_rost", color=(0.42, 0.12, 0.045), roughness=0.85, double_sided=true)
+def feder_h2(m) = mat(m, "feder_rost_streif", color=(0.35, 0.095, 0.036), roughness=0.85, double_sided=true)
+def eisen(m) = mat(m, "eisen_geschmiedet", color=(0.36, 0.36, 0.37), metallic=0.85, roughness=0.42)
+def kohle(m) = mat(m, "holz_verkohlt", color=(0.045, 0.034, 0.028), roughness=0.9)
+def pech(m) = mat(m, "stoff_pech", color=(0.05, 0.036, 0.026), roughness=0.42)
+def pech2(m) = mat(m, "stoff_pech_rand", color=(0.12, 0.08, 0.05), roughness=0.7)
+def schnur(m) = mat(m, "schnur_verrusst", color=(0.17, 0.12, 0.075), roughness=0.85)
+def glut(m) = mat(m, "glut", color=(0.6, 0.16, 0.03), roughness=0.8, emissive=(1, 0.34, 0.045))
+def glut2(m) = mat(m, "glut_dunkel", color=(0.4, 0.085, 0.018), roughness=0.85, emissive=(0.88, 0.21, 0.022))
+# ---------------- gemeinsame Makros (Rahmen: Pfeil entlang +Z, Nocke bei z = 0)
+def zufall(i) = abs(sin(i * 12.9898 + 4.1) * 437.58) % 1
+def lage(m) = m | rot(90, 0, 0) | repair(weld_tol=0.000002) | pivot((0, 0, 0))
+# Kantenwinkel fürs ganze Teil (die Vereinigung übernimmt sonst den Winkel des ersten Stücks)
+def lagek(m, winkel) = m | rot(90, 0, 0) | repair(weld_tol=0.000002) | smooth(winkel) | pivot((0, 0, 0))
+# ---------------- Federn: Makros
+_Z0 = 0.026
+_ZL = 0.1700
+_TW = 0.3
+def huelle(t) = min(1, max(0, t) / 0.05 + 0.35) * max(0, 1 - t)**0.5
+def rsch(t) = 0.00405 + 0.00015 * (_Z0 + t * _ZL - 0.02) / 0.182
+def ft(u, v) = u - 0.06 * v * (0.65 + 0.35 * v) * min(1, u / 0.10)
+def fpk(t, v, w, ph) = ((rsch(t) + 0.00125 + v * (0.013 * huelle(t) + 0.0004)) * cos(ph + _TW * t) - (0.0026 * v * v * sin(pi * min(1, max(0, t))) + w) * sin(ph + _TW * t), (rsch(t) + 0.00125 + v * (0.013 * huelle(t) + 0.0004)) * sin(ph + _TW * t) + (0.0026 * v * v * sin(pi * min(1, max(0, t))) + w) * cos(ph + _TW * t), _Z0 + t * _ZL)
+def fp(u, v, w, ph) = fpk(ft(u, v), v, w, ph)
+# ---------------- Brandwicklung (z 0.612 … 0.706): bauchiger Umriss
+def rw(z) = 0.0056 + 0.0092 * max(0, sin(pi * (z - 0.612) / 0.094))**0.75
+# Selbstnocke mit Kerbe und Horneinlage
+_SN = [(0, 0.0), (0.0035, 0.0), (0.0041, 0.0006), (0.0046, 0.0028), (0.0048, 0.0065), (0.0043, 0.0150), (0.00405, 0.0199), (0, 0.0199)]
+_schlitz = [box(0.0033, 0.02, 0.0085, at=(0, 0, 0.0)), cyl(0.00165, 0.02, segs=8, axis=y) | move(0, 0, 0.0042)]
+_nocke = revolve(_SN, segs=12) | cut(_schlitz) | esche() | smooth(40)
+_saeule = [
+  revolve([(0.00000, 0.02002), (0.00455, 0.02002), (0.00495, 0.02048), (0.00455, 0.02094), (0.00495, 0.02140), (0.00455, 0.02186), (0.00495, 0.02232), (0.00455, 0.02278), (0.00000, 0.02278)], segs=10) | faden() | smooth(80),
+  revolve([(0.00000, 0.02282), (0.00405, 0.02282), (0.00420, 0.19848), (0.00000, 0.19848)], segs=16) | leim() | smooth(40),
+  revolve([(0.00000, 0.19852), (0.00469, 0.19852), (0.00510, 0.19910), (0.00469, 0.19967), (0.00510, 0.20025), (0.00469, 0.20083), (0.00510, 0.20140), (0.00469, 0.20198), (0.00000, 0.20198)], segs=10) | faden() | smooth(80),
+  revolve([(0.00000, 0.20202), (0.00420, 0.20202), (0.00470, 0.45000), (0.00482, 0.53998), (0.00000, 0.53998)], segs=16) | esche() | smooth(40),
+  revolve([(0.00000, 0.54002), (0.00482, 0.54002), (0.00490, 0.60598), (0.00000, 0.60598)], segs=16) | kohle() | smooth(40),
+  revolve([(0.00000, 0.60602), (0.00600, 0.60602), (0.00690, 0.60718), (0.00600, 0.60834), (0.00690, 0.60950), (0.00600, 0.61066), (0.00690, 0.61182), (0.00601, 0.61298), (0.00000, 0.61298)], segs=10) | schnur() | smooth(80),
+  revolve([(0.00000, 0.61302), (0.00491, 0.61302), (0.00500, 0.70498), (0.00000, 0.70498)], segs=16) | kohle() | smooth(40),
+  revolve([(0.00000, 0.70502), (0.00610, 0.70502), (0.00700, 0.70674), (0.00610, 0.70845), (0.00700, 0.71016), (0.00610, 0.71188), (0.00000, 0.71188)], segs=10) | schnur() | smooth(80)]
+_fasern = [sweep(ellipse2d(0.00030, 0.00006, segs=4), [(0.00386, 0.00211, 0.2465), (0.00382, 0.00228, 0.2705), (0.00405, 0.00196, 0.2945), (0.00392, 0.00229, 0.3185), (0.00401, 0.00225, 0.3425)], scales=[0.12, 0.8, 1, 0.65, 0.12], up=(0.8776, 0.4794, 0), cap="flat") | faser()]
+# Stoffstreifen: flache Bahn, schräg um den Bauch gewickelt, Lagen lassen Spalte zur Glut
+def wick(a, dr, w0, richt) = ((rw(0.612 + 0.094 * a) + dr) * cos(w0 + richt * a), (rw(0.612 + 0.094 * a) + dr) * sin(w0 + richt * a), 0.612 + 0.094 * a)
+_streifen = sweep(ellipse2d(0.0012, 0.0066, segs=6), [wick(0.06 + 0.88 * k / 42, 0.0004 + 0.0003 * sin(2.1 * k), 0, 2 * pi * 5.75) for k in range(43)], scales=[0.55 + 0.45 * min(1, k / 5, (42 - k) / 5) + 0.05 * sin(1.7 * k) for k in range(43)], up=(0, 0, 1)) | pech() | smooth(60)
+# Schnur kreuzweise darüber, Enden laufen in die Bünde
+_schnur = [tube([wick(0.004 + 0.992 * k / 14, 0.0004 + 0.0030 * min(1, k / 2, (14 - k) / 2), 1.0 + s, 2 * pi * 1.15) for k in range(15)], r=0.0007, segs=4) | schnur() | smooth(80) for s in [0, pi]]
+def gl(a) = (rw(0.612 + 0.094 * a) - 0.0012, 0.612 + 0.094 * a)
+def gk(aa) = revolve([(0, gl(aa[0])[1] + 0.00002)] + [(gl(a)[0], gl(a)[1] + (0.00002 if a == aa[0] else 0)) for a in aa] + [(0, gl(aa[len(aa) - 1])[1])], segs=12)
+glut = lagek([gk([0.08, 0.16, 0.28]) | glut2(), gk([0.28, 0.42, 0.58, 0.72]) | glut(), gk([0.72, 0.84, 0.92]) | glut2()], 60)
+schaft = lagek([_nocke, _streifen] + _saeule + _schnur + _fasern, 82)
+# Bodkin: runde Tülle, vierkantiges, leicht hohl geschliffenes Blatt
+def bk(z, h) = (z, [((cos(c * pi / 2) * h - sin(c * pi / 2) * e * h) if e < 1 else (0.46 * h * (cos(c * pi / 2) - sin(c * pi / 2))), (sin(c * pi / 2) * h + cos(c * pi / 2) * e * h) if e < 1 else (0.46 * h * (sin(c * pi / 2) + cos(c * pi / 2)))) for c in range(4) for e in [-0.045, 0.045, 7.0]])
+_spitze = loft([bk(0.7443 + 0.052 * k / 12, 0.0064 * (1 - k / 12)**0.78 + 0.00012) for k in [0, 1, 2, 3, 5, 7, 9, 11, 12]]) | eisen() | smooth(25)
+_tuelle = revolve([(0, 0.7120), (0.0054, 0.7120), (0.0057, 0.7135), (0.0056, 0.730), (0.0053, 0.738), (0.0050, 0.7440), (0, 0.7440)], segs=16) | eisen() | smooth(70)
+_naht = tube([(0.0056, 0, 0.7138), (0.00555, 0, 0.725), (0.0051, 0, 0.738)], r=0.00035, segs=4) | eisen() | smooth(60)
+spitze = lage([_spitze, _tuelle, _naht])
+_FD = 0.0005
+# Nahfassung: jede Feder besteht aus schmalen Bündeln von Federästen, die schräg nach hinten laufen, schindelartig
+# verkippt sind (gibt die gerippte Oberfläche) und außen feine, unregelmäßige Spalte lassen; innen dunkler, außen heller,
+# dazu der Kiel. Alle Stücke sind geschlossen und berühren sich nicht.
+def spalt(i, v) = 0.008 + v * (0.008 + 0.030 * zufall(i) + (0.15 if zufall(i + 0.5) > 0.86 else 0))
+def bp(i, n, v, s, ph, e) = fp(0.003 + 0.985 * ((i + spalt(i + s, v)) if e < 1 else (i + 1 - spalt(i + s + 40, v))) / n, v * (1 - 0.05 * zufall(3 * i + s)) if v > 0.9 else v, (0.00022 if e < 1 else -0.00022) * (0.35 + v), ph)
+def buendel(i, n, ph, s, va, vb) = sheet([[bp(i, n, v, s, ph, 0), bp(i, n, v, s, ph, 1)] for v in [va, vb]], t=_FD)
+def kielr(ph) = tube([((rsch(t) + 0.00062) * cos(ph + _TW * t), (rsch(t) + 0.00062) * sin(ph + _TW * t), _Z0 + t * _ZL) for t in [-0.018, 0.2, 0.5, 0.8, 1.018]], r=0.0006, segs=5) | kiel() | smooth(80)
+_f0 = [kielr(pi / 2 + 0 * pi / 3)] + [buendel(i, 15, pi / 2 + 0 * pi / 3, 1, 0, 0.446) | feder_b() | smooth(40) for i in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]] + [buendel(i, 15, pi / 2 + 0 * pi / 3, 1, 0.468, 1) | feder_h() | smooth(40) for i in [0, 2, 4, 5, 7, 8, 10, 12, 13]] + [buendel(i, 15, pi / 2 + 0 * pi / 3, 1, 0.468, 1) | feder_h2() | smooth(40) for i in [1, 3, 6, 9, 11, 14]]
+_f1 = [kielr(pi / 2 + 2 * pi / 3)] + [buendel(i, 15, pi / 2 + 2 * pi / 3, 8, 0, 0.446) | feder_b() | smooth(40) for i in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]] + [buendel(i, 15, pi / 2 + 2 * pi / 3, 8, 0.468, 1) | feder_a() | smooth(40) for i in [1, 2, 4, 6, 7, 9, 11, 12, 14]] + [buendel(i, 15, pi / 2 + 2 * pi / 3, 8, 0.468, 1) | feder_a2() | smooth(40) for i in [0, 3, 5, 8, 10, 13]]
+_f2 = [kielr(pi / 2 + 4 * pi / 3)] + [buendel(i, 15, pi / 2 + 4 * pi / 3, 15, 0, 0.446) | feder_b() | smooth(40) for i in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]] + [buendel(i, 15, pi / 2 + 4 * pi / 3, 15, 0.468, 1) | feder_a() | smooth(40) for i in [0, 1, 3, 5, 6, 8, 9, 11, 13, 14]] + [buendel(i, 15, pi / 2 + 4 * pi / 3, 15, 0.468, 1) | feder_a2() | smooth(40) for i in [2, 4, 7, 10, 12]]
+federn = lage(_f0 + _f1 + _f2)

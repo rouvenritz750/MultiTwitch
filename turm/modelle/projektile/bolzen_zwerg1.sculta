@@ -1,0 +1,29 @@
+# Grenzwacht – Geschoss „bolzen_zwerg1“ (Spielfassung). Erzeugt von bau.py, nicht von Hand ändern.
+# Meter, Nocke im Ursprung, Spitze entlang Sculta −Y (GLB +Z).
+# ---------------- Materialien
+def holz(m) = mat(m, "eiche_dunkel", color=(0.235, 0.135, 0.07), roughness=0.55)
+def brand(m) = mat(m, "brandzeichen", color=(0.03, 0.014, 0.008), roughness=0.9)
+def eisen(m) = mat(m, "eisen_dunkel", color=(0.2, 0.2, 0.21), metallic=0.85, roughness=0.45)
+def stahl(m) = mat(m, "stahl_kantig", color=(0.5, 0.51, 0.54), metallic=0.92, roughness=0.32)
+def leder(m) = mat(m, "leder_feder", color=(0.33, 0.165, 0.075), roughness=0.68, double_sided=true)
+def leder2(m) = mat(m, "leder_kante", color=(0.17, 0.08, 0.038), roughness=0.6, double_sided=true)
+def zwirn(m) = mat(m, "zwirn", color=(0.7, 0.6, 0.42), roughness=0.85)
+def wicklung(m) = mat(m, "sehnenbund", color=(0.52, 0.42, 0.27), roughness=0.8)
+# ---------------- gemeinsame Makros (Rahmen: Pfeil entlang +Z, Nocke bei z = 0)
+def zufall(i) = abs(sin(i * 12.9898 + 4.1) * 437.58) % 1
+def lage(m) = m | rot(90, 0, 0) | repair(weld_tol=0.000002) | pivot((0, 0, 0))
+# Kantenwinkel fürs ganze Teil (die Vereinigung übernimmt sonst den Winkel des ersten Stücks)
+def lagek(m, winkel) = m | rot(90, 0, 0) | repair(weld_tol=0.000002) | smooth(winkel) | pivot((0, 0, 0))
+def vk(z, h, f) = (z, [(cos(c * pi / 2) * h * (1 - f) - s * sin(c * pi / 2) * h * f, sin(c * pi / 2) * h * (1 - f) + s * cos(c * pi / 2) * h * f) for c in range(4) for s in [-1, 1]])
+def vq(z, h) = (z, [(cos(c * pi / 2) * h, sin(c * pi / 2) * h) for c in range(4)])
+_kappe = revolve([(0.00000, 0), (0.00830, 0), (0.00830, 0.0124), (0.00000, 0.0124)], segs=6) | eisen() | smooth(40)
+_schaft = revolve([(0.00000, 0.0126), (0.00746, 0.0126), (0.00788, 0.2648), (0.00000, 0.2648)], segs=6) | holz() | smooth(40)
+schaft = lage([_kappe, _schaft])
+_tuelle = revolve([(0.00000, 0.265), (0.00935, 0.265), (0.00935, 0.289), (0.00777, 0.298), (0.00000, 0.298)], segs=6) | eisen() | smooth(40)
+_blatt = loft([vq(0.2981, 0.0078), vq(0.3080, 0.0128), vq(0.3340, 0.0066), vq(0.3600, 0.0003)]) | stahl() | flat()
+spitze = lage([_tuelle, _blatt])
+# Lederfeder: Platte (Umriss in (Abstand von der Achse, z)), leicht schräg gestellt, dann um die Achse verteilt
+def platte(pts, d, zm) = extrude2d(pts, -d / 2, d / 2) | rot(90, 0, 0) | move(0, 0, -zm) | rot(2.2, 0, 0) | move(0, 0, zm)
+_kern = platte([(0.00590, 0.02622), (0.00760, 0.02622), (0.01400, 0.02622), (0.01838, 0.03645), (0.01838, 0.06329), (0.01239, 0.09854), (0.00760, 0.10897), (0.00590, 0.10897)], 0.0016, 0.071) | leder() | flat()
+_rand = platte([(0.00760, 0.02400), (0.01547, 0.02400), (0.02060, 0.03600), (0.02060, 0.06348), (0.01452, 0.09920), (0.00760, 0.11429), (0.00760, 0.10902), (0.01240, 0.09855), (0.01840, 0.06329), (0.01840, 0.03645), (0.01402, 0.02620), (0.00760, 0.02620)], 0.002, 0.071) | leder2() | flat()
+federn = lage([[_kern, _rand] | rot(0, 0, 90 + 120 * k) for k in range(3)])

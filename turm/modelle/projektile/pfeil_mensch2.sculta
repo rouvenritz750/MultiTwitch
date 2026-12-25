@@ -1,0 +1,48 @@
+# Grenzwacht – Geschoss „pfeil_mensch2“ (Spielfassung). Erzeugt von bau.py, nicht von Hand ändern.
+# Meter, Nocke im Ursprung, Spitze entlang Sculta −Y (GLB +Z).
+# ---------------- Materialien
+def esche(m) = mat(m, "esche", color=(0.78, 0.65, 0.47), roughness=0.55)
+def faser(m) = mat(m, "esche_faser", color=(0.62, 0.48, 0.32), roughness=0.65)
+def leim(m) = mat(m, "leim_gruenspan", color=(0.36, 0.42, 0.28), roughness=0.5)
+def horn(m) = mat(m, "horn", color=(0.8, 0.71, 0.55), roughness=0.28)
+def faden(m) = mat(m, "faden", color=(0.12, 0.2, 0.09), roughness=0.85)
+def kiel(m) = mat(m, "federkiel", color=(0.86, 0.83, 0.74), roughness=0.4)
+def feder_a(m) = mat(m, "feder_gruen", color=(0.1, 0.165, 0.075), roughness=0.92, double_sided=true)
+def feder_a2(m) = mat(m, "feder_gruen_streif", color=(0.125, 0.2, 0.09), roughness=0.92, double_sided=true)
+def feder_b(m) = mat(m, "feder_gruen_dunkel", color=(0.06, 0.095, 0.045), roughness=0.92, double_sided=true)
+def feder_h(m) = mat(m, "feder_gruen_hell", color=(0.2, 0.25, 0.14), roughness=0.92, double_sided=true)
+def feder_h2(m) = mat(m, "feder_gruen_hell_streif", color=(0.24, 0.29, 0.165), roughness=0.92, double_sided=true)
+def eisen(m) = mat(m, "stahl", color=(0.55, 0.56, 0.58), metallic=0.9, roughness=0.35)
+# ---------------- gemeinsame Makros (Rahmen: Pfeil entlang +Z, Nocke bei z = 0)
+def zufall(i) = abs(sin(i * 12.9898 + 4.1) * 437.58) % 1
+def lage(m) = m | rot(90, 0, 0) | repair(weld_tol=0.000002) | pivot((0, 0, 0))
+# Kantenwinkel fürs ganze Teil (die Vereinigung übernimmt sonst den Winkel des ersten Stücks)
+def lagek(m, winkel) = m | rot(90, 0, 0) | repair(weld_tol=0.000002) | smooth(winkel) | pivot((0, 0, 0))
+# ---------------- Federn: Makros
+_Z0 = 0.026
+_ZL = 0.1700
+_TW = 0.3
+def huelle(t) = min(1, max(0, t) / 0.05 + 0.35) * max(0, 1 - t)**0.5
+def rsch(t) = 0.00405 + 0.00015 * (_Z0 + t * _ZL - 0.02) / 0.182
+def ft(u, v) = u - 0.06 * v * (0.65 + 0.35 * v) * min(1, u / 0.10)
+def fpk(t, v, w, ph) = ((rsch(t) + 0.00125 + v * (0.0156 * huelle(t) + 0.0004)) * cos(ph + _TW * t) - (0.0026 * v * v * sin(pi * min(1, max(0, t))) + w) * sin(ph + _TW * t), (rsch(t) + 0.00125 + v * (0.0156 * huelle(t) + 0.0004)) * sin(ph + _TW * t) + (0.0026 * v * v * sin(pi * min(1, max(0, t))) + w) * cos(ph + _TW * t), _Z0 + t * _ZL)
+def fp(u, v, w, ph) = fpk(ft(u, v), v, w, ph)
+_nocke = revolve([(0.00000, 0), (0.00428, 0), (0.00514, 0.0065), (0.00433, 0.0199), (0.00000, 0.0199)], segs=6) | esche() | smooth(65)
+_leim = revolve([(0.00000, 0.02), (0.00433, 0.02), (0.00449, 0.202), (0.00000, 0.202)], segs=6) | leim() | smooth(65)
+_schaft = revolve([(0.00000, 0.2022), (0.00449, 0.2022), (0.00535, 0.7118), (0.00000, 0.7118)], segs=6) | esche() | smooth(65)
+schaft = lage([_nocke, _leim, _schaft])
+def bl(z, w, t) = (z, [(w, 0), (0, t), (-w, 0), (0, -t)])
+_spitze = loft([bl(0.7443, 0.0037, 0.0022), bl(0.766, 0.0086, 0.0014), bl(0.784, 0.0056, 0.0008), bl(0.8023, 0.0002, 0.0002)]) | eisen() | flat()
+_tuelle = revolve([(0.00000, 0.712), (0.00610, 0.712), (0.00439, 0.744), (0.00000, 0.744)], segs=6) | eisen() | smooth(65)
+spitze = lagek([_spitze, _tuelle], 62)
+_FD = 0.0008
+# Spielfassung: je Feder zwei dünne geschlossene Flächen (innen dunkel, außen hell), als loft entlang des Schafts
+def fxy(p) = (p[0], p[1])
+def fahne(ph, va, vb, us) = loft([(_Z0 + t * _ZL, [fxy(fpk(t, va, -_FD / 2, ph)), fxy(fpk(t, vb, -_FD / 2, ph)), fxy(fpk(t, vb, _FD / 2, ph)), fxy(fpk(t, va, _FD / 2, ph))]) for t in us])
+_federn = [fahne(pi / 2 + 0 * pi / 3, 0, 0.445, [0, 0.05, 0.4, 0.78, 1]) | feder_b() | smooth(60),
+  fahne(pi / 2 + 0 * pi / 3, 0.465, 1, [0, 0.05, 0.4, 0.78, 1]) | feder_h() | smooth(60),
+  fahne(pi / 2 + 2 * pi / 3, 0, 0.445, [0, 0.05, 0.4, 0.78, 1]) | feder_b() | smooth(60),
+  fahne(pi / 2 + 2 * pi / 3, 0.465, 1, [0, 0.05, 0.4, 0.78, 1]) | feder_a() | smooth(60),
+  fahne(pi / 2 + 4 * pi / 3, 0, 0.445, [0, 0.05, 0.4, 0.78, 1]) | feder_b() | smooth(60),
+  fahne(pi / 2 + 4 * pi / 3, 0.465, 1, [0, 0.05, 0.4, 0.78, 1]) | feder_a() | smooth(60)]
+federn = lage(_federn)

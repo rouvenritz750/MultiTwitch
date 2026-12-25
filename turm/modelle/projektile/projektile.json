@@ -1,0 +1,242 @@
+{
+ "hinweis": "Erzeugt von bau.py. Meter, GLB-Achsen: Nocke im Ursprung, Spitze +Z, Leitfeder +Y. versatz = Verschiebung, um die das Geschoss gegenüber dem Teil „pfeil“ am Bogen zu verschieben ist, damit beide deckungsgleich liegen.",
+ "arten": {
+  "pfeil_mensch1": {
+   "datei": "pfeil_mensch1.glb",
+   "nah": "pfeil_mensch1_nah.glb",
+   "laenge": 0.7963,
+   "schwerpunkt": 0.573,
+   "masse": 0.0675,
+   "durchmesser": 0.0102,
+   "spannweite": 0.0367,
+   "spitzenlaenge": 0.0843,
+   "einstecktiefe": 0.09,
+   "spur": {
+    "farbe": "#d8d2c4",
+    "staerke": 0.35
+   },
+   "dreiecke": [
+    344,
+    3614
+   ],
+   "teile": [
+    "federn",
+    "schaft",
+    "spitze"
+   ],
+   "bogen": {
+    "waffe": "waffe1",
+    "teil": "pfeil",
+    "versatz": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "laengenunterschied": 0.0
+   }
+  },
+  "pfeil_mensch2": {
+   "datei": "pfeil_mensch2.glb",
+   "nah": "pfeil_mensch2_nah.glb",
+   "laenge": 0.8023,
+   "schwerpunkt": 0.553,
+   "masse": 0.0606,
+   "durchmesser": 0.0116,
+   "spannweite": 0.0367,
+   "spitzenlaenge": 0.0903,
+   "einstecktiefe": 0.09,
+   "spur": {
+    "farbe": "#cfe0b8",
+    "staerke": 0.45
+   },
+   "dreiecke": [
+    352,
+    3576
+   ],
+   "teile": [
+    "federn",
+    "schaft",
+    "spitze"
+   ],
+   "bogen": {
+    "waffe": "waffe2",
+    "teil": "pfeil",
+    "versatz": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "laengenunterschied": 0.0
+   }
+  },
+  "pfeil_mensch3": {
+   "datei": "pfeil_mensch3.glb",
+   "nah": "pfeil_mensch3_nah.glb",
+   "laenge": 0.7963,
+   "schwerpunkt": 0.606,
+   "masse": 0.0966,
+   "durchmesser": 0.0114,
+   "spannweite": 0.0366,
+   "spitzenlaenge": 0.0843,
+   "einstecktiefe": 0.085,
+   "spur": {
+    "farbe": "#ffd98a",
+    "staerke": 0.6
+   },
+   "dreiecke": [
+    392,
+    3890
+   ],
+   "teile": [
+    "federn",
+    "inschrift",
+    "schaft",
+    "spitze"
+   ],
+   "bogen": {
+    "waffe": "waffe3",
+    "teil": "pfeil",
+    "versatz": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "laengenunterschied": 0.0
+   }
+  },
+  "pfeil_feuer": {
+   "datei": "pfeil_feuer.glb",
+   "nah": "pfeil_feuer_nah.glb",
+   "laenge": 0.7963,
+   "schwerpunkt": 0.604,
+   "masse": 0.1048,
+   "durchmesser": 0.0102,
+   "spannweite": 0.0378,
+   "spitzenlaenge": 0.0843,
+   "einstecktiefe": 0.07,
+   "spur": {
+    "farbe": "#ff8a2a",
+    "staerke": 1.0
+   },
+   "dreiecke": [
+    392,
+    3988
+   ],
+   "teile": [
+    "federn",
+    "glut",
+    "schaft",
+    "spitze"
+   ],
+   "flamme": [
+    0,
+    0,
+    0.659
+   ],
+   "bogen": {
+    "waffe": "waffe1",
+    "teil": "pfeil",
+    "versatz": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "laengenunterschied": 0.0
+   }
+  },
+  "pfeil_bruch": {
+   "datei": "pfeil_bruch.glb",
+   "nah": "pfeil_bruch_nah.glb",
+   "laenge": 0.7963,
+   "schwerpunkt": 0.578,
+   "masse": 0.0646,
+   "durchmesser": 0.0102,
+   "spannweite": 0.0366,
+   "spitzenlaenge": 0.0843,
+   "einstecktiefe": 0,
+   "spur": null,
+   "dreiecke": [
+    384,
+    3718
+   ],
+   "teile": [
+    "hinten",
+    "vorn"
+   ]
+  },
+  "bolzen_zwerg1": {
+   "datei": "bolzen_zwerg1.glb",
+   "nah": "bolzen_zwerg1_nah.glb",
+   "laenge": 0.36,
+   "schwerpunkt": 0.232,
+   "masse": 0.1418,
+   "durchmesser": 0.016,
+   "spannweite": 0.0415,
+   "spitzenlaenge": 0.095,
+   "einstecktiefe": 0.1,
+   "spur": {
+    "farbe": "#c9b48c",
+    "staerke": 0.4
+   },
+   "dreiecke": [
+    328,
+    2806
+   ],
+   "teile": [
+    "federn",
+    "schaft",
+    "spitze"
+   ]
+  },
+  "bolzen_zwerg3": {
+   "datei": "bolzen_zwerg3.glb",
+   "nah": "bolzen_zwerg3_nah.glb",
+   "laenge": 0.38,
+   "schwerpunkt": 0.245,
+   "masse": 0.418,
+   "durchmesser": 0.0178,
+   "spannweite": 0.0441,
+   "spitzenlaenge": 0.146,
+   "einstecktiefe": 0.08,
+   "spur": {
+    "farbe": "#6ad8ff",
+    "staerke": 0.8
+   },
+   "dreiecke": [
+    384,
+    3894
+   ],
+   "teile": [
+    "federn",
+    "runen",
+    "schaft",
+    "spitze"
+   ]
+  },
+  "pfeil_elb1": {
+   "datei": "pfeil_elb1.glb",
+   "nah": "pfeil_elb1_nah.glb",
+   "laenge": 0.89,
+   "schwerpunkt": 0.519,
+   "masse": 0.0394,
+   "durchmesser": 0.0107,
+   "spannweite": 0.0297,
+   "spitzenlaenge": 0.1,
+   "einstecktiefe": 0.09,
+   "spur": {
+    "farbe": "#cdf5e4",
+    "staerke": 0.7
+   },
+   "dreiecke": [
+    328,
+    3804
+   ],
+   "teile": [
+    "federn",
+    "runen",
+    "schaft",
+    "spitze"
+   ]
+  }
+ }
+}

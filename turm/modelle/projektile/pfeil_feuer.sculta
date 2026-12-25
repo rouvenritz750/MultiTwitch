@@ -1,0 +1,58 @@
+# Grenzwacht – Geschoss „pfeil_feuer“ (Spielfassung). Erzeugt von bau.py, nicht von Hand ändern.
+# Meter, Nocke im Ursprung, Spitze entlang Sculta −Y (GLB +Z).
+# ---------------- Materialien
+def esche(m) = mat(m, "esche", color=(0.8, 0.68, 0.5), roughness=0.55)
+def faser(m) = mat(m, "esche_faser", color=(0.62, 0.49, 0.33), roughness=0.65)
+def leim(m) = mat(m, "leim_gruenspan", color=(0.42, 0.47, 0.33), roughness=0.5)
+def horn(m) = mat(m, "horn", color=(0.8, 0.71, 0.55), roughness=0.28)
+def faden(m) = mat(m, "faden", color=(0.3, 0.24, 0.17), roughness=0.85)
+def kiel(m) = mat(m, "federkiel", color=(0.86, 0.83, 0.74), roughness=0.4)
+def feder_a(m) = mat(m, "feder_grau", color=(0.46, 0.45, 0.42), roughness=0.85, double_sided=true)
+def feder_a2(m) = mat(m, "feder_grau_streif", color=(0.39, 0.38, 0.355), roughness=0.85, double_sided=true)
+def feder_b(m) = mat(m, "feder_grau_dunkel", color=(0.3, 0.29, 0.27), roughness=0.85, double_sided=true)
+def feder_h(m) = mat(m, "feder_rost", color=(0.42, 0.12, 0.045), roughness=0.85, double_sided=true)
+def feder_h2(m) = mat(m, "feder_rost_streif", color=(0.35, 0.095, 0.036), roughness=0.85, double_sided=true)
+def eisen(m) = mat(m, "eisen_geschmiedet", color=(0.36, 0.36, 0.37), metallic=0.85, roughness=0.42)
+def kohle(m) = mat(m, "holz_verkohlt", color=(0.045, 0.034, 0.028), roughness=0.9)
+def pech(m) = mat(m, "stoff_pech", color=(0.05, 0.036, 0.026), roughness=0.42)
+def pech2(m) = mat(m, "stoff_pech_rand", color=(0.12, 0.08, 0.05), roughness=0.7)
+def schnur(m) = mat(m, "schnur_verrusst", color=(0.17, 0.12, 0.075), roughness=0.85)
+def glut(m) = mat(m, "glut", color=(0.6, 0.16, 0.03), roughness=0.8, emissive=(1, 0.34, 0.045))
+def glut2(m) = mat(m, "glut_dunkel", color=(0.4, 0.085, 0.018), roughness=0.85, emissive=(0.88, 0.21, 0.022))
+# ---------------- gemeinsame Makros (Rahmen: Pfeil entlang +Z, Nocke bei z = 0)
+def zufall(i) = abs(sin(i * 12.9898 + 4.1) * 437.58) % 1
+def lage(m) = m | rot(90, 0, 0) | repair(weld_tol=0.000002) | pivot((0, 0, 0))
+# Kantenwinkel fürs ganze Teil (die Vereinigung übernimmt sonst den Winkel des ersten Stücks)
+def lagek(m, winkel) = m | rot(90, 0, 0) | repair(weld_tol=0.000002) | smooth(winkel) | pivot((0, 0, 0))
+# ---------------- Federn: Makros
+_Z0 = 0.026
+_ZL = 0.1700
+_TW = 0.3
+def huelle(t) = min(1, max(0, t) / 0.05 + 0.35) * max(0, 1 - t)**0.5
+def rsch(t) = 0.00405 + 0.00015 * (_Z0 + t * _ZL - 0.02) / 0.182
+def ft(u, v) = u - 0.06 * v * (0.65 + 0.35 * v) * min(1, u / 0.10)
+def fpk(t, v, w, ph) = ((rsch(t) + 0.00125 + v * (0.0156 * huelle(t) + 0.0004)) * cos(ph + _TW * t) - (0.0026 * v * v * sin(pi * min(1, max(0, t))) + w) * sin(ph + _TW * t), (rsch(t) + 0.00125 + v * (0.0156 * huelle(t) + 0.0004)) * sin(ph + _TW * t) + (0.0026 * v * v * sin(pi * min(1, max(0, t))) + w) * cos(ph + _TW * t), _Z0 + t * _ZL)
+def fp(u, v, w, ph) = fpk(ft(u, v), v, w, ph)
+# ---------------- Brandwicklung (z 0.612 … 0.706): bauchiger Umriss
+def rw(z) = 0.0056 + 0.0092 * max(0, sin(pi * (z - 0.612) / 0.094))**0.75
+_nocke = revolve([(0.00000, 0), (0.00428, 0), (0.00514, 0.0065), (0.00433, 0.0199), (0.00000, 0.0199)], segs=6) | esche() | smooth(65)
+_leim = revolve([(0.00000, 0.02), (0.00433, 0.02), (0.00524, 0.6118), (0.00000, 0.6118)], segs=6) | esche() | smooth(65)
+_wickel = revolve([(0.00000, 0.612), (0.00642, 0.612), (0.01338, 0.632), (0.01338, 0.686), (0.00599, 0.706), (0.00000, 0.706)], segs=6) | pech() | smooth(65)
+schaft = lage([_nocke, _leim, _wickel])
+# Glut: drei schmale Reifen, die aus der Wicklung leuchten
+glut = lage([revolve([(0, z), (0.0149, z), (0.0149, z + 0.006), (0, z + 0.006)], segs=6) | glut() | flat() for z in [0.640, 0.656, 0.672]])
+def bk(z, h) = (z, [(h, 0), (0, h), (-h, 0), (0, -h)])
+_spitze = loft([bk(0.7443, 0.0064), bk(0.770, 0.0042), bk(0.7963, 0.0002)]) | eisen() | flat()
+_tuelle = revolve([(0.00000, 0.7062), (0.00578, 0.7062), (0.00535, 0.744), (0.00000, 0.744)], segs=6) | eisen() | smooth(65)
+spitze = lagek([_spitze, _tuelle], 62)
+_FD = 0.0008
+# Spielfassung: je Feder zwei dünne geschlossene Flächen (innen dunkel, außen hell), als loft entlang des Schafts
+def fxy(p) = (p[0], p[1])
+def fahne(ph, va, vb, us) = loft([(_Z0 + t * _ZL, [fxy(fpk(t, va, -_FD / 2, ph)), fxy(fpk(t, vb, -_FD / 2, ph)), fxy(fpk(t, vb, _FD / 2, ph)), fxy(fpk(t, va, _FD / 2, ph))]) for t in us])
+_federn = [fahne(pi / 2 + 0 * pi / 3, 0, 0.445, [0, 0.05, 0.55, 1]) | feder_b() | smooth(60),
+  fahne(pi / 2 + 0 * pi / 3, 0.465, 1, [0, 0.05, 0.55, 1]) | feder_h() | smooth(60),
+  fahne(pi / 2 + 2 * pi / 3, 0, 0.445, [0, 0.05, 0.55, 1]) | feder_b() | smooth(60),
+  fahne(pi / 2 + 2 * pi / 3, 0.465, 1, [0, 0.05, 0.55, 1]) | feder_a() | smooth(60),
+  fahne(pi / 2 + 4 * pi / 3, 0, 0.445, [0, 0.05, 0.55, 1]) | feder_b() | smooth(60),
+  fahne(pi / 2 + 4 * pi / 3, 0.465, 1, [0, 0.05, 0.55, 1]) | feder_a() | smooth(60)]
+federn = lage(_federn)
