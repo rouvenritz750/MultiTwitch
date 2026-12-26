@@ -915,6 +915,90 @@ def stufe1():
                   'Marching Cubes, Reduktion mit Sculta decimate. Mittellanges dunkelblondes Haar, kein Bart.'], teile)
 
 
+_LIPPE = None
+MUNDWINKEL = 10.8   # |Azimut| der Mundwinkel (Grad), aus koerper.glb Runde 25
+
+
+def lippe_tabelle():
+    """Oberkante des Lippenrots (Höhenwinkel um C) über |Azimut|, gemessen an koerper.glb (Teil kopf, Material lippen).
+    Der Schnurrbart endet knapp darüber, Lippen und Mundspalte bleiben frei."""
+    global _LIPPE, MUNDWINKEL
+    if _LIPPE is not None: return _LIPPE
+    b = open(os.path.join(HIER, 'koerper.glb'), 'rb').read()
+    off = 12; js = None; bo = None
+    while off < len(b):
+        ln, typ = struct.unpack_from('<II', b, off)
+        if typ == 0x4E4F534A: js = json.loads(b[off + 8:off + 8 + ln])
+        elif typ == 0x004E4942: bo = off + 8
+        off += 8 + ln
+    CT = {5126: 'f', 5125: 'I', 5123: 'H', 5121: 'B'}; NC = {'SCALAR': 1, 'VEC3': 3}
+    def acc(i):
+        a = js['accessors'][i]; v = js['bufferViews'][a['bufferView']]; n = NC[a['type']]
+        st = bo + v.get('byteOffset', 0) + a.get('byteOffset', 0)
+        return np.array(struct.unpack_from('<' + CT[a['componentType']] * (a['count'] * n), b, st)).reshape(-1, n)
+    mats = [m.get('name') for m in js['materials']]
+    P = []; W = []
+    for node in js['nodes']:
+        if node.get('name') != 'kopf' or 'mesh' not in node: continue
+        t = np.array(node.get('translation', [0, 0, 0]))
+        for p in js['meshes'][node['mesh']]['primitives']:
+            name = mats[p['material']]
+            if name not in ('lippen', 'mundspalte'): continue
+            Q = acc(p['attributes']['POSITION'])[np.unique(acc(p['indices']).ravel().astype(int))] + t
+            (P if name == 'lippen' else W).append(np.c_[Q[:, 0], -Q[:, 2], Q[:, 1]])
+    if not P:
+        _LIPPE = ([0, 6, 8, 10, MUNDWINKEL], [-33.7, -34.3, -34.8, -36.6, -38.0]); return _LIPPE
+    def ae(V):
+        d = V - C; r = np.linalg.norm(d, axis=1)
+        return np.abs((np.degrees(np.arctan2(d[:, 0], -d[:, 1])) + 180) % 360 - 180), np.degrees(np.arcsin(d[:, 2] / r))
+    la, le = ae(np.vstack(P))
+    if W:
+        wa, we = ae(np.vstack(W)); MUNDWINKEL = float(np.percentile(wa, 99.5)) + 0.3
+    A, E = [], []
+    for a0 in np.arange(0, MUNDWINKEL + 0.01, 0.5):
+        m = np.abs(la - a0) < 0.75
+        if m.any(): A.append(a0); E.append(float(le[m].max()))
+    A.append(MUNDWINKEL + 0.5); E.append(min(E) - 1.5)
+    _LIPPE = (A, E)
+    print('  Lippenkante: Mundwinkel %.1f°, Oberkante Mitte %.1f°' % (MUNDWINKEL, E[0]))
+    return _LIPPE
+
+
+def lippe_oben(sa):
+    A, E = lippe_tabelle()
+    return np.interp(sa, A, E)
+
+
+def schnurr_region(a, e):
+    """Grad innerhalb der Schnurrbartfläche: von unter der Nase bis knapp über das Lippenrot."""
+    sa = symm_arr(a)
+    oben = np.interp(sa, [0, 5.5, 8, 11, 14], [-32.5, -32.5, -31.2, -30.2, -30.0])
+    unten = np.where(sa < MUNDWINKEL, lippe_oben(sa) - 0.4, -36.0)   # unter dem Lippenrot schneidet lippen_frei
+    return np.minimum(np.minimum(oben - e, e - unten), 13.5 - sa)
+
+
+def ende_lippe(p, s):
+    """Strähne endet, sobald sie das Lippenrot erreicht (Spitze knapp darüber)."""
+    a, e = winkel(p - C); sa = symm(a)
+    return sa < MUNDWINKEL and e < float(lippe_oben(sa)) + 0.2
+
+
+LIPPEN_BUESCHE = buesche(77, 0.9, 1.0, streu=0.35, a0=-12.0, a1=12.0)
+
+
+def lippen_frei(FF):
+    """Nichts vor Lippen und Mundspalte: Fenster vom Lippenrot bis unter die Unterlippe räumen.
+    Hautnah reicht der Bart bis an das Lippenrot (keine Haut sichtbar), nach außen endet er etwas höher in feinen,
+    runden Büschelspitzen: weiche, schräg auslaufende Haarkante statt einer glatten Schnittfläche."""
+    lippe_tabelle()
+    def g(a, e, X, Y, Z, d):
+        sa = symm_arr(a)
+        schraeg = np.clip((d - 0.0006) / 0.0035, 0, 1) * (1.15 - 0.95 * kontur(a, LIPPEN_BUESCHE))
+        grenze = lippe_oben(sa) + 0.05 + schraeg
+        return np.where((sa < MUNDWINKEL) & (e > -39.2), (grenze - e) * 0.0018, -1.0)
+    schnitt(FF, g, weich=0.0003)
+
+
 def bart(seed, dicke_wange, dicke_kinn, laenge, laenge_kinn, schnurr_dicke, schnurr_laenge, h=0.0011,
          abst_grad=3.6, unordnung=0.15, haengen=0.0, oben=None, unten=None, k_str=0.0008, breite=0.0028, kappe_anteil=0.6, spitze=0.3, sammeln=None):
     """Bart (Wangen, Kiefer, Kinn, Hals) + Schnurrbart als ein Feld (zusammenhängend über die Mundwinkel)."""
@@ -958,6 +1042,11 @@ def bart(seed, dicke_wange, dicke_kinn, laenge, laenge_kinn, schnurr_dicke, schn
             strang_sdf(F, pts, 0.0085, dicke_kinn * 0.45, k=0.004, abst=0.002, wurzel=0.8, spitze=0.45, spitz_aus=0.45,
                        welche='far')
     # Schnurrbart: Polster über der Oberlippe + Härchen von der Mitte nach außen-unten, Spitzen über die Mundwinkel
+    lippe_tabelle()
+    def sb_dicke(a, e, m):
+        th = schnurr_dicke * 0.55 * (1 - 0.35 * np.clip(symm_arr(a) / 12, 0, 1))
+        return -0.003 + (th + 0.003) * smoothstep(-0.3, 0.5, m)
+    kappe(F, sb_dicke, k=0.0012, tief=0.003, kr=0.002, region=schnurr_region, welche='far')
     for sx in (1, -1):
         pp = []
         for t in np.linspace(0, 1, 12):
@@ -968,11 +1057,11 @@ def bart(seed, dicke_wange, dicke_kinn, laenge, laenge_kinn, schnurr_dicke, schn
     for i in range(34):
         t = (i + rr.uniform(0, 1)) / 34
         for sx in (1, -1):
-            a = (sx * (1.5 + 15 * t)) % 360; e = -30.4 - 2.0 * rr.uniform(0, 1) + 0.6 * t
-            ang = 62 - 30 * t + rr.uniform(-8, 8)                # Winkel unter der Waagerechten
+            a = (sx * (0.25 + 15.5 * t)) % 360; e = -31.0 - 1.4 * rr.uniform(0, 1) + 0.6 * t
+            ang = 86 - 52 * t + rr.uniform(-6, 6)                # Winkel unter der Waagerechten (Mitte fast senkrecht)
             dv = np.array([sx * math.cos(math.radians(ang)), -0.15, -math.sin(math.radians(ang))])
-            pts = wachse(a, e, lambda p, n, s, dv=dv: dv, 0.7 * schnurr_laenge * (0.8 + 0.5 * t) * rr.uniform(0.85, 1.1),
-                         lambda s: schnurr_dicke * 0.4, lambda p, s: False, ds=0.001, welche='far', wurzeltiefe=-0.0006,
+            pts = wachse(a, e, lambda p, n, s, dv=dv: dv, schnurr_laenge * (0.8 + 0.5 * t) * rr.uniform(0.85, 1.1),
+                         lambda s: schnurr_dicke * 0.4, ende_lippe, ds=0.001, welche='far', wurzeltiefe=-0.0006,
                          max_frei=lambda s: 0.0015 + s * 0.2)
             strang_sdf(F, pts, 0.0024, schnurr_dicke * 0.32, k=0.0016, abst=0.0012, wurzel=0.6, spitze=0.35,
                        spitz_aus=0.5, welche='far')
@@ -985,6 +1074,7 @@ def bart(seed, dicke_wange, dicke_kinn, laenge, laenge_kinn, schnurr_dicke, schn
             strang_sdf(F, pts, 0.0028, schnurr_dicke * 0.4, k=0.0016, abst=0.0012, wurzel=0.7, spitze=0.4,
                        spitz_aus=0.5, welche='far')
     unter_haut_kappen(F, tief=0.003, welche='far', kr=0.002)
+    lippen_frei(F)
     return F
 
 
@@ -1027,11 +1117,11 @@ def bart_deck(seed, dicke_wange, dicke_kinn, laenge, laenge_kinn, schnurr_dicke,
     for i in range(n_sb):
         t = (i + rr.uniform(0, 1)) / n_sb
         for sx in (1, -1):
-            a = (sx * (1.0 + 15.5 * t)) % 360; e = -30.6 - 1.8 * rr.uniform(0, 1) + 0.5 * t
-            ang = 60 - 28 * t + rr.uniform(-9, 9)
+            a = (sx * (0.15 + 15.9 * t)) % 360; e = -31.0 - 1.6 * rr.uniform(0, 1) + 0.5 * t
+            ang = 86 - 52 * t + rr.uniform(-7, 7)
             dv = np.array([sx * math.cos(math.radians(ang)), -0.2, -math.sin(math.radians(ang))])
-            pts = wachse(a, e, lambda p, n, s, dv=dv: dv, 1.15 * schnurr_laenge * (0.75 + 0.5 * t) * rr.uniform(0.85, 1.1),
-                         lambda s: schnurr_dicke * 0.8, lambda p, s: False, ds=0.0009, welche='far', wurzeltiefe=-0.0004,
+            pts = wachse(a, e, lambda p, n, s, dv=dv: dv, 1.3 * schnurr_laenge * (0.75 + 0.5 * t) * rr.uniform(0.85, 1.1),
+                         lambda s: schnurr_dicke * 0.6, ende_lippe, ds=0.0009, welche='far', wurzeltiefe=-0.0004,
                          max_frei=lambda s: 0.0015 + s * 0.2)
             if len(pts) < 3: continue
             if traeger is not None:
@@ -1048,6 +1138,7 @@ def bart_deck(seed, dicke_wange, dicke_kinn, laenge, laenge_kinn, schnurr_dicke,
         # nur innerhalb Bartmaske + Randzone, nichts unter der Kinnkante frei schwebend
         schnitt(FF, lambda a, e, X, Y, Z, d: np.where(d < 0.004, -bart_region(a, e, oben, unten) - rand - 0.5, -1.0) * 0.0018)
         unter_haut_kappen(FF, tief=0.002, welche='far', kr=0.002)
+        lippen_frei(FF)
     return FD, FS
 
 
