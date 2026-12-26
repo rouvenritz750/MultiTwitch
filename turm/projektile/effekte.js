@@ -411,9 +411,10 @@ void main() { // Bahn rückwärts: ort(s) = P − V·s + ½·A·s², s = 0 (Kopf
   vec4 mv = viewMatrix * vec4(o, 1.0);
   vec3 quer = cross((viewMatrix * vec4(r, 0.0)).xyz, mv.xyz); quer /= max(length(quer), 1e-5);
   float px = 2.0 * -mv.z / (projectionMatrix[1][1] * uHoehePx), p = clamp((seit + s) / leben, 0.0, 1.0);
-  float b0 = i2.w * (0.45 + 1.5 * p), b = max(b0, 1.05 * px);
+  float b0 = i2.w * (0.45 + 1.5 * p), b = max(b0, (i4.y > 0.0 ? 1.7 : 1.05) * px);
   mv.xyz += quer * position.y * 2.0 * b;
-  vFarbe = vec4(i3.rgb, i3.w * mix(1.0, b0 / b, 0.5)); vS = vec3(position.y * 2.0, p, dot(o, vec3(1.1, 0.7, 0.9)));
+  // i4.y > 0: einfache Pfeile bekommen aus der Ferne eine größere Mindestbreite und werden aufgehellt, nah bleibt die Spur zart
+  vFarbe = vec4(i3.rgb, i3.w * mix(1.0, b0 / b, 0.5) * (1.0 + i4.y * smoothstep(1.5, 4.0, b / b0))); vS = vec3(position.y * 2.0, p, dot(o, vec3(1.1, 0.7, 0.9)));
   gl_Position = projectionMatrix * mv;
   ${TIEFE}
 }`;
@@ -571,8 +572,8 @@ const G = 4.9;               // Erdbeschleunigung in Einheiten/s² (1 Einheit = 
 const FEUER_MAX = 40, HAGEL_PLAETZE = 3;
 const ERDE = [0.34, 0.265, 0.175], HOLZ = [0.46, 0.30, 0.16], KLEIDERSTAUB = [0.5, 0.43, 0.34], BLUT = [0.07, 0.013, 0.01], STOFF = [0.15, 0.105, 0.065];
 const SPUR = { // Luftspuren je Geschossart
-  pfeil: { farbe: [0.62, 0.64, 0.68], breite: 0.0085, dicht: 0.2, leben: 0.18 }, krit: { farbe: [1, 0.6, 0.2], breite: 0.014, dicht: 0.6, leben: 0.26 },
-  feuer: { farbe: [1, 0.3, 0.04], breite: 0.013, dicht: 0.3, leben: 0.2 }, elb: { farbe: [0.55, 0.85, 0.62], breite: 0.011, dicht: 0.36, leben: 0.22 }, rune: { farbe: [1, 0.42, 0.1], breite: 0.013, dicht: 0.42, leben: 0.22 },
+  pfeil: { farbe: [0.8, 0.8, 0.78], breite: 0.0085, dicht: 0.2, leben: 0.18, fern: 3.6 }, krit: { farbe: [1, 0.6, 0.2], breite: 0.014, dicht: 0.6, leben: 0.26 },
+  feuer: { farbe: [1, 0.3, 0.04], breite: 0.013, dicht: 0.3, leben: 0.2 }, elb: { farbe: [0.55, 0.85, 0.62], breite: 0.011, dicht: 0.36, leben: 0.22, fern: 1.2 }, rune: { farbe: [1, 0.42, 0.1], breite: 0.013, dicht: 0.42, leben: 0.22 },
 };
 const texturen = {};         // einmal je Auflösung, von allen Instanzen geteilt
 
@@ -836,16 +837,16 @@ export function erzeugeEffekte(szene, opt = {}) {
   function spurenBeginn() { sofort = 0; }
   function spurZeichne(art, px, py, pz, vx, vy, vz, ax, ay, az, dauer, staerke = 1) {
     if (sofort >= spuren.fest || !(dauer > 0)) return;
-    const S = SPUR[art] || SPUR.pfeil, i = sofort++ * spuren.breite; spurStueck(i, px, py, pz, zeit, vx, vy, vz, dauer, ax, ay, az, S.breite, S.farbe, S.dicht * staerke, dauer, 1);
+    const S = SPUR[art] || SPUR.pfeil, i = sofort++ * spuren.breite; spurStueck(i, px, py, pz, zeit, vx, vy, vz, dauer, ax, ay, az, S.breite, S.farbe, S.dicht * staerke, dauer, 1, S.fern);
     spuren.schmutzig(i / spuren.breite);
   }
   function spurenEnde() {
     const a = spuren.daten; for (let n = sofort; n < spuren.festZahl; n++) { a[n * spuren.breite + 16] = 0; spuren.schmutzig(n); }
     spuren.festZahl = sofort; spuren.schluss(zeit);
   }
-  function spurStueck(i, px, py, pz, geb, vx, vy, vz, dauer, ax, ay, az, breite, f, dicht, leben, jetzt) {
+  function spurStueck(i, px, py, pz, geb, vx, vy, vz, dauer, ax, ay, az, breite, f, dicht, leben, jetzt, fern = 0) {
     const a = spuren.daten; a[i] = px; a[i + 1] = py; a[i + 2] = pz; a[i + 3] = geb; a[i + 4] = vx; a[i + 5] = vy; a[i + 6] = vz; a[i + 7] = dauer; a[i + 8] = ax; a[i + 9] = ay; a[i + 10] = az; a[i + 11] = breite;
-    a[i + 12] = f[0]; a[i + 13] = f[1]; a[i + 14] = f[2]; a[i + 15] = dicht; a[i + 16] = leben; a[i + 19] = jetzt;
+    a[i + 12] = f[0]; a[i + 13] = f[1]; a[i + 14] = f[2]; a[i + 15] = dicht; a[i + 16] = leben; a[i + 17] = fern; a[i + 19] = jetzt;
   }
   // Mit Griff: der Rufer meldet nur Orte; die Spur bleibt in der Luft stehen und verblasst
   function spur({ krit: k = false, art = k ? 'krit' : 'pfeil', staerke = 1, farbe } = LEER) {
@@ -856,7 +857,7 @@ export function erzeugeEffekte(szene, opt = {}) {
         if (!hat || zeit < tA) { A.set(ort.x, ort.y, ort.z); tA = zeit; hat = true; i = -1; return; }
         const d = zeit - tA, l = Math.hypot(ort.x - A.x, ort.y - A.y, ort.z - A.z); if (l < 1e-4 || d < 1e-5) return;
         if (i < 0 || gen !== platzGen(i)) { i = spuren.platz(zeit + S.leben); gen = platzGen(i); } // neues Stück ab A
-        spurStueck(i, ort.x, ort.y, ort.z, zeit, (ort.x - A.x) / d, (ort.y - A.y) / d, (ort.z - A.z) / d, d, 0, 0, 0, S.breite, f, S.dicht * staerke, S.leben, 0);
+        spurStueck(i, ort.x, ort.y, ort.z, zeit, (ort.x - A.x) / d, (ort.y - A.y) / d, (ort.z - A.z) / d, d, 0, 0, 0, S.breite, f, S.dicht * staerke, S.leben, 0, S.fern);
         spuren.schmutzig(i / spuren.breite); if (zeit + S.leben > spuren.ende) spuren.ende = zeit + S.leben;
         if (l > 0.3) { A.set(ort.x, ort.y, ort.z); tA = zeit; i = -1; } // Stück abgeschlossen
       },

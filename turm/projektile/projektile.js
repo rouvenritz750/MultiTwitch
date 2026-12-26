@@ -326,6 +326,8 @@ export function erzeugeProjektile(szene, opt = {}) {
   function neuesLeben(f, x, y, z) {
     f.leben++; f.lebt = true; f.x = f.ax = f.sx = x; f.y = f.ay = f.sy = y; f.z = f.az = f.sz = z;
     for (const p of f.stecker) p.weg = p.weg || 0.05;
+    // eben erst auf die neue Stelle abgeschossen: gehört schon zum neuen Leben
+    for (const p of aktiv) if (p.faehrte === f && p.zustand === FLIEGT && p.t === 0 && Math.hypot(p.qx - x, p.qy - y, p.qz - z) < 1) p.leben = f.leben;
   }
   function faehrteLoesen(f) {
     faehrteNach.delete(f.ziel); f.ziel = null;
@@ -436,7 +438,7 @@ export function erzeugeProjektile(szene, opt = {}) {
     else {
       const f = faehrte(ziel); zielPunkt(ziel, v1);
       if ((!f.lebt && lebt(ziel)) || Math.hypot(v1.x - f.x, v1.y - f.y, v1.z - f.z) > 4) neuesLeben(f, v1.x, v1.y, v1.z);
-      p.faehrte = f; p.leben = f.leben; f.fluege++; zx = v1.x; zy = v1.y; zz = v1.z; rad = p.rad = radius(ziel);
+      p.faehrte = f; p.leben = f.leben; f.fluege++; p.qx = v1.x; p.qy = v1.y; p.qz = v1.z; zx = v1.x; zy = v1.y; zz = v1.z; rad = p.rad = radius(ziel);
       if (ziel.geschwindigkeit) { zielTempo(ziel, v2); f.vx = v2.x; f.vy = v2.y; f.vz = v2.z; }
       vx = f.vx; vy = f.vy; vz = f.vz;
       // Streuung am Körper: nicht jeder Pfeil in dieselbe Rippe
@@ -835,15 +837,17 @@ export function erzeugeProjektile(szene, opt = {}) {
 
   const hagelListe = [];
   // ziele (freiwillig): Liste oder Funktion → Liste treffbarer Figuren; Pfeile, die durch eine Figur fallen, bleiben in ihr stecken.
+  // gezielt: Anteil der Pfeile, die mit Vorhalt auf lebende Figuren fallen, die beim Einschlag im Kreis stehen (0 … 1). Es kommt
+  // immer die Figur mit den wenigsten Pfeilen dran, höchstens jeZiel Stück; findet sich keine, streut der Pfeil im Kreis.
   // herkunft (freiwillig): Punkt oder Richtung, aus der die Pfeile kommen; sonst schräg von rechts vorn, so sieht die Spielkamera die Pfeile von der Seite.
-  function hagel({ mitte, radius: r = 1.6, anzahl = 40, dauer = 1.6, art = 'pfeil', stufe = 1, beiEinschlag = null, ziele = null, herkunft = null, ankuendigung = 0.7, steckDauer = 2.4, daten = null }) {
-    art = artVon(art);
+  function hagel({ mitte, radius: r = 1.6, anzahl = 40, dauer = 1.6, art = 'pfeil', stufe = 1, beiEinschlag = null, ziele = null, herkunft = null, ankuendigung = 0.7, steckDauer = 2.4, daten = null, gezielt = 0.6, jeZiel = 4 }) {
+    art = artVon(art); gezielt = klemme(gezielt, 0, 1);
     const g = gruppeFuer(art, stufe), A = ARTEN[art], nr0 = ++nummer;
     const dx = herkunft ? mitte.x - herkunft.x : -0.85, dz = herkunft ? mitte.z - herkunft.z : -0.5, dl = Math.hypot(dx, dz) || 1;
     anzahl = Math.max(1, Math.round(anzahl));
     const H0 = {
       mitte: mitte.clone(), radius: r, t: 0, art, stufe, A, g, beiEinschlag, ziele, steckDauer, daten, naechster: 0, ankuendigung,
-      ende: ankuendigung + dauer + 1, pfeile: [], marke: null, listeZiele: null,
+      ende: ankuendigung + dauer + 1, pfeile: [], marke: null, listeZiele: null, zahl: new Map(), jeZiel,
     };
     // gleichmäßig verteilte Landepunkte (Sonnenblumen-Muster mit Streuung), Reihenfolge gemischt
     const folge = [...Array(anzahl).keys()];
@@ -853,10 +857,11 @@ export function erzeugeProjektile(szene, opt = {}) {
       const i = folge[k], w = i * 2.39996 + streu(nr0, 1000 + i) * 0.5, q = Math.sqrt((i + 0.5) / anzahl) * r * (0.97 + 0.05 * streu(nr0, 2000 + i));
       const ex = mitte.x + Math.cos(w) * q, ez = mitte.z + Math.sin(w) * q, ey = boden(ex, ez);
       // Einschlagrichtung: 31–39° aus der Senkrechten, leicht streuend
-      const nei = 0.61 + 0.07 * streu(nr0, 3000 + i), dreh = Math.atan2(dx / dl, dz / dl) + 0.1 * streu(nr0, 4000 + i);
+      const ziel = Math.floor((k + 1) * gezielt) > Math.floor(k * gezielt), breit = ziel ? 2.2 : 1;      // gezielte breiter, sonst fallen sie als Bündel
+      const nei = 0.61 + 0.07 * breit * streu(nr0, 3000 + i), dreh = Math.atan2(dx / dl, dz / dl) + 0.1 * breit * streu(nr0, 4000 + i);
       const ax = Math.sin(nei) * Math.sin(dreh), ay = -Math.cos(nei), az = Math.sin(nei) * Math.cos(dreh);
       const wann = ankuendigung + dauer * klemme((k + 0.5 + 0.8 * streu(nr0, 5000 + i)) / anzahl, 0, 1);
-      H0.pfeile.push({ i, k, wann, start: wann - FLUGZEIT, ex, ey, ez, flug: FLUGZEIT,
+      H0.pfeile.push({ i, k, gezielt: ziel, ax, ay, az, V, wann, start: wann - FLUGZEIT, ex, ey, ez, flug: FLUGZEIT,
         vx: ax * V, vy: ay * V + A.fall * FLUGZEIT, vz: az * V,
         x: ex - ax * V * FLUGZEIT, y: ey - ay * V * FLUGZEIT - 0.5 * A.fall * FLUGZEIT * FLUGZEIT, z: ez - az * V * FLUGZEIT, da: false });
     }
@@ -865,7 +870,29 @@ export function erzeugeProjektile(szene, opt = {}) {
     hagelListe.push(H0);
     return { get fertig() { return H0.t > H0.ende; }, dauer: H0.ende, abbrechen() { H0.naechster = H0.pfeile.length; H0.t = H0.ende + 1; try { H0.marke?.aus?.(); } catch (e) { melde(e); } } };
   }
-  function hagelSchritt(H0, h) {
+  // Figur für einen gezielten Hagelpfeil: beim Einschlag im Kreis, bisher am seltensten bedacht (bei Gleichstand gewürfelt)
+  function hagelOpfer(H0, a, nr) {
+    const T = a.flug, hoechst = Math.min(H0.jeZiel, 1 + Math.floor(H0.jeZiel * a.k / H0.pfeile.length));      // der erste gleich, die weiteren über die Dauer verteilt
+    let bester = null, note = Infinity; const l = H0.listeZiele; if (!l) return null;
+    for (let i = 0; i < l.length; i++) {
+      const f = l[i]; if (!f.lebt || f.verloren) continue;
+      const n = H0.zahl.get(f.ziel) || 0; if (n >= hoechst) continue;
+      if (Math.hypot(f.sx + f.vx * T - H0.mitte.x, f.sz + f.vz * T - H0.mitte.z) > H0.radius) continue;
+      const w = n + zufall(nr, 40 + i) * 0.9; if (w < note) { note = w; bester = f; }
+    }
+    if (bester) mitzaehlen(H0, bester.ziel);
+    return bester;
+  }
+  // Pfeil auf die Figur lenken: gleiche Fallrichtung wie die anderen, Ankunft im selben Augenblick, nur ein anderer Zielpunkt
+  function hagelLenken(p, a, f) {
+    const T = a.flug, rad = p.rad = radius(f.ziel), gr = rad / 0.07, b = zufall(p.nr, 1) * Math.PI * 2, r = Math.sqrt(zufall(p.nr, 2));
+    p.ox = Math.cos(b) * r * 0.045 * gr - a.ax * rad; p.oy = (0.1 * (zufall(p.nr, 8) - 0.6)) * gr - a.ay * rad; p.oz = Math.sin(b) * r * 0.045 * gr - a.az * rad;
+    const x = f.sx + f.vx * T + p.ox, y = f.sy + f.vy * T + p.oy, z = f.sz + f.vz * T + p.oz;
+    p.x = x - a.ax * a.V * T; p.y = y - a.ay * a.V * T - 0.5 * p.A.fall * T * T; p.z = z - a.az * a.V * T;
+    a.ex = x - p.ox; a.ez = z - p.oz;                          // Schatten dort, wo die Figur dann steht
+    p.faehrte = f; p.leben = f.leben; f.fluege++;
+  }
+  function hagelSchritt(H0, h, k, dt) {
     H0.t += h;
     while (H0.naechster < H0.pfeile.length && H0.pfeile[H0.naechster].start <= H0.t) {
       const a = H0.pfeile[H0.naechster++]; a.da = true;
@@ -876,10 +903,12 @@ export function erzeugeProjektile(szene, opt = {}) {
       const v = Math.hypot(a.vx, a.vy, a.vz); p.fx = a.vx / v; p.fy = a.vy / v; p.fz = a.vz / v;
       p.roll0 = zufall(p.nr, 3) * 6.28; p.einblenden = 0.09; p.alpha = 0;
       setze(p, FLIEGT);
+      const f = a.gezielt ? hagelOpfer(H0, a, p.nr) : null; if (f) hagelLenken(p, a, f);
       if (p.A.brennt) { p.brennt = 99; lage(p); p.feuer = effekt('feuerAn', p.geber, { art: 'pfeil', groesse: 0.8 }) || null; }
-      rest(p, H0.t - a.start, 0, h); p.ruht = 'schritt';       // Bruchteil dieses Teilschritts schon fliegen
+      rest(p, Math.min(h, H0.t - a.start), k, dt); p.ruht = 'schritt';       // Bruchteil dieses Teilschritts schon fliegen
     }
   }
+  const mitzaehlen = (H0, z) => H0.zahl.set(z, (H0.zahl.get(z) || 0) + 1);
   // fällt die Spitze in diesem Schritt durch eine Figur?
   function hagelZiel(p, x0, y0, z0) {
     const liste = p.hagel.listeZiele; if (!liste) return false;
@@ -896,7 +925,7 @@ export function erzeugeProjektile(szene, opt = {}) {
         v1.set(cx + f.x - f.sx, cy + f.y - f.sy, cz + f.z - f.sz); v2.set(p.fx, p.fy, p.fz);
         if (gliedSuchen(f.ziel, v1, v2, null) && fund.luecke > 0.03) continue;
       }
-      p.x = cx; p.y = cy; p.z = cz; p.rad = rad; p.faehrte = f; p.leben = f.leben; f.fluege++;
+      mitzaehlen(p.hagel, f.ziel); p.x = cx; p.y = cy; p.z = cz; p.rad = rad; p.faehrte = f; p.leben = f.leben; f.fluege++;
       trefferFigur(p, f, f.sx, f.sy, f.sz);
       return true;
     }
@@ -943,7 +972,7 @@ export function erzeugeProjektile(szene, opt = {}) {
       for (let k = 0; k < n && meine === ausgabe; k++) {
         const s = k / n;
         for (const f of faehrten) { f.sx = f.ax + (f.x - f.ax) * s; f.sy = f.ay + (f.y - f.ay) * s; f.sz = f.az + (f.z - f.az) * s; }
-        for (const H0 of hagelListe) hagelSchritt(H0, h);
+        for (const H0 of hagelListe) hagelSchritt(H0, h, k, dt);
         // rückwärts: ein freigegebener Platz wird durch einen schon bearbeiteten ersetzt
         for (let i = aktiv.length - 1; i >= 0 && meine === ausgabe; i--) {
           const p = aktiv[i]; if (!p) continue;
@@ -1000,7 +1029,7 @@ export function erzeugeProjektile(szene, opt = {}) {
     if (fxSofort) effekt('spurenEnde');
     inUpdate = false;
   }
-  const SPURZEIT = 0.09, SPURZEIT_KRIT = 0.2, SPURZEIT_HAGEL = 0.15;
+  const SPURZEIT = 0.17, SPURZEIT_KRIT = 0.2, SPURZEIT_HAGEL = 0.15;
   function spur(p, dt) {
     if (!fx.spurZeichne) {             // Spur über Griffe: ein Punkt je Bild
       if (p.zustand !== FLIEGT) { if (p.griff) { try { p.griff.aus?.(); } catch (e) { melde(e); } p.griff = null; } return; }
@@ -1015,7 +1044,7 @@ export function erzeugeProjektile(szene, opt = {}) {
     if (dauer < 0.004) return;
     // Schaftmitte statt Spitze, damit die Spur aus dem Pfeil herauskommt
     const m = p.L * 0.55, art = p.kritisch ? 'krit' : p.A.spur3 && p.stufe >= 3 ? p.A.spur3 : p.A.spur;
-    try { fx.spurZeichne(art, p.x - p.fx * m, p.y - p.fy * m, p.z - p.fz * m, p.vx, p.vy, p.vz, p.ax, p.ay, p.az, dauer, st * p.alpha * (p.hagel ? 2 : 1.2)); } catch (e) { melde(e); }
+    try { fx.spurZeichne(art, p.x - p.fx * m, p.y - p.fy * m, p.z - p.fz * m, p.vx, p.vy, p.vz, p.ax, p.ay, p.az, dauer, st * p.alpha * (p.hagel ? 0.5 : 1.2)); } catch (e) { melde(e); }
   }
 
   /* ---------- Verwaltung ---------- */
