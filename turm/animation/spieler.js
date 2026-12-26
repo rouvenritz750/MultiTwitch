@@ -6,6 +6,7 @@
 //   sp.auf('loslassen', () => { const { ort, spitze, richtung } = sp.pfeilLage(); … });
 //   sp.treffer({ richtung: flugrichtung, staerke: 1 });    // Vector3 (Welt, Flugrichtung) oder Grad (0 = Treffer von vorn)
 //   sp.sterbe({ richtung });                               // wählt die passende Todesvariante
+//   (Dreht sich das Objekt auf der Stelle, bleiben die Füße stehen und setzen in kleinen Schritten um; umsetzen: false schaltet das ab.)
 //   sp.aktualisiere(dt, strecke);                          // strecke (Meter im Modellmaß) für Gehen/Laufen ohne Rutschen
 //
 // Clip: { name, titel, dauer (s), schleife, meterProZyklus?, ereignisse:[{name, phase, genau?}], pose(phase, opt) } – reine Funktion,
@@ -15,6 +16,8 @@ import * as THREE from 'three';
 import { Haltung, klemme, weich, frakt, drehX, drehY, drehZ, GRAD } from './ik.js';
 
 const V = THREE.Vector3, Q = THREE.Quaternion, EINS = new Q();
+const winkel = x => Math.atan2(Math.sin(x), Math.cos(x)), SCHRITT = 0.24, NACHLAUF = 0.7;
+// SCHRITT: Dauer eines Umsetzschritts beim Drehen auf der Stelle (s) · NACHLAUF: Zeit, in der beim Tod der Beckenversatz zur alten Haltung ausklingt (s)
 
 export function mischePosen(a, b, t) {
   if (t <= 0) return a; if (t >= 1) return b;
@@ -35,8 +38,16 @@ function beineLoesen(rig, pose) {
   return pose;
 }
 
+// Pose um z Meter nach vorn (und x zur Seite) versetzen, samt Füßen
+function schiebe(p, z, x = 0) {
+  const n = { ...p, wurzel: [p.wurzel[0] + x, p.wurzel[1], p.wurzel[2] + z] };
+  if (p.fuesse) { n.fuesse = {}; for (const s of ['l', 'r']) { const f = p.fuesse[s]; n.fuesse[s] = { ...f, p: f.p.clone().add(new V(x, 0, z)) }; } }
+  return n;
+}
+
 export class Spieler {
-  constructor(figur, clips, { versatz = 0, streuung = 0, nachschwingen = null } = {}) {
+  constructor(figur, clips, { versatz = 0, streuung = 0, nachschwingen = null, umsetzen = true } = {}) {
+    this.umsetzen = umsetzen; this.stand = null;                            // stand: Richtung, in der jeder Fuß in der Welt steht
     this.figur = figur; this.clips = clips; this.versatz = versatz; this.tempo = 1; this.eigentempo = 1 + streuung * (frakt(versatz * 7.13) * 2 - 1);
     this.name = null; this.phase = 0; this.zeit = 0; this.alt = null; this.blende = 1; this.dauerBlende = 0; this.danach = null; this.fertig = false;
     this.ziel = { hoehe: 0, seite: 0 }; this.zielIst = { hoehe: 0, seite: 0 }; this.hoerer = {}; this.stoss = []; this.tot = false; this.zusatz = {}; // zusatz: weitere Angaben für pose(phase, opt)
@@ -58,6 +69,7 @@ export class Spieler {
   // Rückgabe: zurückgelegte Meter dieses Schritts (Modellmaß), falls der Clip läuft
   aktualisiere(dt, strecke = null) {
     const c = this.clip; if (!c) return 0;
+    this._umsetzen(dt, c);
     const t = dt * this.tempo; let dp = t * this.eigentempo / c.dauer, m = 0;
     if (c.meterProZyklus) { if (strecke != null) dp = strecke / c.meterProZyklus; m = dp * c.meterProZyklus; }
     const f = 1 - Math.exp(-dt * 9); for (const k of ['hoehe', 'seite']) this.zielIst[k] += (this.ziel[k] - this.zielIst[k]) * f;
@@ -68,9 +80,13 @@ export class Spieler {
     else if (this.phase >= 1) { this.phase = 1; if (!this.fertig) { this.fertig = true; this._melde('ende', { clip: this.name, phase: 1 }); if (this.danach) this.spiele(this.danach, { blende: 0.2 }); } }
     if (this.alt) {
       this.blende += dt / Math.max(1e-3, this.dauerBlende); if (this.blende >= 1) { this.blende = 1; this.alt = null; }
-      else if (this.alt.name) { const a = this.clips[this.alt.name]; this.alt.phase += t / a.dauer; this.alt.phase = a.schleife ? frakt(this.alt.phase) : Math.min(1, this.alt.phase); }
+      else {
+        const x = this.alt, a = this.clips[x.name], los = a?.phasen?.loslassen; if (x.tempo) x.weg += t * this.eigentempo * x.tempo;
+        if (los && x.phase < los) x.phase = Math.max(0, x.phase - 1.3 * t / a.dauer);   // abgebrochener Schuss: Bogen rückwärts absetzen, sonst löst er im Überblenden
+        else if (a) { x.phase += x.tempo ? t * this.eigentempo * x.tempo / a.meterProZyklus : t / a.dauer; x.phase = a.schleife ? frakt(x.phase) : Math.min(1, x.phase); }
+      }
     }
-    this.zeit += t; for (const s of this.stoss) s.t += t; this.stoss = this.stoss.filter(s => s.t < 0.45);
+    if (this.nachlauf) this.nachlauf.t += t; this.zeit += t; for (const s of this.stoss) s.t += t; this.stoss = this.stoss.filter(s => s.t < 0.45);
     this._stelle(); this.nachschwingen?.update(dt);
     return m;
   }
@@ -80,17 +96,41 @@ export class Spieler {
     l.sort((a, b) => a[0] - b[0]);
     for (const [, e] of l) {
       if (e.genau) { const alt = this.phase; this.phase = e.phase - 1e-5; this._stelle(); this.phase = alt; }
-      this._melde(e.name, { ...e, clip: this.name, phase: e.phase });
+      const vorher = this.phase; this.phase = e.phase; this._melde(e.name, { ...e, clip: this.name, phase: e.phase });
       if (this.clip !== c) return;
+      this.phase = vorher;
     }
   }
   _pose() {
     const rig = this.figur.rig, opt = { rig, ziel: this.zielIst, zeit: this.zeit, ...this.zusatz }, c = this.clip;
     let p = c.pose(this.phase, opt);
-    if (this.alt) { const w = weich(0, 1, this.blende), a = this.alt.pose || this.clips[this.alt.name].pose(this.alt.phase, opt); p = mischePosen(a, p, w); }
+    if (this.nachlauf) { const n = this.nachlauf, f = 1 - weich(0, 1, n.t / NACHLAUF); if (f > 0) p = schiebe(p, n.z * f, n.x * f); else this.nachlauf = null; }
+    if (this.alt) { const w = weich(0, 1, this.blende), a = this.alt.pose || this.clips[this.alt.name].pose(this.alt.phase, opt); p = mischePosen(this.alt.weg ? schiebe(a, this.alt.weg) : a, p, w); }
+    if (this.stand && p.fuesse) p = this._fussDrehung(p);
     if (this.stoss.length) p = this._stoesse(p);
     if (p.neuLoesen && p.fuesse) beineLoesen(rig, p);
     return p;
+  }
+  // Drehen auf der Stelle: Füße behalten ihre Weltrichtung, bis der Unterschied zu groß wird, dann setzt einer nach dem anderen um
+  _umsetzen(dt, c) {
+    if (!this.umsetzen || dt <= 0) return; const o = this.figur.objekt; o.updateWorldMatrix(true, false);
+    const m = o.matrixWorld.elements, g = Math.atan2(m[8], m[10]); let s = this.stand;
+    if (!s || this.tot || Math.abs(winkel(g - s.g)) > 1) { this.stand = { g, v: 0, an: null, t: 0, von: 0, l: g, r: g }; return; }
+    s.v += (winkel(g - s.g) / dt - s.v) * (1 - Math.exp(-dt * 20)); s.g = g;
+    if (c.meterProZyklus) { const f = Math.exp(-dt * 12); s.an = null; for (const b of ['l', 'r']) s[b] = g - winkel(g - s[b]) * f; return; }
+    if (s.an) { s.t = Math.min(1, s.t + dt / SCHRITT); s[s.an] = s.von + winkel(g + klemme(s.v * 0.12, -0.35, 0.35) - s.von) * weich(0, 1, s.t); if (s.t >= 1) s.an = null; }
+    else {
+      const l = Math.abs(winkel(g - s.l)), r = Math.abs(winkel(g - s.r)), b = Math.abs(l - r) < 0.02 ? (winkel(g - s.l) > 0 ? 'l' : 'r') : l > r ? 'l' : 'r';
+      if (Math.max(l, r) > (Math.abs(s.v) > 0.25 ? 0.20 : 0.05)) { s.an = b; s.t = 0; s.von = s[b]; }
+    }
+  }
+  _fussDrehung(p) {
+    const s = this.stand, fuesse = {}; let um = false;
+    for (const b of ['l', 'r']) {
+      const f = p.fuesse[b], d = klemme(winkel(s[b] - s.g), -0.95, 0.95), hub = s.an === b ? Math.sin(Math.PI * s.t) : 0; if (Math.abs(d) < 1e-3 && !hub) { fuesse[b] = f; continue; }
+      const q = drehY(d / GRAD); um = true; fuesse[b] = { ...f, p: f.p.clone().applyQuaternion(q).add(new V(0, hub * 0.05, 0)), q: q.clone().multiply(f.q).multiply(drehX(hub * 9)), pol: f.pol.clone().applyQuaternion(q) };
+    }
+    return um ? { ...p, fuesse, neuLoesen: true } : p;
   }
   // Trefferzucken: Rumpf und Kopf geben in Schlagrichtung nach (steiler Anstieg, weiches Zurückfedern)
   _stoesse(p) {
@@ -104,7 +144,7 @@ export class Spieler {
   _stelle() { this.letzte = this._pose(); this.figur.anwenden(this.letzte); }
   // Standbild: Clip an fester Phase, Nachschwingen eingependelt (für Vorschau und Prüfbilder, wiederholbar)
   setzePhase(name, phase, einschwingen = 1.0) {
-    const c = this.clips[name]; this.name = name; this.alt = null; this.blende = 1; this.stoss = []; Object.assign(this.zielIst, this.ziel);
+    const c = this.clips[name]; this.name = name; this.alt = null; this.blende = 1; this.stoss = []; this.stand = null; this.nachlauf = null; Object.assign(this.zielIst, this.ziel);
     const N = this.nachschwingen, n = N ? Math.round(einschwingen * 60) : 0, ph = p => c.schleife ? frakt(p) : klemme(p);
     for (let i = n; i >= 0; i--) { this.phase = ph(phase - i / 60 / c.dauer); this.zeit = this.phase * c.dauer; this._stelle(); if (N) { if (i === n) N.zuruecksetzen(); N.update(1 / 60); } }
     this.phase = phase; return this;
@@ -145,6 +185,11 @@ export class Spieler {
     const c = this.clip, abstand = n => { const x = Math.abs(frakt(this.phase - (this.clips[n].laufphase || 0))); return Math.min(x, 1 - x); };
     const passend = v.includes(variante) ? variante : c?.meterProZyklus && v.every(n => this.clips[n].laufphase != null) ? v.reduce((a, b) => abstand(b) < abstand(a) ? b : a)
       : v.find(n => (this.clips[n].faellt || 1) * d.z > 0) || v[0]; this.spiele(passend, { blende: 0.12, ab: 0 });
+    if (!this.alt) return;
+    // Becken läuft stetig weiter: alte Haltung gleitet mit dem Lauftempo mit, ihr Versatz zum Todesclip klingt langsam aus statt in der kurzen Blende
+    if (tempo && (this.alt.pose || c.meterProZyklus)) Object.assign(this.alt, { tempo, weg: 0 });
+    const opt = { rig: this.figur.rig, ziel: this.zielIst, zeit: this.zeit, ...this.zusatz }, a = (this.alt.pose || c.pose(this.alt.phase, opt)).wurzel, b = this.clips[passend].pose(0, opt).wurzel;
+    this.nachlauf = { t: 0, x: a[0] - b[0], z: a[2] - b[2] };
   }
-  belebe(name) { this.tot = false; this.zusatz = {}; this.stoss = []; this.alt = null; this.name = null; if (name) this.spiele(name, { blende: 0 }); }
+  belebe(name) { this.tot = false; this.zusatz = {}; this.stoss = []; this.stand = null; this.nachlauf = null; this.alt = null; this.name = null; if (name) this.spiele(name, { blende: 0 }); }
 }

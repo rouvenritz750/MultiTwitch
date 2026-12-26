@@ -126,7 +126,8 @@ export function gewichter(rig) {
     const st = (t, k) => klemme(t * 3 - k);
     // Schulteranteil 0…1 (Mitte an der Achselebene; oben breiter als in der Achsel)
     // unterhalb der Achsel wandert die Grenze nach außen, damit Flanke und Hüfte nie am Arm hängen
-    const schulter = pt => { const b = 0.036 + 0.026 * weich(o.y - 0.12, o.y + 0.02, pt.y); return weich(-b, b, eS(pt) - 0.55 * Math.max(0, o.y - 0.135 - pt.y)); };
+    // weite > 1: breiterer Übergang für Überwürfe, die weiter vom Gelenk entfernt liegen (sonst stülpen sie sich vorn an der Schulter um)
+    const schulter = (pt, weite = 1) => { const b = (0.036 + 0.026 * weich(o.y - 0.12, o.y + 0.02, pt.y)) * weite; return weich(-b, b, eS(pt) - 0.55 * Math.max(0, o.y - 0.135 - pt.y)); };
     arm[s] = { schulter,
       kette(G, pt, rest, tS, weit) {
         const a1 = st(tS, 0), a2 = st(tS, 1), a3 = st(tS, 2);
@@ -193,7 +194,7 @@ export function gewichter(rig) {
     const [art, s] = kette;
     if (art === 'rumpf') rumpf(G, pt, 1);
     else if (art === 'oberkoerper' || art === 'cape') {
-      const l = arm.l.schulter(pt), r = arm.r.schulter(pt);
+      const weite = art === 'cape' ? 2.5 : 1, l = arm.l.schulter(pt, weite), r = arm.r.schulter(pt, weite);
       rumpf(G, pt, 1 - klemme(l * 3) - klemme(r * 3), art === 'cape');
       arm.l.kette(G, pt, 1, l, 'schulter'); arm.r.kette(G, pt, 1, r, 'schulter');
     } else if (art === 'becken') {
@@ -257,11 +258,18 @@ function verdeckt(name, alle) {
 // Unterkleidung, die unter einem Überwurf liegt, wird dort leicht eingezogen, damit sie beim Bewegen nicht durchsticht.
 const EINZUG = [
   { wenn: 'rumpf_gugel', teile: /^(rumpf_wams|oberarm_._aermel)$/, tiefe: 0.011, y: [1.17, 1.27] },
-  { wenn: 'rumpf_umhang', teile: /^oberarm_._(schulter|kette)$/, tiefe: 0.005, y: [1.34, 1.40] },
-  { wenn: 'rumpf_umhang', teile: /^(rumpf_gambeson|rumpf_aketon|hals_gambeson|hals_aketon|oberarm_._aermel|oberarm_._aermel_naehte)$/, tiefe: 0.012, y: [1.36, 1.44], x: [0.11, 0.15] },
+  { wenn: 'rumpf_umhang', teile: /^oberarm_._(schulter|kette)$/, tiefe: 0.011, y: [1.34, 1.40] },
+  { wenn: 'rumpf_umhang', teile: /^(rumpf_gambeson|rumpf_aketon|hals_gambeson|hals_aketon|oberarm_._aermel|oberarm_._aermel_naehte)$/, tiefe: 0.017, y: [1.33, 1.40], x: [0.065, 0.105] },
 ];
 // Umhang über Schulterstücken: rund um das Schultergelenk etwas weiter
 const WEITE = { wenn: 'oberarm_l_schulter', teile: /^rumpf_umhang(_saum)?$/, um: 0.010 };
+// Doppellagiger Stoff (Umhang, Gugel): halbe Stoffstärke = halber Abstand zur gegenüberliegenden Lage (Median aus Stichproben).
+// Gewichte werden an der Mittelfläche berechnet, damit Innen- und Außenlage gleich laufen und sich in Falten nicht durchdringen.
+function halbeStaerke(geos) {
+  const l = []; for (const g of geos) { const P = g.attributes.position.array, N = g.attributes.normal.array, n = P.length / 3, st = Math.max(1, Math.floor(n / 80));
+    for (let a = 0; a < n; a += st) { let b = 1; for (let i = 0; i < n; i++) { if (N[a * 3] * N[i * 3] + N[a * 3 + 1] * N[i * 3 + 1] + N[a * 3 + 2] * N[i * 3 + 2] > -0.8) continue; const d = Math.hypot(P[a * 3] - P[i * 3], P[a * 3 + 1] - P[i * 3 + 1], P[a * 3 + 2] - P[i * 3 + 2]); if (d < b) b = d; } if (b < 0.03) l.push(b); } }
+  l.sort((a, b) => a - b); return l.length ? l[l.length >> 1] / 2 : 0;
+}
 // ------------------------------------------------------------------ Oberflächen
 // Klassen: haut (weicher Schimmer), auge (klarer Lack), stoff, stoff2 (beidseitig: Umhang, Haar, Federn), fest (Leder, Holz, Metall)
 function klasse(m, name) {
@@ -416,7 +424,7 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
     // Schulterstück: unter einem Umhang bekommt es dessen Gewichte (Geschübe geben nach, nichts sticht durch), sonst starr
     schulterstueck: (pt, GL, s) => mitUmhang ? G(['cape'], pt, GL) : [['schulter2_' + s, 1]],
     // Köchergurt: hinten fest am Rücken (hält den Köcher), vorn mit Brust und Schulter
-    gurt: (pt, GL) => { const f = weich(-0.03, 0.05, pt.z), r = G(['oberkoerper'], pt, GL).map(([n, w]) => [n, w * f]); for (const [n, w] of G(['rumpf'], pt, GL)) r.push([n, w * (1 - f)]); return r; },
+    gurt: (pt, GL) => { const f = weich(-0.03, 0.05, pt.z), r = G([alle.rumpf_gugel ? 'cape' : 'oberkoerper'], pt, GL).map(([n, w]) => [n, w * f]); for (const [n, w] of G(['rumpf'], pt, GL)) r.push([n, w * (1 - f)]); return r; },
     augen: pt => [['auge_' + (pt.x > 0 ? 'l' : 'r'), 1]],
     busch: pt => { const f = federn.busch, t = (f.z0 - pt.z) / (f.z0 - f.z1), r = []; lerpKette(r, ['kopf', 'busch1', 'busch2', 'busch3'], klemme((t - 0.02) / 0.28) + klemme((t - 0.3) / 0.27) + klemme((t - 0.57) / 0.27)); return r; },
     zipfel: pt => { const q = federn.zipfel.punkte, r = [], a = q[0].y, l = q[0].y - q[3].y, t = (a - pt.y) / l; lerpKette(r, ['brust', 'zipfel1', 'zipfel2', 'zipfel3'], klemme((t + 0.12) / 0.2) + klemme((t - 0.22) / 0.24) + klemme((t - 0.55) / 0.24)); return r; },
@@ -445,6 +453,7 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
     let k = ketteFuer(name), fest = null;
     if (k && k.block) { const b = box(punkte(name)), c = b.getCenter(new V()); c.y = b.max.y; const grund = alle.becken_tasche && /^becken_tasche/.test(name) ? box(punkte('becken_tasche')) : b; grund.getCenter(c); c.y = grund.max.y - 0.03; fest = G(k.block, c, []).map(x => [...x]); }
     const ein = EINZUG.filter(z => alle[z.wenn] && z.teile.test(name)), weite = !!alle[WEITE.wenn] && WEITE.teile.test(name), von = Object.fromEntries(Object.entries(eimer).map(([c, e]) => [c, e.n]));
+    const halb = /^rumpf_(umhang|gugel)$/.test(name) ? halbeStaerke(alle[name].map(x => x.geo)) : 0; if (halb) info.stoffstaerke = +(halb * 2000).toFixed(1);
     for (const { geo, mat } of alle[name]) {
       const kl = klasse(mat, name), e = eimer[kl] ||= { pos: [], nor: [], far: [], pbr: [], ski: [], skw: [], ix: [], n: 0 };
       if (!geo.attributes.normal) geo.computeVertexNormals();
@@ -453,8 +462,9 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
         const i = ix[a];
         if (neuIx[i] < 0) {
           neuIx[i] = e.n++;
-          pt.fromBufferAttribute(P, i);
-          let px = pt.x, py = pt.y, pz = pt.z; for (const z of ein) { const d = z.tiefe * weich(z.y[0], z.y[1], pt.y) * (z.x ? weich(z.x[0], z.x[1], Math.abs(pt.x)) : 1); px -= N.getX(i) * d; py -= N.getY(i) * d; pz -= N.getZ(i) * d; }
+          pt.fromBufferAttribute(P, i); let px = pt.x, py = pt.y, pz = pt.z;
+          if (halb) pt.set(px - N.getX(i) * halb, py - N.getY(i) * halb, pz - N.getZ(i) * halb);
+          for (const z of ein) { const d = z.tiefe * weich(z.y[0], z.y[1], pt.y) * (z.x ? weich(z.x[0], z.x[1], Math.abs(pt.x)) : 1); px -= N.getX(i) * d; py -= N.getY(i) * d; pz -= N.getZ(i) * d; }
           if (weite) { const o = rig.p[pt.x > 0 ? 'oberarm_l' : 'oberarm_r'], d = rig.arm[pt.x > 0 ? 'l' : 'r'].d1; ab.subVectors(pt, o); ab.addScaledVector(d, -Math.max(0, ab.dot(d))); const w = WEITE.um * weich(0.09, 0.15, Math.abs(pt.x)) * weich(0.20, 0.13, ab.length()); ab.normalize(); px += ab.x * w; py += ab.y * w; pz += ab.z * w; }
           e.pos.push(px, py, pz); e.nor.push(N.getX(i), N.getY(i), N.getZ(i));
           e.far.push(mat.farbe[0], mat.farbe[1], mat.farbe[2]); e.pbr.push(mat.metall, mat.rauheit);

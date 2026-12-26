@@ -45,12 +45,12 @@ function bogenLage(rig, G, T, kipp = 0, dreh = HANDDREH) {
 }
 // Rechte Hand: Fingerhaltungen (Grad je Glied) und Lage des Hakens (Sehne in den Fingern) relativ zur Hand
 export const FINGER_R = {
-  haken: { zeige: [12, 72, 44], mittel: [20, 74, 42], ring: [22, 74, 42], klein: [34, 66, 40], daumen: [10, 12, 30] },
+  haken: { zeige: [12, 72, 44], mittel: [20, 74, 42], ring: [22, 74, 42], klein: [34, 66, 40], daumen: [12, 26, 48, -36] },
   los: { zeige: [4, 18, 12], mittel: [6, 22, 14], ring: [10, 26, 16], klein: [16, 30, 18], daumen: [4, 8, 14] },
-  locker: { zeige: [16, 24, 16], mittel: [20, 28, 18], ring: [24, 32, 20], klein: [28, 34, 22], daumen: [8, 10, 16] },
+  locker: { zeige: [16, 24, 16, -15], mittel: [20, 28, 18, -3], ring: [24, 32, 20, 3], klein: [28, 34, 22, 10], daumen: [8, 10, 16] },
   faust: { zeige: [62, 88, 48], mittel: [66, 90, 50], ring: [68, 90, 50], klein: [70, 88, 48], daumen: [28, 30, 42] },
 };
-const mischFinger = (a, b, t) => Object.fromEntries(Object.keys(a).map(k => [k, a[k].map((x, i) => misch(x, b[k][i], t))]));
+const mischFinger = (a, b, t) => Object.fromEntries(Object.keys(a).map(k => [k, [0, 1, 2, 3].map(i => misch(a[k][i] || 0, b[k][i] || 0, t))]));
 const hakenCache = new WeakMap();
 function haken(rig) {                                                       // in Ruhelage der Hand (Drehung 0), Handgelenk im Ursprung
   let c = hakenCache.get(rig); if (c) return c;
@@ -213,13 +213,13 @@ const GF = {                                                                // j
   hoch: kurve([[0, 0], [0.565, 0], [0.60, 0.003], [0.66, 0.033], [0.72, 0.058], [0.80, 0.058], [0.89, 0.034], [0.97, 0.008]], 1),
   zehen: kurve([[0, -6], [0.10, 0], [0.34, 0], [0.50, -18], [0.615, -45], [0.70, -36], [0.82, -4], [0.95, -8]], 1),
 };
-const GEH_VORN = 0.462;
+const GEH_VORN = 0.472;
 const gehZ = p => { p = frakt(p); if (p <= GEH.stand) return GEH_VORN - GEH.meter * p; // im Stand genau so schnell nach hinten, wie der Boden läuft
   const u = (p - GEH.stand) / (1 - GEH.stand), a = GEH_VORN - GEH.meter * GEH.stand, m = -GEH.meter * (1 - GEH.stand), u2 = u * u, u3 = u2 * u;
   return (2 * u3 - 3 * u2 + 1) * a + (u3 - 2 * u2 + u) * m + (3 * u2 - 2 * u3) * GEH_VORN + (u3 - u2) * m; };
 function gehenPose(phase, { rig }) {
   const h = new Haltung(rig), c = (p, d = 0) => Math.cos(2 * Math.PI * (p - d)), sch = c(phase, 0.02);
-  h.versetze(0.020 * c(phase, 0.30), -0.021 - 0.021 * c(2 * phase, 0.07), 0.006 * c(2 * phase, 0.85));
+  h.versetze(0.020 * c(phase, 0.30), -0.0265 - 0.0185 * c(2 * phase, 0.07), 0.006 * c(2 * phase, 0.85));
   h.setze('becken', drehung(2.5, -7 * sch, 3.2 * c(phase, 0.26)));
   h.setzeWelt('rumpf', drehung(3.5, -1 * sch, 1.2 * c(phase, 0.26)));
   h.setzeWelt('brust', drehung(4 + c(2 * phase, 0.2) * 0.8, 6 * sch, -0.8 * c(phase, 0.26)));
