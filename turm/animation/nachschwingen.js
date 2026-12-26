@@ -83,6 +83,8 @@ function umhangNetz(punkte, f) {
     for (let i = 0; i <= R; i++) {
       const y = oben + (saum - oben) * i / R, x = xBei(y), yz = Math.max(y, saum + 0.012); let r = [];
       for (let w = 0.014; r.length < 6 && w < 0.1; w *= 1.5) r = hinten.filter(q => Math.abs(q.y - yz) < w && Math.abs(q.x - x) < w);
+      // ausgedünnte Spielfassung: liegt kein Tuchpunkt in der Suchweite, gelten die vier nächsten
+      if (!r.length) r = hinten.map(q => [Math.hypot(q.x - x, q.y - yz), q]).sort((m, n) => m[0] - n[0]).slice(0, 4).map(q => q[1]);
       const z = r.map(q => q.z); ruhe.set([x, y, (Math.min(...z) + Math.max(...z)) / 2], (i * S + j) * 3);
     }
   }
