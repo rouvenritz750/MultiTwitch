@@ -55,7 +55,7 @@ def kettenaermel(W, name='kette', s_end_rel=-0.035, d=0.006, ds=0.0036):
 
 
 
-def kettenrock(W, z_top=1.07, z_hem=0.70, d=0.010, ds=0.0037, name='kette'):
+def kettenrock(W, z_top=1.07, z_hem=0.70, d=0.010, ds=0.0037, name='kette', oben_c=1.013):
     """Kettenhemd-Unterteil (Hüfte bis Oberschenkel), nur an den Seiten mit feinem Geflecht,
     vorn/hinten (unter dem Wappenrock) glatt und grob."""
     TRk = mess.tris('becken', 'oberschenkel_l', 'oberschenkel_r', 'rumpf')
@@ -82,7 +82,9 @@ def kettenrock(W, z_top=1.07, z_hem=0.70, d=0.010, ds=0.0037, name='kette'):
         P = np.zeros(Rr.shape + (3,))
         P[..., 0] = Rr * np.cos(TH); P[..., 1] = YC + Rr * np.sin(TH); P[..., 2] = Z
         V, F = werk.platte(P[::-1].copy(), 0.0022, relief=(ring_hoehe(TH * rm, Z)[::-1].copy() if fein else None))
-        emit("becken_%s_%s = " % (name, nm) + fac(V, F) + " | " + MAT['kette'] + " | smooth(70)")
+        kk_ = 0.047; nn_ = np.hypot(1.0, kk_)
+        cut_ = " | bisect(normal=(0,%.5f,%.5f), offset=%.5f)" % (-kk_ / nn_, 1 / nn_, (oben_c - kk_ * YC) / nn_) if oben_c else ""
+        emit("becken_%s_%s = " % (name, nm) + fac(V, F) + cut_ + " | " + MAT['kette'] + " | smooth(70)")
         out[nm] = P
     return out
 
@@ -150,6 +152,8 @@ def wappenrock(wolken, name='wappenrock', mat_='wappen', breite=0.165, z_saum=0.
             Y[i] = np.array(yy)
         # fällt: kumulatives Maximum nach unten (Stoff hängt von der Brust/Gesäß), weich
         Y = Y + 0.011
+        # Stufen der Hülle (Rollrand der Brustplatte) schon zwei Reihen darüber überbrücken
+        for _ in range(2): Y = np.maximum(Y, np.vstack([Y[1:], Y[-1:]]))
         Yc = np.maximum.accumulate(Y, axis=0)
         frei = Yc - Y
         Yc = mess.gauss1(mess.gauss1(Yc, 3, 0, False), 1.5, 1, False)

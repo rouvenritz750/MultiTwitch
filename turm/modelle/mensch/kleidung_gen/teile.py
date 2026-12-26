@@ -3,7 +3,7 @@ import sys
 from lib import *
 import lib, re
 
-def wams_oben(name='wams', off0=0.008, offa0=0.008, falt=1.0, bausch=1.0, stepp_t=None, stepp_a=None, aermel='aermel', hals=(0.083, 0.075), p='', z0=0.965, aermel_weite=0.005, unter_guertel=True, aermel_kuerzer=0.016, hemd=True, kappe_z=None):
+def wams_oben(name='wams', off0=0.008, offa0=0.008, falt=1.0, bausch=1.0, stepp_t=None, stepp_a=None, aermel='aermel', hals=(0.083, 0.075), p='', z0=0.965, aermel_weite=0.005, unter_guertel=True, aermel_kuerzer=0.016, hemd=True, kappe_z=None, saum_ebene=None):
     """Rumpf + Ärmel als glattes SDF-Stück, in Knochenteile geschnitten. Gibt Karten zurück."""
     global rng
     rng = lib.rng
@@ -101,6 +101,10 @@ def wams_oben(name='wams', off0=0.008, offa0=0.008, falt=1.0, bausch=1.0, stepp_
     cSr, nSr = cS * [-1, 1, 1], nS * [-1, 1, 1]
     cEr, nEr = cE * [-1, 1, 1], nE * [-1, 1, 1]
     kap = "" if kappe_z is None else " | bisect(normal=(0,0,1), offset=%.4f)" % kappe_z
+    if saum_ebene is not None:
+        # unterer Saum folgt dem Gürtel (z - k*(y-YC) > c) und liegt ganz unter dem Gürtel
+        c_, k_ = saum_ebene; nn_ = np.hypot(1.0, k_)
+        kap += " | bisect(normal=(0,%.5f,%.5f), offset=%.5f)" % (k_ / nn_, -1 / nn_, (-c_ + k_ * YC) / nn_)
     emit("rumpf_%s" % name + " = _wams | %s | %s%s | smooth(60)" % (bis(cS, nS, False), bis(cSr, nSr, False), kap))
     emit("oberarm_l_%s" % aermel + " = _wams | %s | %s | smooth(60)" % (bis(cS, nS, True), bis(cE, nE, False)))
     emit("unterarm_l_%s" % aermel + " = _wams | %s | %s | smooth(60)" % (bis(cS, nS, True), bis(cE, nE, True)))
@@ -838,6 +842,26 @@ def handschuh(name='handschuh', mat_='handschuh', d=0.0052, stulpe=True, W=None,
         u = (S - ss[0]) / (ss[-1] - ss[0])
         Rr = Rw + 0.008 + 0.010 * (1 - u) ** 1.5
         Rr = mess.gauss1(Rr, 1.5, 0, False)
+        # Stulpe liegt überall außen auf dem Ärmel (Ärmelfläche samt Steppnähten + Stulpendicke + Luft),
+        # hinter dem Ärmelende verjüngt sie sich weich zur Handgelenkweite
+        Pq = P_al.reshape(-1, 3); dth_ = 2 * np.pi / len(thw) * 1.5
+        need = np.zeros_like(Rr); hat = np.zeros(len(ss), bool)
+        for i, (p_, d_, u_, v_) in enumerate(frw):
+            q = Pq - p_; m = np.abs(q @ d_) < 0.004
+            if not m.any(): continue
+            hat[i] = True; qu = q[m] @ u_; qv = q[m] @ v_
+            a_ = np.arctan2(qv, qu); r_ = np.hypot(qu, qv)
+            for j, t_ in enumerate(thw):
+                mm = np.abs(np.angle(np.exp(1j * (a_ - t_)))) < dth_
+                if mm.any(): need[i, j] = r_[mm].max()
+        delta = np.where(hat[:, None], np.maximum(0, need + 0.0035 + 0.003 - Rr), 0)
+        il = int(np.max(np.nonzero(hat)[0])) if hat.any() else -1
+        for i in range(il + 1, len(ss)):
+            w_ = 1 - smoothstep(ss[il], ss[-1], ss[i])
+            delta[i] = np.maximum(delta[i], delta[il] * w_)
+        delta = mess.gauss1(delta, 1.0, 1, True)
+        Rr = Rr + delta
+        Rr = np.maximum(Rr, np.where(hat[:, None], need + 0.0035 + 0.0025, 0))
         G = mess.gitter(frw, thw, Rr)
         V, F = werk.schale(G, 0.0035)
         emit("hand_l_%s_stulpe = %s | %s | smooth(55)" % (name, fac(V, F), MAT[mat_]))
@@ -868,7 +892,10 @@ def stiefel(name='stiefel', z_schaft=0.44, off=0.007):
     emit("_stiefel = _schuh | smooth_add(_schaft_l, 0.02, voxel_size=0.003)")
     cK, nK = EB['knoechel']
     emit("fuss_l_%s = _stiefel | bisect(normal=(0,0,-1), offset=-0.0045) | %s | %s | smooth(55)" % (name, bis(cK, nK, True), MAT[name]))
-    emit("unterschenkel_l_%s = _stiefel | %s | %s | smooth(55)" % (name, bis(cK, nK, False), MAT[name]))
+    # Schaft reicht 3 mm über die Knöchelebene und ist um die Beinachse 0,6 % weiter (0,2–0,4 mm außen): die nach oben
+    # zeigende Schnittkappe des Fußteils liegt verdeckt darunter (keine helle Linie über dem Rist)
+    emit("unterschenkel_l_%s = _stiefel | bisect(normal=(%.4f,%.4f,%.4f), offset=%.5f) | move(-0.237, 0.002, 0) | scale(1.006, 1.006, 1) | move(0.237, -0.002, 0) | %s | smooth(55)" % (
+        name, nK[0], nK[1], nK[2], float(np.dot(nK, cK)) + 0.003, MAT[name]))
     emit("fuss_l_%s_sohle = _stiefel | bisect(normal=(0,0,1), offset=0.0075) | %s | smooth(55)" % (name, MAT['sohle']))
     for t in ('fuss_l_%s', 'unterschenkel_l_%s', 'fuss_l_%s_sohle'):
         a = t % name; emit("%s = %s | scale(-1, 1, 1)" % (a.replace('_l_', '_r_', 1), a))

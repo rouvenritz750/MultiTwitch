@@ -61,7 +61,7 @@ if STUFE == 1:
 elif STUFE == 2:
     MAT_HAUPT['gambeson'] = 'wams'
     W = wams_oben('gambeson', off0=0.017, offa0=0.013, falt=0.5, bausch=0.25, stepp_t=stepp_rumpf(26, 0.0065, quer=0.003), stepp_a=stepp_arm(12, 0.006),
-                  aermel='aermel', hals=(0.078, 0.072), unter_guertel=False, aermel_weite=0.004, hemd=False, kappe_z=1.55)
+                  aermel='aermel', hals=(0.078, 0.072), unter_guertel=False, aermel_weite=0.004, hemd=False, kappe_z=1.55, saum_ebene=(0.998, 0.047))
     Vr, Fr, G_ROCK = rock(1.006, 0.62, 0.018, 0.035, 0.006, stepp=34, stepp_tiefe=0.004, nt=160)
     emit("becken_gambeson = " + fac(Vr, Fr) + " | " + MAT['wams'] + " | smooth(65)")
     stehkragen('gambeson', 'wams')
@@ -124,13 +124,13 @@ elif STUFE == 3:
     tasche(GUERTEL)
 
 # ---------- Dreiecksbudget: Reduktion je Teil ----------
-DEZ = {'becken_wams': 0.30, 'rumpf_gugel': 0.33, 'rumpf_wams': 0.45, 'fuss_l_schuh': 0.22, 'fuss_l_sohle': 0.2,
+DEZ = {'becken_wams': 0.30, 'rumpf_gugel': 0.33, 'fuss_l_schuh': 0.22, 'fuss_l_sohle': 0.2,
        'unterschenkel_l_gamasche': 0.5, 'hals_gugel': 0.35, '_hose_l': 0.4, 'rumpf_gugel_kapuze': 0.4,
-       'rumpf_koechergurt': 0.4, 'becken_guertel': 0.4, 'unterarm_l_armschutz': 0.5, 'oberarm_l_aermel': 0.6,
-       'oberarm_r_aermel': 0.6, 'unterarm_l_aermel': 0.6, 'unterarm_r_aermel': 0.6, 'unterschenkel_l_gamasche_schnur': 0.5,
+       'rumpf_koechergurt': 0.4, 'becken_guertel': 0.4, 'unterarm_l_armschutz': 0.5, 'unterschenkel_l_gamasche_schnur': 0.5,
        'rumpf_wappenrock_vorn': 0.4, 'rumpf_wappenrock_hinten': 0.35, 'becken_gambeson': 0.45, 'rumpf_lederbrust': 0.5,
        'rumpf_brustplatte': 0.5, 'kopf_helm': 0.6, 'becken_kette_vorn': 0.6, 'becken_kette_hinten': 0.6,
-       'rumpf_aketon': 0.3, 'unterschenkel_l_stiefel': 0.45, 'fuss_l_stiefel': 0.5, 'rumpf_gambeson': 0.6}
+       # geteilte Kleidungsstücke vor dem Schneiden reduzieren, damit die Schnittränder beider Teile deckungsgleich sind
+       '_wams': {1: 0.5, 2: 0.6, 3: 0.45}[STUFE], '_stiefel': 0.47}
 for i, l in enumerate(lib.out):
     nm = l.split(' = ', 1)[0]
     if nm in DEZ:
