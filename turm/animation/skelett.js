@@ -241,7 +241,7 @@ export function ketteFuer(name) {
   if (/^bogen_(oben|unten)/.test(name)) return ['wurfarm', /oben/.test(name) ? 'oben' : 'unten'];
   if (/^pfeil/.test(name)) return ['starr', 'pfeil'];
   if (/^schwert/.test(name)) return ['starr', 'hand_r'];
-  return ['rumpf'];
+  return null;                                                              // unbekannter Name
 }
 // Haut, die vollständig unter Kleidung liegt, wird weggelassen (spart Dreiecke, nichts kann durchstechen).
 const DECKT = {
@@ -334,6 +334,9 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
   const da = namen.filter(n => !weg(n));
   namen = da.filter(n => alleTeile || !verdeckt(n, da));
   info.weg = Object.keys(alle).filter(n => !namen.includes(n));
+  // Fremde Teilnamen fallen sofort auf: Ein halb fertiger Bau (z. B. Körper noch in einem Stück) stünde sonst starr neben der Kleidung.
+  const fremd = Object.keys(alle).filter(n => !ketteFuer(n));
+  if (fremd.length) throw new Error('Unbekannte Modellteile (Modell gerade im Bau?): ' + fremd.join(', '));
   for (const n of namen) for (const { geo } of alle[n]) if (!geo.attributes.normal) geo.computeVertexNormals();
   for (const g of glbs) if (g && g !== waffeGlb) naehteGlaetten(Object.keys(g.teile).filter(n => namen.includes(n) && !/^kopf_|naehte|nieten|kette/.test(n)).flatMap(n => alle[n].map(x => x.geo)), g === glbs[0] ? 0.6 : 0.2);
 

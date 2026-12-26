@@ -41,6 +41,7 @@ class Stufe:
             for p in prims: p['P'] = np.zeros((0, len(p['V']), 3))
         namen = list(dict.fromkeys(p['teil'] for p in prims))
         weg = [n for n in namen if verdeckt(n, namen)]
+        self.alle = {p['teil']: p for p in reversed(prims)}
         prims = [p for p in prims if p['teil'] not in weg]
         self.nr = nr; self.posen = posen; self.weg = weg
         self.teile = list(dict.fromkeys(p['teil'] for p in prims)); self.mats = list(dict.fromkeys(p['mat'] for p in prims))
@@ -59,19 +60,20 @@ class Stufe:
         return np.isin(self.ft, self.nummern(muster))
 
 
-def sichtbarkeit(S, n_richt=72, ohne=None):
+def sichtbarkeit(S, n_richt=100, ohne=None):
     """Zahl der freien Blickrichtungen je Dreieck (alle Posen zusammen; von oben und waagerecht getrennt gezählt).
     ohne: Dreiecke, die nichts verdecken (Kleinteile, deren Geometrie entfällt)"""
     R = kugelrichtungen(n_richt); frei = np.zeros(len(S.F), int); oben = np.zeros(len(S.F), int)
     ohne = np.zeros(len(S.F), bool) if ohne is None else ohne; offen = S.maske(r'^hand_l(_naegel|_handschuh)?$'); griff = S.maske(r'^hand_l_griff'); waffe = S.maske(r'^(bogen|pfeil)'); pfeil = S.maske(r'^pfeil')
     beid = np.array([re_doppelt(m[0].lower()) for m in S.mats])[S.fm]
-    for V in [S.V, *S.P]:
+    lagen = [S.V, *S.P]
+    for nl, V in enumerate(lagen):            # jede Pose bekommt ihren eigenen Satz Richtungen
         # Fassung 1: mit Waffe und Griffhand · Fassung 2: offene Hand, ohne Bogen (nur für die offene Hand selbst gerechnet)
         for umfeld, ziel in ((~offen & ~pfeil, ~offen & ~pfeil), (~griff & ~waffe, offen), (pfeil, pfeil)):
             if not ziel.any(): continue
             iu = np.where(umfeld & ~ohne)[0]; st = Strahlen(V, S.F[iu]); iz = np.where(ziel)[0]; T = V[S.F[iz]]
             m = T.mean(1); n = einheit(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]))
-            for r in R:
+            for r in R[nl::len(lagen)]:
                 c = n @ r
                 for vz, zul in ((1, np.ones(len(iz), bool)), (-1, beid[iz])):
                     a = np.where((c * vz > 0.08) & zul)[0]

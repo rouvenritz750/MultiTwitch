@@ -569,7 +569,7 @@ const STUFEN = {
 };
 const G = 4.9;               // Erdbeschleunigung in Einheiten/s² (1 Einheit = 2 m)
 const FEUER_MAX = 40, HAGEL_PLAETZE = 3;
-const ERDE = [0.34, 0.265, 0.175], HOLZ = [0.46, 0.30, 0.16], KLEIDERSTAUB = [0.4, 0.34, 0.27], BLUT = [0.07, 0.013, 0.01], STOFF = [0.15, 0.105, 0.065];
+const ERDE = [0.34, 0.265, 0.175], HOLZ = [0.46, 0.30, 0.16], KLEIDERSTAUB = [0.5, 0.43, 0.34], BLUT = [0.07, 0.013, 0.01], STOFF = [0.15, 0.105, 0.065];
 const SPUR = { // Luftspuren je Geschossart
   pfeil: { farbe: [0.62, 0.64, 0.68], breite: 0.0085, dicht: 0.2, leben: 0.18 }, krit: { farbe: [1, 0.6, 0.2], breite: 0.014, dicht: 0.6, leben: 0.26 },
   feuer: { farbe: [1, 0.3, 0.04], breite: 0.013, dicht: 0.3, leben: 0.2 }, elb: { farbe: [0.55, 0.85, 0.62], breite: 0.011, dicht: 0.36, leben: 0.22 }, rune: { farbe: [1, 0.42, 0.1], breite: 0.013, dicht: 0.42, leben: 0.22 },
@@ -618,7 +618,7 @@ export function erzeugeEffekte(szene, opt = {}) {
   const brocken = new Ring({ geo: kugel, max: Q.brocken, felder: 6, name: 'brocken', ordnung: 0, material: material(V_BROCKEN, F_BROCKEN, { lights: true, transparent: false, depthWrite: true, side: THREE.DoubleSide }) });
   const weich = new Ring({ geo: quad, max: Q.weich, felder: 7, name: 'weich', ordnung: 21, material: material(V_PARTIKEL, F_WEICH, { lights: true, defines: { WEICH: 1, GROESSER: '0.25' } }) });
   const spuren = new Ring({ geo: band, max: Q.spur, fest: Q.sofort, felder: 5, name: 'spur', ordnung: 22, material: material(V_SPUR, F_SPUR, { side: THREE.DoubleSide }) });
-  const glut = new Ring({ geo: quad, max: Q.glut, felder: 7, name: 'glut', ordnung: 23, material: material(V_PARTIKEL, F_GLUT, { lights: true, defines: { GROESSER: '(art > 3.5 ? 1.6 : art > 1.5 && art < 2.5 ? 0.5 : art < 0.5 ? 0.3 : 0.0)' } }) });
+  const glut = new Ring({ geo: quad, max: Q.glut, felder: 7, name: 'glut', ordnung: 23, material: material(V_PARTIKEL, F_GLUT, { lights: true, defines: { GROESSER: '(art > 3.5 ? 0.8 : art > 1.5 && art < 2.5 ? 0.5 : art < 0.5 ? 0.3 : 0.0)' } }) });
   const ringe = [boden, brocken, weich, spuren, glut], gruppe = new THREE.Group(); gruppe.name = 'effekte'; gruppe.matrixAutoUpdate = false;
   const puffergroesse = new THREE.Vector2();
   for (const r of ringe) { gruppe.add(r.netz); r.schluss(0); r.netz.onBeforeRender = renderer => { r.warm = true; const z = renderer.getRenderTarget(); U.uHoehePx.value = z ? z.height : renderer.getDrawingBufferSize(puffergroesse).y; }; }
@@ -711,7 +711,7 @@ export function erzeugeEffekte(szene, opt = {}) {
       partikel(weich, K_TROPFEN, x, y, z, V.x, V.y, V.z, Math.min(l, auf + 0.05), 0, -G / k, 0, k, von(0.0045, 0.01), 0.004, 0, 0, f[0], f[1], f[2], 0.9, 0.01, 0, auf, 0);
     }
     // Staub aus der Kleidung: macht den Treffer aus der Spielkamera erkennbar, ohne mehr Blut zu zeigen
-    if (stoff !== false) for (let i = menge(3); i--;) { kegel(N, 0.6, von(0.35, 0.9)); ballen(x + N.x * 0.03, y + N.y * 0.03, z + N.z * 0.03, V.x, V.y, V.z, von(0.4, 0.7), 0.05, 4.5, 0.035 * s, von(0.13, 0.2) * s, KLEIDERSTAUB, 0.46, 0.01); }
+    if (stoff !== false) for (let i = menge(5); i--;) { kegel(N, 0.7, von(0.4, 1.3)); ballen(x + N.x * 0.04, y + N.y * 0.04, z + N.z * 0.04, V.x, V.y, V.z, von(0.45, 0.85), 0.06, 4.5, 0.035 * s, von(0.13, 0.23) * s, KLEIDERSTAUB, 0.5, 0.01); }
     if (stoff !== false) { const c = farbe3(stoff, STOFF); for (let i = menge(4); i--;) { kegel(N, 0.75, von(0.5, 1.3)); const g = von(0.0055, 0.0115); brock(2, x, y, z, V.x, V.y + 0.25, V.z, von(1.2, 2.0), g, g * 0.8, g * von(0.7, 1.7), c, FETZEN); } }
   }
 

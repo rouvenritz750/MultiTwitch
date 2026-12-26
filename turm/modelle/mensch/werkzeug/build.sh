@@ -9,19 +9,19 @@ set -e
 W=$(cd "$(dirname "$0")" && pwd); D=$W/daten; M=$(cd "$W/.." && pwd); T=${KOERPER_TMP:-/tmp/koerper_build}
 S=${SCULTA:-/home/user/sculta/sculta-main/target/release/sculta}
 export SCULTA=$S KOERPER_TMP=$T
-mkdir -p $T
+mkdir -p $T; rm -f $T/roh.glb $T/fertig.glb
 cd $W
 python3 -I gen.py >/dev/null
 bash ./probe.sh >/dev/null
 python3 -I gen.py >/dev/null
 cd $M
 for try in 1 2 3 4 5 6; do
-  $S eval --strict --scene --out koerper.glb --render $T/last.png < koerper.sculta > $T/build.log 2>&1 || true
+  $S eval --strict --scene --out $T/roh.glb --render $T/last.png < koerper.sculta > $T/build.log 2>&1 || true
   if grep -q "^OK" $T/build.log; then break; fi
   # Vereinigung fast deckungsgleicher Regionshäute im Gesamtnetz: Sculta meldet dort nur "approximate" (< 0,1 mm
   # Verschiebung) -> ohne --strict übernehmen, die Netzprüfung (WT/NM) bleibt
   if grep -qE "on '_?(koerper|koerper_roh|glatt|glatt_k|h_unterschenkel_l|j_[a-z_]+)'" $T/build.log; then
-    $S eval --no-strict --scene --out koerper.glb --render $T/last.png < koerper.sculta > $T/build.log 2>&1 || true
+    $S eval --no-strict --scene --out $T/roh.glb --render $T/last.png < koerper.sculta > $T/build.log 2>&1 || true
     grep -c "SCULTA_BOOLEAN_APPROXIMATE" $T/build.log | sed 's/^/approx warnings: /'
     sed -i 's/^ERR \[/OK(nonstrict) [/' $T/build.log
     break
@@ -31,7 +31,9 @@ for try in 1 2 3 4 5 6; do
 done
 # Nahtlose Teile aus dem Rohnetz
 python3 -c "import pyfqmr" 2>/dev/null || pip install --quiet pyfqmr
-grep -q "^OK" $T/build.log && cp $M/koerper.glb $T/roh.glb && python3 -I $W/teile.py $T/roh.glb $M/koerper.glb | tee $T/teile.log
+grep -q "^OK" $T/build.log && python3 -I $W/teile.py $T/roh.glb $T/fertig.glb | tee $T/teile.log
+# Erst das fertige Modell ersetzt koerper.glb, in einem Schritt (niemand lädt ein halbes Modell)
+grep -q "^OK" $T/build.log && [ -s $T/fertig.glb ] && cp $T/fertig.glb $M/.koerper.neu && mv $M/.koerper.neu $M/koerper.glb
 grep -E "^(ERR|OK)" $T/build.log | cut -c1-400
 T=$T D=$D python3 -I - <<'PY'
 import re, json, os

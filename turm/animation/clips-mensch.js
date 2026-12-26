@@ -213,13 +213,13 @@ const GF = {                                                                // j
   hoch: kurve([[0, 0], [0.565, 0], [0.60, 0.003], [0.66, 0.033], [0.72, 0.058], [0.80, 0.058], [0.89, 0.034], [0.97, 0.008]], 1),
   zehen: kurve([[0, -6], [0.10, 0], [0.34, 0], [0.50, -18], [0.615, -45], [0.70, -36], [0.82, -4], [0.95, -8]], 1),
 };
-const GEH_VORN = 0.415;
+const GEH_VORN = 0.462;
 const gehZ = p => { p = frakt(p); if (p <= GEH.stand) return GEH_VORN - GEH.meter * p; // im Stand genau so schnell nach hinten, wie der Boden läuft
   const u = (p - GEH.stand) / (1 - GEH.stand), a = GEH_VORN - GEH.meter * GEH.stand, m = -GEH.meter * (1 - GEH.stand), u2 = u * u, u3 = u2 * u;
   return (2 * u3 - 3 * u2 + 1) * a + (u3 - 2 * u2 + u) * m + (3 * u2 - 2 * u3) * GEH_VORN + (u3 - u2) * m; };
 function gehenPose(phase, { rig }) {
   const h = new Haltung(rig), c = (p, d = 0) => Math.cos(2 * Math.PI * (p - d)), sch = c(phase, 0.02);
-  h.versetze(0.020 * c(phase, 0.30), -0.034 - 0.014 * c(2 * phase, 0.12), 0.004 * c(2 * phase, 0.35) - 0.004);
+  h.versetze(0.020 * c(phase, 0.30), -0.021 - 0.021 * c(2 * phase, 0.07), 0.006 * c(2 * phase, 0.85));
   h.setze('becken', drehung(2.5, -7 * sch, 3.2 * c(phase, 0.26)));
   h.setzeWelt('rumpf', drehung(3.5, -1 * sch, 1.2 * c(phase, 0.26)));
   h.setzeWelt('brust', drehung(4 + c(2 * phase, 0.2) * 0.8, 6 * sch, -0.8 * c(phase, 0.26)));

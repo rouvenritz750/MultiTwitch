@@ -39,7 +39,7 @@ export class Spieler {
   constructor(figur, clips, { versatz = 0, streuung = 0, nachschwingen = null } = {}) {
     this.figur = figur; this.clips = clips; this.versatz = versatz; this.tempo = 1; this.eigentempo = 1 + streuung * (frakt(versatz * 7.13) * 2 - 1);
     this.name = null; this.phase = 0; this.zeit = 0; this.alt = null; this.blende = 1; this.dauerBlende = 0; this.danach = null; this.fertig = false;
-    this.ziel = { hoehe: 0, seite: 0 }; this.zielIst = { hoehe: 0, seite: 0 }; this.hoerer = {}; this.stoss = []; this.tot = false;
+    this.ziel = { hoehe: 0, seite: 0 }; this.zielIst = { hoehe: 0, seite: 0 }; this.hoerer = {}; this.stoss = []; this.tot = false; this.zusatz = {}; // zusatz: weitere Angaben für pose(phase, opt)
     this.nachschwingen = nachschwingen;                                     // { update(dt), zuruecksetzen() } aus nachschwingen.js
   }
   get clip() { return this.clips[this.name]; }
@@ -85,7 +85,7 @@ export class Spieler {
     }
   }
   _pose() {
-    const rig = this.figur.rig, opt = { rig, ziel: this.zielIst, zeit: this.zeit }, c = this.clip;
+    const rig = this.figur.rig, opt = { rig, ziel: this.zielIst, zeit: this.zeit, ...this.zusatz }, c = this.clip;
     let p = c.pose(this.phase, opt);
     if (this.alt) { const w = weich(0, 1, this.blende), a = this.alt.pose || this.clips[this.alt.name].pose(this.alt.phase, opt); p = mischePosen(a, p, w); }
     if (this.stoss.length) p = this._stoesse(p);
@@ -94,13 +94,11 @@ export class Spieler {
   }
   // Trefferzucken: Rumpf und Kopf geben in Schlagrichtung nach (steiler Anstieg, weiches Zurückfedern)
   _stoesse(p) {
-    const k = { ...p.knochen }, w = [...p.wurzel];
-    for (const s of this.stoss) {
-      const x = s.t, a = s.staerke * (weich(0, 0.05, x) * (1 - weich(0.05, 0.30, x)) - 0.12 * weich(0.2, 0.30, x) * (1 - weich(0.30, 0.45, x)));
-      const vor = s.z * a, sei = s.x * a;
-      const zu = (n, g, dreh = 0) => { if (n in this.figur.rig.p) k[n] = drehX(vor * g).multiply(drehZ(-sei * g)).multiply(drehY(dreh * a)).multiply(k[n] || EINS); };
-      zu('rumpf', 6); zu('brust', 10, 6); zu('hals', -5); zu('kopf', 13, -5); w[2] += vor * 0.03; w[0] += sei * 0.03; w[1] -= Math.abs(a) * 0.012;
-    }
+    const k = { ...p.knochen }, w = [...p.wurzel]; let vor = 0, sei = 0;
+    for (const s of this.stoss) { const x = s.t, a = s.staerke * (weich(0, 0.05, x) * (1 - weich(0.05, 0.30, x)) - 0.12 * weich(0.2, 0.30, x) * (1 - weich(0.30, 0.45, x))); vor += s.z * a; sei += s.x * a; }
+    const m = Math.hypot(vor, sei), f = m > 1e-6 ? 1.5 * Math.tanh(m / 1.5) / m : 0; vor *= f; sei *= f;   // viele Treffer zugleich: Ausschlag bleibt begrenzt
+    const a = m * f, zu = (n, g, dreh = 0) => { if (n in this.figur.rig.p) k[n] = drehX(vor * g).multiply(drehZ(-sei * g)).multiply(drehY(dreh * a)).multiply(k[n] || EINS); };
+    zu('rumpf', 6.5); zu('brust', 10.5, 6); zu('hals', -5); zu('kopf', 13, -5); w[2] += vor * 0.032; w[0] += sei * 0.032; w[1] -= a * 0.012;
     const n = { ...p, knochen: k, wurzel: w }; if (p.fuesse) n.neuLoesen = true; return n;
   }
   _stelle() { this.letzte = this._pose(); this.figur.anwenden(this.letzte); }
@@ -139,10 +137,14 @@ export class Spieler {
   }
   treffer({ richtung = 0, staerke = 1 } = {}) { if (this.tot) return; this.stoss.push({ t: 0, staerke, ...this._richtung(richtung) }); if (this.stoss.length > 3) this.stoss.shift(); }
   // Stirbt mit der Variante, die zur Schlagrichtung passt (von vorn → nach hinten, von hinten → nach vorn)
-  sterbe({ richtung = 0 } = {}) {
-    if (this.tot) return; this.tot = true; const d = this._richtung(richtung);
+  // tempo: Geschwindigkeit im Moment des Todes (m/s im Modellmaß = Weltgeschwindigkeit ÷ Figurgröße), geht als opt.tempo an den Clip.
+  // variante erzwingt einen Clip; sonst passt im Lauf die Variante am besten, deren laufphase der jetzigen Phase am nächsten liegt.
+  sterbe({ richtung = 0, tempo = null, variante = null } = {}) {
+    if (this.tot) return; this.tot = true; const d = this._richtung(richtung); if (tempo != null) this.zusatz.tempo = tempo;
     const v = Object.keys(this.clips).filter(n => /tod/.test(n)); if (!v.length) return;
-    const passend = v.find(n => (this.clips[n].faellt || 1) * d.z > 0) || v[0]; this.spiele(passend, { blende: 0.12, ab: 0 });
+    const c = this.clip, abstand = n => { const x = Math.abs(frakt(this.phase - (this.clips[n].laufphase || 0))); return Math.min(x, 1 - x); };
+    const passend = v.includes(variante) ? variante : c?.meterProZyklus && v.every(n => this.clips[n].laufphase != null) ? v.reduce((a, b) => abstand(b) < abstand(a) ? b : a)
+      : v.find(n => (this.clips[n].faellt || 1) * d.z > 0) || v[0]; this.spiele(passend, { blende: 0.12, ab: 0 });
   }
-  belebe(name) { this.tot = false; this.stoss = []; this.alt = null; this.name = null; if (name) this.spiele(name, { blende: 0 }); }
+  belebe(name) { this.tot = false; this.zusatz = {}; this.stoss = []; this.alt = null; this.name = null; if (name) this.spiele(name, { blende: 0 }); }
 }

@@ -19,16 +19,17 @@ def merken(S, ohne):
     """Sichtbarkeit ist der langsamste Schritt: Ergebnis im Zwischenordner ablegen (Schlüssel = Inhalt der Eingaben)"""
     h = hashlib.md5(); [h.update(np.ascontiguousarray(a).tobytes()) for a in (S.V, S.F, np.round(S.P, 4), ohne)]; os.makedirs(TMP, exist_ok=True); d = f'{TMP}/sicht_{h.hexdigest()}.npz'
     if os.path.exists(d): z = np.load(d); return z['a'], z['b']
-    a, b = sichtbarkeit(S, 48, ohne); np.savez(d, a=a, b=b); return a, b
+    a, b = sichtbarkeit(S, 100, ohne); np.savez(d, a=a, b=b); return a, b
 
 
 def schale_bauen(S, fern):
     """sichtbare Haut der Stufe als verschweißtes Netz"""
     nurb = S.maske(R.NUR_BACKEN_FERN if fern else R.NUR_BACKEN); klein = S.maske('|'.join(m for m, _ in R.STIFT) + '|' + R.INSCHRIFT) & ~nurb
-    frei, oben = merken(S, nurb | klein); K = 1 + len(S.P); H = Schale(); H.S = S; H.frei = frei; H.nurb = nurb; H.klein = klein
-    H.anteil = (0.3 * frei + 0.7 * oben) / (24.0 * K); sicht = frei >= 2; behalt = np.zeros(len(S.F), bool)
+    frei, oben = merken(S, nurb | klein); H = Schale(); H.S = S; H.frei = frei; H.nurb = nurb; H.klein = klein
+    H.anteil = (0.3 * frei + 0.7 * oben) / 50.0; sicht = frei >= 2; behalt = np.zeros(len(S.F), bool)
+    pfeil = S.maske(r'^pfeil')
     for t in range(len(S.teile)):
-        k = np.where(S.ft == t)[0]; behalt[k] = not (nurb[k[0]] or klein[k[0]] or not sicht[k].any())
+        k = np.where(S.ft == t)[0]; behalt[k] = not (pfeil[k[0]] or nurb[k[0]] or klein[k[0]] or not sicht[k].any())
     # 1. Schnittringe benachbarter Teile angleichen, Schnittkappen weg
     ebenen = schnittebenen(S.V, S.F, S.ft, S.teile)
     for e in ebenen: behalt[e[4]] = False; behalt[e[5]] = False
@@ -48,7 +49,8 @@ def schale_bauen(S, fern):
     A = np.linalg.norm(fnormalen(V, F), axis=1) / 2
     for t, n in enumerate(S.teile):
         k = np.where(lab == t)[0]
-        if len(k) and re.search(r'umhang(_saum)?$|wappenrock_(vorn|hinten)$', n): s[k] &= einwandig(V, F[k], H.anteil[her[k]])
+        if len(k) and re.search(R.EINWANDIG, n):
+            w1 = einwandig(V, F[k], H.anteil[her[k]]); print(f'    einwandig {n}: {A[k[w1]].sum() / A[k].sum():.0%} der Fläche'); s[k] &= w1
         k = k[s[k]]
         if len(k): st = stuecke(F[k], len(V)); s[k] = (np.bincount(st, A[k] * (H.anteil[her[k]] > 0.004)) > 1.2e-5)[st]
         # kleine Löcher in der Schale wieder schließen (Faltentiefen, die nur zufällig kein Strahl trifft)
@@ -108,13 +110,13 @@ def bauen(nr, fern=False):
     w = {}
     for t, n in enumerate(S.teile):
         k = np.where(S.ft == t)[0]
-        if not H.klein[k[0]] or H.nurb[k[0]]: continue
+        if not H.klein[k[0]] or H.nurb[k[0]] or n.startswith('pfeil'): continue
         m = S.fm[k[0]]; si = H.frei[k] >= 2
         if re.search(R.INSCHRIFT, n):
             basis = n.replace('_inschrift', ''); kb = S.ft == S.teile.index(basis); st = zeichenfelder(S.V, S.F[k], si, Strahlen(S.V, S.F[kb]))
         else: st = stifte(S.V, S.F[k], si, next(z for mu, z in R.STIFT if re.search(mu, n)))
         for v, f, nn in st: extra.append((t, m, v, f, nn))
-    ne = sum(len(e[3]) for e in extra)
+    pfeil = pfeil_holen(nr, fern); ne = sum(len(e[3]) for e in extra) + sum(len(p['F']) for p in pfeil)
     V, F, ft, fm, tief, ecke = reduzieren(H, R.ZIEL['fern' if fern else 'spiel'] - ne, fern)
     # Anpassung an die hohe Schale
     hp, hn, hw, ht = H.V, H.N, None, None; A = np.linalg.norm(fnormalen(H.V, H.F), axis=1) / 2
@@ -125,8 +127,25 @@ def bauen(nr, fern=False):
     print(f'    angepasst [{time.time() - t0:.0f} s]')
     if os.environ.get('TABELLE'):
         z = np.bincount(ft, minlength=len(S.teile)); print('    ' + ' · '.join(f'{S.teile[i]} {z[i]}' for i in np.argsort(-z) if z[i]))
-    M = dict(V=V, F=F, ft=ft, fm=fm, g=g, N=N, extra=extra, S=S, H=H)
+    M = dict(V=V, F=F, ft=ft, fm=fm, g=g, N=N, extra=extra, pfeil=pfeil, S=S, H=H)
     return M
+
+
+def tuchmaterial(teil, mat):
+    return (mat[0] + '_umhang', *mat[1:]) if re.search(R.EINWANDIG, teil) and not re_doppelt(mat[0].lower()) else mat
+
+
+def pfeil_holen(nr, fern):
+    d = os.path.join(MENSCH, R.PFEIL.format(nr)); p = glb_lesen(d)
+    for q in p: q['teil'] = 'pfeil'
+    if not fern: return p
+    # Fernfassung: alle Stücke zusammen auf wenige Dreiecke, Materialgrenzen bleiben
+    o = np.cumsum([0] + [len(q['V']) for q in p]); V = np.concatenate([q['V'] for q in p]); m = np.concatenate([np.full(len(q['V']), i) for i, q in enumerate(p)]); F = np.concatenate([q['F'] + k for q, k in zip(p, o)])
+    w, _ = verschweissen(V); u, e, inv = np.unique(np.c_[w, m], axis=0, return_index=True, return_inverse=True); f, _ = meshopt(V[e], inv.reshape(-1)[F], np.zeros((len(e), 1)), R.PFEIL_FERN); aus = []
+    for i, q in enumerate(p):
+        k = f[m[e][f[:, 0]] == i]
+        if len(k): g, v, _ = kompakt(k, V[e]); n = np.repeat(einheit(fnormalen(v, g)), 3, 0); aus.append(dict(teil='pfeil', mat=q['mat'], V=v[g].reshape(-1, 3), N=n, F=np.arange(g.size).reshape(-1, 3)))
+    return aus
 
 
 def prims_ohne_textur(M):
@@ -136,11 +155,14 @@ def prims_ohne_textur(M):
             k = (M['ft'] == t) & (M['fm'] == m)
             if k.any():
                 e = np.c_[M['F'][k].reshape(-1), gn[M['g'][k].reshape(-1)]]; u, inv = np.unique(e, axis=0, return_inverse=True)
-                aus.append(dict(teil=S.teile[t], mat=S.mats[m], V=M['V'][u[:, 0]], N=M['N'][u[:, 1]], F=inv.reshape(-1, 3)))
+                aus.append(dict(teil=S.teile[t], mat=tuchmaterial(S.teile[t], S.mats[m]), V=M['V'][u[:, 0]], N=M['N'][u[:, 1]], F=inv.reshape(-1, 3)))
         ex = [e for e in M['extra'] if e[0] == t]
         if ex:
             o = np.cumsum([0] + [len(e[2]) for e in ex]); aus.append(dict(teil=S.teile[t], mat=S.mats[ex[0][1]], V=np.vstack([e[2] for e in ex]), N=np.vstack([e[4] for e in ex]), F=np.vstack([e[3] + k for e, k in zip(ex, o)])))
-    return aus
+    for n in R.MERKER:
+        if n not in {q['teil'] for q in aus} and n in S.alle:
+            q = S.alle[n]; m = q['V'][q['F']].mean((0, 1)); v = m + np.array([[0, 0, 0], [2e-4, 0, 0], [0, 2e-4, 0]]); aus.append(dict(teil=n, mat=q['mat'], V=v, N=np.tile([0., 0, 1], (3, 1)), F=np.array([[0, 1, 2]])))
+    return aus + M['pfeil']
 
 
 if __name__ == '__main__':

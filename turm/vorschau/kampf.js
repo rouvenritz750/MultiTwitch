@@ -99,7 +99,7 @@ function balken(liste) {
     f.setHex(farbe).multiplyScalar(0.82 + 0.36 * gitter(x * 7.3 + b * 3, z * 5.1 + y * 9)); pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); for (let i = 0; i < g.attributes.position.count; i++) far.push(f.r, f.g, f.b);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(far, 3));
-  const m = new THREE.Mesh(g, vc); m.castShadow = m.receiveShadow = true; return m;
+  const m = new THREE.Mesh(g, vc); m.castShadow = m.receiveShadow = true; m.name = 'buehne'; return m;
 }
 const DECK = Math.max(...[-1, 0, 1].flatMap(a => [-1, 0, 1].map(b => bodenHoehe(TURM.x + a * TURM.b / 2, TURM.z + b * TURM.t / 2)))) + TURM.h;
 {
@@ -177,7 +177,6 @@ const tor = { leben: 1, max: 900, wackeln: 0, gefallen: 0 };
 /* ================= Gegner ================= */
 const GR = 1.65 / 1.8;                                                       // Ork-Späher etwa 1,65 m
 const _w = { x: 0, z: 0, dx: 0, dz: 1 }, _a = new V(), _b = new V(), _c = new V(), _m = new THREE.Matrix4(), _q = new Q();
-const STAND_TOR = 0.62;                                                       // Abstand zum Tor beim Angriff
 const PLAETZE = [-0.72, -0.24, 0.24, 0.72].map(q => ({ quer: q, zurueck: 0, wer: null })).concat([0, 1, 2, 3, 4].flatMap(r => [-0.6, 0, 0.6].map(q => ({ quer: q + (r % 2 ? 0.28 : -0.1), zurueck: 0.85 + r * 0.72, wer: null }))));
 class Gegner {
   constructor(i) {
@@ -187,9 +186,7 @@ class Gegner {
     const eigen = {}, t = 0.85 + 0.3 * zufall(), rot = zw(-0.08, 0.08); this.stoffe = [];
     for (const n of this.figur.netze) { const s = satzOrk.stoffe[n.name], m = eigen[n.name] ||= Object.assign(s.clone(), { onBeforeCompile: s.onBeforeCompile, customProgramCacheKey: s.customProgramCacheKey }); const f = ORKTON[n.name] || [0.7, 0.7, 0.7]; m.color.setRGB(f[0] * t + rot, f[1] * t, f[2] * t); m.emissive.setRGB(0, 0, 0); n.material = m; }
     this.stoffe = Object.values(eigen); this.klinge = schwert(satzOrk.rig); this.figur.k.hand_r.add(this.klinge);
-    this.lauftempo = 3;                                                      // m/s im Modellmaß, für die Todesclips (Schwung nach vorn)
-    const clips = {}; for (const [n, c] of Object.entries(ORKCLIPS)) clips[n] = /^tod/.test(n) ? { ...c, pose: (p, o) => c.pose(p, { ...o, tempo: this.todTempo }) } : c;
-    this.sp = new Spieler(this.figur, clips, { versatz: (i * 0.381966) % 1, streuung: 0.07 });
+    this.sp = new Spieler(this.figur, ORKCLIPS, { versatz: (i * 0.381966) % 1, streuung: 0.07 });
     this.sp.auf('*', (n, d) => this.ereignis(n, d));
     this.v = new V(); this.zustand = 'weg'; this.leben = 0; this.pos = new V(); this.platz = null; this.unterwegs = 0; this.gier = 0; this.trefferRadius = 0.07; this.hoch = new V(0, 1, 0);
   }
@@ -201,7 +198,7 @@ class Gegner {
 
   start(s, quer, o = {}) {
     this.s = s; this.quer = this.querSoll = quer; this.groesse = M * GR * (o.groesse ?? zw(0.95, 1.06)); this.tempo = o.tempo ?? zw(1.45, 1.85); this.max = this.leben = o.leben ?? 100;
-    this.g.scale.setScalar(this.groesse); this.zustand = 'laufen'; this.v.set(0, 0, 0); this.ist = this.tempo; this.t = 0; this.blitz = 0; this.unterwegs = 0; this.balken = 0; this.platz = null; this.lauf = zufall() < 0.6 ? 'laufen' : 'laufen_2'; this.pfeile = 0; this.todTempo = 0;
+    this.g.scale.setScalar(this.groesse); this.fest = null; this.zustand = 'laufen'; this.v.set(0, 0, 0); this.ist = this.tempo; this.t = 0; this.blitz = 0; this.unterwegs = 0; this.balken = 0; this.platz = null; this.lauf = zufall() < 0.6 ? 'laufen' : 'laufen_2'; this.pfeile = 0; this.todTempo = 0;
     wegPunkt(s, quer, _w); this.pos.set(_w.x, bodenHoehe(_w.x, _w.z), _w.z); this.gier = Math.atan2(_w.dx, _w.dz); this.sp.belebe(this.lauf); this.sp.phase = zufall(); this.stelle(); this.g.visible = true; zahl.erschienen++;
     this.g.updateMatrixWorld(true); this.sp.aktualisiere(0, 0); return this;
   }
@@ -225,17 +222,18 @@ class Gegner {
   }
   stirb(richtung) {
     this.leben = 0; this.zustand = 'tot'; this.t = 0; this.todTempo = Math.hypot(this.v.x, this.v.z) / this.groesse; if (this.platz) { this.platz.wer = null; this.platz = null; }
-    this.sp.sterbe({ richtung }); this.faellt = this.sp.clip.faellt || 1; zahl.gefallen++; schreibe('tod', { gegner: this.nr, clip: this.sp.name, tempo: this.todTempo, richtung: richtung.toArray() });
+    this.sp.sterbe({ richtung, tempo: this.todTempo }); this.faellt = this.sp.clip.faellt || 1; zahl.gefallen++; schreibe('tod', { gegner: this.nr, clip: this.sp.name, tempo: this.todTempo, richtung: richtung.toArray() });
   }
   schritt(dt) {
     if (this.zustand === 'weg') return;
     this.t += dt; this.balken -= dt;
     if (this.blitz > 0) { this.blitz = Math.max(0, this.blitz - dt * 8); const b = this.blitz * 0.5; for (const m of this.stoffe) m.emissive.setRGB(b, b * 0.72, b * 0.5); }
     const x0 = this.pos.x, y0 = this.pos.y, z0 = this.pos.z; let strecke = null;
-    if (this.zustand === 'tot') { this.v.set(0, 0, 0); if (this.t > 4.2) { this.sinkt = (this.t - 4.2) ** 2 * 0.09 + (this.t - 4.2) * 0.02; if (!this.geloest && this.sinkt > 0.10) { this.geloest = true; P.loese(this, 0.6); } if (this.sinkt > 0.42) { this.entferne(); return; } } }
+    if (this.fest && this.zustand !== 'tot') { this.v.copy(this.fest); this.pos.addScaledVector(this.fest, dt); this.pos.y = bodenHoehe(this.pos.x, this.pos.z); strecke = this.fest.length() * dt / this.groesse; }
+    else if (this.zustand === 'tot') { this.v.set(0, 0, 0); if (this.t > 4.2) { this.sinkt = (this.t - 4.2) ** 2 * 0.09 + (this.t - 4.2) * 0.02; if (!this.geloest && this.sinkt > 0.10) { this.geloest = true; P.loese(this, 0.6); } if (this.sinkt > 0.42) { this.entferne(); return; } } }
     else {
       if (this.s > WL - 5 && !this.platz) this.platzSuchen();
-      const ende = WL - STAND_TOR - (this.platz ? this.platz.zurueck : 0.9), rest = ende - this.s, laeuft = rest > 0.03;
+      const ende = WL + TOR.z - 0.1 - WZ[WN] - (ORKCLIPS.angriff.reichweite || 1.1) * this.groesse - (this.platz ? this.platz.zurueck : 0.9), rest = ende - this.s, laeuft = rest > 0.03;
       if (this.platz) this.querSoll = this.platz.quer;
       let soll = laeuft ? Math.min(this.tempo, 0.35 + rest * 3.2) : 0;
       // Abstand halten: wer dicht hinter einem anderen läuft, wird langsamer und weicht aus
@@ -290,7 +288,7 @@ class Schuetze {
     this.ziel = b; return b;
   }
   schritt(dt) {
-    this.t += dt; const sp = this.sp;
+    if (this.aus) return; this.t += dt; const sp = this.sp;
     if (this.ziel && (this.ziel.leben <= 0 || this.ziel.zustand === 'weg')) { const alt = this.ziel; this.ziel = null; if (this.zustand === 'schuss' && sp.phase < LOS) { this.waehle(); schreibe('zielwechsel', { schuetze: this.nr, phase: sp.phase, neu: this.ziel?.nr ?? null, alt: alt.nr }); } }
     if (this.zustand !== 'schuss') {
       if (!this.ziel) this.waehle();
@@ -357,7 +355,7 @@ function balkenStellen() {
 
 /* ================= Laden ================= */
 let satzOrk, ORKCLIPS, P, FX, letzterSchuss = null;
-const gegner = [], lebende = [], schuetzen = [], HOECHST = clamp(wert('gegner', 14), 1, 60), GRUNDLEBEN = wert('leben', 100), DICHTE = wert('dichte', 1);
+const gegner = [], lebende = [], schuetzen = [], HOECHST = clamp(wert('gegner', 14), 1, 60), DICHTE = wert('dichte', 1);
 const kamera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.05, 120), steuerung = new OrbitControls(kamera, renderer.domElement); steuerung.enableDamping = true; steuerung.maxPolarAngle = 1.5;
 const KAMPF = window.KAMPF = { fertig: false, mitschreiben: params.get('mitschreiben') === '1' || handbetrieb, protokoll, zahl, tor, THREE, szene, kamera, renderer, steuerung, gegner, schuetzen, lebende, bodenHoehe, wegPunkt, WL, fassung };
 try {
@@ -371,13 +369,16 @@ try {
 } catch (e) { el('laden').textContent = 'Fehler beim Laden: ' + e.message; throw e; }
 
 /* ================= Gruppen und Ablauf ================= */
+let grundleben = wert('leben', 100);
 const nachschub = { naechste: 1.2, warte: [] };
-function neuerGegner(s, quer, o) { let e = gegner.find(g => g.zustand === 'weg'); if (!e) { if (gegner.length >= HOECHST + 14) return null; e = new Gegner(gegner.length); gegner.push(e); } e.start(s, quer, { leben: GRUNDLEBEN, ...o }); lebende.push(e); return e; }
+function neuerGegner(s, quer, o) { let e = gegner.find(g => g.zustand === 'weg'); if (!e) { if (gegner.length >= HOECHST + 14) return null; e = new Gegner(gegner.length); gegner.push(e); } e.start(s, quer, { leben: grundleben, ...o }); lebende.push(e); return e; }
 function nachschubSchritt(dt) {
   nachschub.naechste -= dt;
   if (nachschub.naechste <= 0) { const n = 4 + Math.floor(zufall() * 4); let t = 0; for (let i = 0; i < n; i++) { nachschub.warte.push({ t, quer: clamp(((i % 3) - 1) * 0.42 + zw(-0.14, 0.14), -0.6, 0.6), tempo: zw(1.45, 1.8) }); t += zw(0.22, 0.6); } nachschub.naechste = (8.5 + zw(0, 2)) / DICHTE; }
   for (let i = 0; i < nachschub.warte.length; i++) { const w = nachschub.warte[i]; w.t -= dt; if (w.t <= 0) { if (lebende.length < HOECHST && neuerGegner(3.5, w.quer, { tempo: w.tempo })) nachschub.warte.splice(i--, 1); else w.t = 0.3; } }
 }
+// Prüfpuppe an beliebiger Stelle, steht oder läuft geradeaus (nur für Prüfskripte)
+function puppe(x, z, o = {}) { const e = neuerGegner(5, 0, o); e.fest = o.v ? new V(...o.v) : new V(); e.pos.set(x, bodenHoehe(x, z), z); e.gier = o.gier ?? (o.v ? Math.atan2(o.v[0], o.v[2]) : 0); e.s = o.s ?? 20; e.sp.spiele(o.v ? 'laufen' : 'stehen', { blende: 0 }); e.stelle(); e.g.updateMatrixWorld(true); e.sp.aktualisiere(0, 0); return e; }
 // Kürzester Weg zum Zusehen: beim Start stehen schon Orks auf dem Weg
 function beginn() { nachschub.naechste = 3; nachschub.warte.length = 0; [[15.5, -0.35], [14.6, 0.3], [13.5, -0.1], [12.6, 0.45], [11.6, -0.4]].forEach(([s, q]) => neuerGegner(s, q)); }
 function alles_neu() {
@@ -415,7 +416,7 @@ function passend(richtung, ziel, punkte, fov, rand = 0.92) {
 }
 const hoch = () => innerWidth / innerHeight < 0.8, SCH = i => schuetzen[i].g.position;
 const ANSICHTEN = {
-  spiel: ['Spielkamera', () => passend(hoch() ? new V(0.10, 0.80, 1) : new V(0.30, 0.62, 1), hoch() ? new V(0.0, 0.4, 1.6) : new V(0.4, 0.3, 1.6), (hoch() ? [[-4.3, 0.3, -1.5], [4.4, 0.5, 5.6], [-2.4, 0, 6.0], [2.6, 0.9, -7]] : [[-4.6, 0.3, -1.5], [4.6, 0.5, 6.4], [-2.4, 0, 5.8], [4.6, 0.9, -7]]).map(p => new V(...p)), hoch() ? 46 : 34, 0.98)],
+  spiel: ['Spielkamera', () => passend(hoch() ? new V(0.08, 1.05, 1) : new V(0.22, 0.92, 1), hoch() ? new V(0.0, 0.4, 1.2) : new V(0.4, 0.3, 1.2), (hoch() ? [[-4.5, 0.3, -1.5], [4.6, 0.5, 5.6], [-2.4, 0, 6.4], [2.6, 0.9, -7]] : [[-4.9, 0.3, -1.5], [4.7, 0.5, 6.4], [-2.4, 0, 6.2], [4.8, 0.9, -7.2]]).map(p => new V(...p)), hoch() ? 46 : 34, 0.98)],
   schuetze1: ['Schütze I', () => { const p = SCH(0); return [[p.x - 1.7, p.y + 0.95, p.z - 1.6], [p.x + 0.05, p.y + 0.52, p.z - 0.1], 40]; }],
   schuetze2: ['Schütze II', () => { const p = SCH(1); return [[p.x + 1.1, p.y + 1.25, p.z + 1.9], [p.x - 0.05, p.y + 0.45, p.z - 0.4], 42]; }],
   schuetze3: ['Schütze III', () => { const p = SCH(2); return [[p.x + 1.7, p.y + 0.85, p.z - 1.5], [p.x, p.y + 0.52, p.z - 0.05], 40]; }],
@@ -469,9 +470,9 @@ function schleife(t) {
   if (!pause) schritt(dt * tempo); if (ansichtName === 'folgen') folgen(dt * Math.max(1, tempo)); else steuerung.update(); zeichne(); requestAnimationFrame(schleife);
 }
 Object.assign(KAMPF, {
-  schritt, zeichne, ansicht, blick, hagelAuf, neuerGegner, alles_neu, messung, PLAETZE, folgen, setzeFeuer, setzeTempo, setzePause, TURM, TOR, DECK, LOS, VOLL, ANSICHTEN,
+  schritt, zeichne, ansicht, puppe, setzeSaat(n) { saat = n * 7919 + 13; }, setzeLeben(n) { grundleben = n; }, blick, hagelAuf, neuerGegner, alles_neu, messung, PLAETZE, folgen, setzeFeuer, setzeTempo, setzePause, TURM, TOR, DECK, LOS, VOLL, ANSICHTEN,
   get letzterSchuss() { return letzterSchuss; }, get tempo() { return tempo; }, get pause() { return pause; }, get ansichtName() { return ansichtName; },
-  bild(b, h) { if (b) { renderer.setPixelRatio(1); renderer.setSize(b, h, false); kamera.aspect = b / h; kamera.updateProjectionMatrix(); } zeichne(); return renderer.domElement.toDataURL('image/png'); },
+  bild(b, h) { if (b) { renderer.setPixelRatio(1); renderer.setSize(b, h, false); kamera.aspect = b / h; kamera.updateProjectionMatrix(); } zeichne(); return renderer.domElement.toDataURL(KAMPF.jpg ? 'image/jpeg' : 'image/png', 0.93); },
   statistik() { const p = P.statistik(); return { ...zahl, gegner: gegner.length, lebend: lebende.length, flug: p.aktiv, steckend: p.steckend, faehrten: p.faehrten, projektilAufrufe: p.drawCalls, aufrufe: renderer.info.render.calls, dreiecke: renderer.info.render.triangles, geometrien: renderer.info.memory.geometries, texturen: renderer.info.memory.textures, programme: renderer.info.programs.length, objekte: (() => { let n = 0; szene.traverse(() => n++); return n; })(), messung: { ...messung }, tor: tor.leben }; },
 });
 beginn(); ansicht(params.get('ansicht') || 'spiel'); el('laden').remove();

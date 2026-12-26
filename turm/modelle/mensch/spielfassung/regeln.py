@@ -6,7 +6,15 @@ ZIEL = {'spiel': 14400, 'fern': 2850}          # Dreiecke der gezeichneten Figur
 
 # Teile, die nur in Farbe/Normalen (Textur) weiterleben, ihre Geometrie entfällt
 NUR_BACKEN = r'_haar_(hell|grau)$|_naehte$|_naegel$|_loecher$|_oesen$|_schuh_knebel$|_tasche_knebel$'
-NUR_BACKEN_FERN = NUR_BACKEN + r'|_nieten$|_knoepfe$|_schnur$|_riemen$|_schlaufen$|_guertel_(ende|zunge)$|_koechergurt_zunge$|_tor$|_kamm$|_haar_(hell|grau)$|_bart_(spitzen|grau)$|_brauen$|_tuelle$|_schuh_riemen$|_sohle$|_leiste$|_panzerhandschuh_rand$|^pfeil_inschrift$|_koecher_inschrift$'
+NUR_BACKEN_FERN = NUR_BACKEN + r'|_nieten$|_knoepfe$|_schnur$|_riemen$|_schlaufen$|_guertel_(ende|zunge)$|_koechergurt_zunge$|_tor$|_kamm$|_haar_(hell|grau)$|_bart_(spitzen|grau)$|_brauen$|_tuelle$|_schuh_riemen$|_sohle$|_leiste$|_panzerhandschuh_rand$|_koecher_inschrift$'
+# doppelwandige Tücher werden einwandig; ihr Material bekommt „umhang“ in den Namen, das animation/skelett.js beidseitig zeichnet
+EINWANDIG = r'umhang(_saum)?$|wappenrock_(vorn|hinten)$|^rumpf_gugel$|^hals_(gugel_saum|gambeson|aketon)$|^becken_(wams|gambeson)$'
+# Pfeil am Bogen = fliegender Pfeil (gleiche Lage), damit beim Lösen nichts springt
+PFEIL = '../projektile/pfeil_mensch{}.glb'
+PFEIL_FERN = 90
+# Teile, an deren bloßem Namen animation/skelett.js etwas entscheidet (Griffhand oder offene Hand): sind sie ganz verdeckt,
+# bleibt ein einzelnes, unsichtbar kleines Dreieck im Inneren stehen
+MERKER = ['hand_l_griff']
 # Kleinteile, die je Stück durch eine flache Pyramide ersetzt werden: Muster → Seitenzahl
 STIFT = [(r'_nieten$|_knoepfe$', 4)]
 # Inschriften: je Zeichen ein kleines Leuchtfeld
@@ -15,9 +23,9 @@ INSCHRIFT = r'_inschrift$'
 # Wichtigkeit (Faktor auf den Formfehler): erstes passendes Muster zählt. Gesicht wird zusätzlich über die Lage verstärkt.
 WICHTIG = [
     (r'^kopf_augen', 9.0), (r'^kopf_brauen', 2.0), (r'^kopf$', 1.3), (r'^kopf_helm_busch', 0.6), (r'^kopf_helm', 1.3), (r'^kopf_haar$', 1.6), (r'^kopf_bart', 1.6), (r'^kopf_haar', 0.8),
-    (r'^hand_._(griff_)?handschuh_stulpe|panzerhandschuh', 1.0), (r'^hand_', 2.2), (r'^hals$', 1.0),
+    (r'^hand_._(griff_)?handschuh_stulpe|panzerhandschuh', 1.0), (r'^hand_', 3.4), (r'^hals$', 1.0),
     (r'^bogen_', 1.6), (r'^bogen', 0.9), (r'^pfeil', 0.7), (r'^rumpf_koecher$', 0.42),
-    (r'wappenrock_(turm|stern)', 1.6), (r'_sohle$', 0.6), (r'_schnur$|_riemen$', 0.5), (r'_(saum|rand|kamm)$', 0.8), (r'gamasche$|gugel', 0.75),
+    (r'wappenrock_(turm|stern|tor)', 5.0), (r'wappenrock_borte', 1.3), (r'_sohle$', 0.6), (r'_schnur$|_riemen$', 0.5), (r'_(saum|rand|kamm)$', 0.8), (r'gamasche$|gugel', 0.75),
 ]
 GESICHT = {False: 9.0, True: 4.0}                # Spiel, fern
 DUNKEL = 0.14                                   # Untergrenze für fast immer verdeckte Flächen

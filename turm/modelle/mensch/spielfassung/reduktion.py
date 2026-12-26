@@ -12,12 +12,14 @@ def meshopt(V, F, attr, ziel, sperre=None, fehler=1e9):
     """V in Metern, attr in Metern (n×k). Punkte an gleicher Stelle mit verschiedenen Nummern gelten als Naht und wandern gemeinsam."""
     import ctypes as C
     from meshoptimizer._loader import lib
+    # nur benutzte Punkte übergeben: ein unbenutzter Doppelgänger (offene Hand auf Griffhand) würde seinen Partner als Naht festhalten
+    be, inv = np.unique(F, return_inverse=True); V, attr, F = V[be], attr[be], inv.reshape(-1, 3); sperre = None if sperre is None else sperre[be]
     E = float((V.max(0) - V.min(0)).max()); f = lib.meshopt_simplifyWithAttributes; z = C.c_void_p; g = C.c_size_t
     f.argtypes = [z, z, g, z, g, g, z, g, z, g, z, g, C.c_float, C.c_uint, z]; f.restype = g
     I = np.ascontiguousarray(F.reshape(-1), np.uint32); P = np.ascontiguousarray(V / E, np.float32); A = np.ascontiguousarray(attr / E, np.float32); W = np.ones(A.shape[1], np.float32)
     aus = np.zeros(F.size, np.uint32); fe = np.zeros(1, np.float32); L = None if sperre is None else np.ascontiguousarray(sperre, np.uint8)
     n = f(aus.ctypes.data, I.ctypes.data, I.size, P.ctypes.data, len(P), 12, A.ctypes.data, A.shape[1] * 4, W.ctypes.data, len(W), None if L is None else L.ctypes.data, int(ziel) * 3, fehler / E, 1 << 3, fe.ctypes.data)
-    return aus[:n].reshape(-1, 3).astype(np.int64), float(fe[0]) * E
+    return be[aus[:n].reshape(-1, 3).astype(np.int64)], float(fe[0]) * E
 
 
 def proben(V, F, n_je=None, dichte=2.5e5):

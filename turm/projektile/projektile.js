@@ -123,7 +123,6 @@ function pfeilMaterial() {
         float breit = clamp(uMinR / rPix, 1.0, 7.0), d = length(position.xy);
         // gleicher Zuschlag für Schaft, Federn und Spitze (nicht gleiches Vielfaches), sonst sieht der Pfeil wie ein Knochen aus
         if (d > 1e-5) transformed.xy += position.xy / d * 0.0046 * (breit - 1.0) * iA.w;
-        transformed.z = iB.w - (iB.w - position.z) * (1.0 + 0.14 * smoothstep(1.5, 4.5, breit) * iA.w);
         // Biegung: frei (Knoten bei 23 % und 77 %) und in der Spitze eingespannt
         transformed.x += iA.y * (4.0 * (s - 0.5) * (s - 0.5) - 0.3) + iA.z * (1.0 - s) * (1.0 - s);
         vLeuchten = leuchten * iB.x;
@@ -293,7 +292,7 @@ export function erzeugeProjektile(szene, opt = {}) {
       ox: 0, oy: 0, oz: 0,                                                // Trefferpunkt relativ zum Ziel
       faehrte: null, fest: false, qx: 0, qy: 0, qz: 0, oberflaeche: '',
       neu: false, bild: 0, ruht: false, alpha: 1, einblenden: 0,
-      steckT: 0, dauer: 0, tiefe: 0, tiefT: 0.01, kx: 0, ky: 0, biegung: 0, rad: 0.07,
+      steckT: 0, dauer: 0, tiefe: 0, tiefT: 0.01, kx: 0, ky: 0, biegung: 0, rad: 0.07, leben: 0,
       knochen: null, imBaum: false, weg: 0, blitz: 0, kohle: 0, brennt: 0,
       beiTreffer: null, daten: null, kritisch: false, hagel: null, index: 0,
       lok: new THREE.Matrix4(), welt: new THREE.Matrix4(),
@@ -314,13 +313,19 @@ export function erzeugeProjektile(szene, opt = {}) {
   function faehrte(ziel) {
     let f = faehrteNach.get(ziel);
     if (f) return f;
-    f = faehrtenFrei.pop() || { ziel: null, x: 0, y: 0, z: 0, ax: 0, ay: 0, az: 0, sx: 0, sy: 0, sz: 0, vx: 0, vy: 0, vz: 0, lebt: true, verloren: false, fluege: 0, stecker: [] };
+    f = faehrtenFrei.pop() || { ziel: null, x: 0, y: 0, z: 0, ax: 0, ay: 0, az: 0, sx: 0, sy: 0, sz: 0, vx: 0, vy: 0, vz: 0, lebt: true, verloren: false, leben: 0, fluege: 0, stecker: [] };
     f.ziel = ziel; f.lebt = true; f.verloren = false; f.fluege = 0; f.stecker.length = 0;
     zielPunkt(ziel, v1); f.x = f.ax = f.sx = v1.x; f.y = f.ay = f.sy = v1.y; f.z = f.az = f.sz = v1.z;
     f.vx = f.vy = f.vz = 0;
     if (ziel.geschwindigkeit) { zielTempo(ziel, v1); f.vx = v1.x; f.vy = v1.y; f.vz = v1.z; }
     faehrten.push(f); faehrteNach.set(ziel, f);
     return f;
+  }
+  // Figur ist gesprungen oder wurde wiederbelebt (Gegner aus einem Vorrat): neues Leben. Alte Pfeile gehören nicht mehr
+  // dazu (fliegende gehen zu Boden, steckende verblassen), neue Schüsse treffen sofort wieder.
+  function neuesLeben(f, x, y, z) {
+    f.leben++; f.lebt = true; f.x = f.ax = f.sx = x; f.y = f.ay = f.sy = y; f.z = f.az = f.sz = z;
+    for (const p of f.stecker) p.weg = p.weg || 0.05;
   }
   function faehrteLoesen(f) {
     faehrteNach.delete(f.ziel); f.ziel = null;
@@ -429,8 +434,9 @@ export function erzeugeProjektile(szene, opt = {}) {
     let zx, zy, zz, vx = 0, vy = 0, vz = 0, rad = 0;
     if (fest) { zx = p.qx = ziel.x; zy = p.qy = ziel.y; zz = p.qz = ziel.z; }
     else {
-      const f = faehrte(ziel); p.faehrte = f; f.fluege++;
-      zielPunkt(ziel, v1); zx = v1.x; zy = v1.y; zz = v1.z; rad = p.rad = radius(ziel);
+      const f = faehrte(ziel); zielPunkt(ziel, v1);
+      if ((!f.lebt && lebt(ziel)) || Math.hypot(v1.x - f.x, v1.y - f.y, v1.z - f.z) > 4) neuesLeben(f, v1.x, v1.y, v1.z);
+      p.faehrte = f; p.leben = f.leben; f.fluege++; zx = v1.x; zy = v1.y; zz = v1.z; rad = p.rad = radius(ziel);
       if (ziel.geschwindigkeit) { zielTempo(ziel, v2); f.vx = v2.x; f.vy = v2.y; f.vz = v2.z; }
       vx = f.vx; vy = f.vy; vz = f.vz;
       // Streuung am Körper: nicht jeder Pfeil in dieselbe Rippe
@@ -763,7 +769,7 @@ export function erzeugeProjektile(szene, opt = {}) {
 
   function flugSchritt(p, h, k, dt) {
     const f = p.faehrte;
-    if (f && (!f.lebt || f.verloren)) zielVerlieren(p);
+    if (f && (!f.lebt || f.verloren || f.leben !== p.leben)) zielVerlieren(p);
     const A = p.A, gelenkt = p.faehrte || p.fest;
     let step = h, tau = p.T - p.t, ende = false;
     if (gelenkt) {
@@ -857,7 +863,7 @@ export function erzeugeProjektile(szene, opt = {}) {
     H0.pfeile.sort((a, b) => a.start - b.start);
     H0.marke = effekt('hagelMarkierung', { mitte: H0.mitte, radius: r, dauer: ankuendigung + dauer, vorlauf: ankuendigung, bodenHoehe: boden }) || null;
     hagelListe.push(H0);
-    return { get fertig() { return H0.t > H0.ende; }, dauer: H0.ende, abbrechen() { H0.t = H0.ende + 1; try { H0.marke?.aus?.(); } catch (e) { melde(e); } } };
+    return { get fertig() { return H0.t > H0.ende; }, dauer: H0.ende, abbrechen() { H0.naechster = H0.pfeile.length; H0.t = H0.ende + 1; try { H0.marke?.aus?.(); } catch (e) { melde(e); } } };
   }
   function hagelSchritt(H0, h) {
     H0.t += h;
@@ -890,7 +896,7 @@ export function erzeugeProjektile(szene, opt = {}) {
         v1.set(cx + f.x - f.sx, cy + f.y - f.sy, cz + f.z - f.sz); v2.set(p.fx, p.fy, p.fz);
         if (gliedSuchen(f.ziel, v1, v2, null) && fund.luecke > 0.03) continue;
       }
-      p.x = cx; p.y = cy; p.z = cz; p.rad = rad; p.faehrte = f; f.fluege++;
+      p.x = cx; p.y = cy; p.z = cz; p.rad = rad; p.faehrte = f; p.leben = f.leben; f.fluege++;
       trefferFigur(p, f, f.sx, f.sy, f.sz);
       return true;
     }
@@ -920,18 +926,16 @@ export function erzeugeProjektile(szene, opt = {}) {
     for (let i = faehrten.length - 1; i >= 0; i--) {
       const f = faehrten[i], war = f.lebt;
       if (!f.fluege && !f.stecker.length && !f.hagel) { faehrteLoesen(f); continue; }
-      f.hagel = false;
+      f.hagel = f.verloren = false;
       f.ax = f.x; f.ay = f.y; f.az = f.z;
       try { zielPunkt(f.ziel, v1); } catch (e) { melde(e); v1.x = NaN; }
       f.lebt = lebt(f.ziel);
       if (!Number.isFinite(v1.x + v1.y + v1.z)) { f.verloren = true; continue; }
       f.x = v1.x; f.y = v1.y; f.z = v1.z;
       const d = Math.hypot(f.x - f.ax, f.y - f.ay, f.z - f.az);
-      if (d > 1.5 + 3 * dt * Math.hypot(f.vx, f.vy, f.vz)) { f.verloren = d > 1.5 + 6 * dt; if (f.verloren) { f.ax = f.x; f.ay = f.y; f.az = f.z; } }
+      if ((f.lebt && !war) || d > 1.5 + dt * Math.max(6, 3 * Math.hypot(f.vx, f.vy, f.vz))) { const l = f.lebt; neuesLeben(f, f.x, f.y, f.z); f.lebt = l; }
       if (f.ziel.geschwindigkeit) { zielTempo(f.ziel, v1); f.vx = v1.x; f.vy = v1.y; f.vz = v1.z; }
       else if (dt > 0) { const m = Math.min(1, dt / 0.1); f.vx += ((f.x - f.ax) / dt - f.vx) * m; f.vy += ((f.y - f.ay) / dt - f.vy) * m * 0.5; f.vz += ((f.z - f.az) / dt - f.vz) * m; }
-      // wiederbelebte Figur (aus einem Vorrat) oder Sprung: alte Pfeile gehören nicht mehr dazu
-      if ((f.lebt && !war) || f.verloren) { for (const p of f.stecker) p.weg = p.weg || 0.05; if (f.lebt && !war) f.verloren = false; }
     }
 
     if (dt > 0) {

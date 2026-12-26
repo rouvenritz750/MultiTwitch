@@ -9,11 +9,11 @@
 // Todesclips dazu: faellt (1 nach vorn, −1 nach hinten/zur Seite), laufphase (Phase von laufen, an die der Clip am besten
 // anschließt) und wegJeTempo (Meter, die das Becken je m/s Laufgeschwindigkeit weiterrutscht; die Figur selbst bleibt stehen)
 // Reine Funktionen ohne Zufall und Zustand. opt.rig ist Pflicht (rigAus in skelett.js), alles andere freiwillig:
-//   opt.tempo   Laufgeschwindigkeit beim Tod in m/s (Modellmaß, Spieltempo ÷ Figurgröße); Vorgabe 3
+//   opt.tempo   Laufgeschwindigkeit beim Tod in m/s (Modellmaß, Spieltempo ÷ Figurgröße); Vorgabe 3, unter 0,9 = Tod im Stehen
 // Alle Längen sind Anteile der Beinlänge L oder Armlänge A des übergebenen Rigs, damit die Clips an jeder Figur passen.
 // Achsen wie in ik.js: Y oben, Blick +Z, links = +X.
 import * as THREE from 'three';
-import { Haltung, v, kurve, klemme, misch, weich, weicher, frakt, drehX, drehY, drehZ, drehung, paarDrehung, zerlege, anteil, GRAD } from './ik.js';
+import { Haltung, v, kurve, klemme, misch, weich, frakt, drehX, drehY, drehZ, drehung, paarDrehung, GRAD } from './ik.js';
 
 const V = THREE.Vector3, Q = THREE.Quaternion, PI2 = Math.PI * 2;
 const SEITEN = ['l', 'r'], vz = s => s === 'l' ? 1 : -1;
@@ -80,6 +80,12 @@ function haende(h, k = 1) {
   const o = {}; for (const f in KRALLE) o[f] = KRALLE[f].map(x => x * k); h.finger('l', o);
 }
 const kiefer = (h, auf) => h.setze('kiefer', drehX(auf));
+// Haltung.fuss rollt um den Ballenpunkt am Boden ab, die Zehen drehen aber um ihr Gelenk etwas darüber: Ausgleich, damit die
+// Zehen beim Abstoßen genau stehen bleiben (weder vorrutschen noch einsinken)
+function fussStellen(h, s, z) {
+  const y = h.rig.p['zehen_' + s].y, a = Math.max(0, z.abroll) * GRAD, w = (z.winkel || 0) * GRAD, k = y * Math.sin(a);
+  return h.fuss(s, { ...z, x: z.x - Math.sin(w) * k, z: z.z - Math.cos(w) * k, hoch: z.hoch + y * (1 - Math.cos(a)) });
+}
 // Glatte Kurve mit freien oder vorgegebenen Steigungen: [[t, wert, steigung?], …]
 function bahn(ks) {
   const n = ks.length, T = ks.map((k, i) => k[2] ?? (i === 0 || i === n - 1 ? 0 : (ks[i + 1][1] - ks[i - 1][1]) / (ks[i + 1][0] - ks[i - 1][0])));
@@ -131,8 +137,8 @@ function laufPose(c, bahnen, MproL, phase, rig, meter) {
   for (const s of SEITEN) {
     const u = s === 'l' ? p : frakt(p + 0.5), sg = vz(s), steht = u <= c.stand;
     const z = steht ? c.vorn - M * u : bb.z(u);
-    h.fuss(s, {
-      x: sg * c.breite * m.L, z: z * m.L, winkel: sg * c.winkel, abroll: bb.abroll(u), hoch: (steht ? 0.006 * weich(c.stand * 0.5, c.stand, u) : 0.006 * (1 - weich(c.stand, c.stand + 0.1, u)) + Math.max(0, bb.hoch(u))) * m.L, zehen: steht && bb.abroll(u) > 0 ? -bb.abroll(u) : bb.zehen(u),
+    fussStellen(h, s, {
+      x: sg * c.breite * m.L, z: z * m.L, winkel: sg * c.winkel, abroll: bb.abroll(u), hoch: steht ? 0 : Math.max(0, bb.hoch(u)) * m.L, zehen: steht && bb.abroll(u) > 0 ? -bb.abroll(u) : bb.zehen(u),
       knie: v(Math.sin(sg * (c.winkel + c.knie) * GRAD), 0, Math.cos(sg * (c.winkel + c.knie) * GRAD)),
     });
   }
@@ -180,7 +186,7 @@ function armStellen(h, m, s, a) {
 function fuesseStellen(h, m, k) {
   SEITEN.forEach((s, i) => {
     const f = k[s], sg = vz(s), w = sg * (f[2] + k.kn[i]) * GRAD;
-    h.fuss(s, { x: f[0] * m.L, z: f[1] * m.L, winkel: sg * f[2], abroll: f[3], hoch: f[4] * m.L, knie: v(Math.sin(w), 0, Math.cos(w)) });
+    fussStellen(h, s, { x: f[0] * m.L, z: f[1] * m.L, winkel: sg * f[2], abroll: f[3], hoch: f[4] * m.L, knie: v(Math.sin(w), 0, Math.cos(w)) });
   });
 }
 // Rohwerte aller Schlüssel mit geerbten Angaben
@@ -375,7 +381,7 @@ function tiefster(h, H, gruppen, gelenk = null, ab = 0) {
 }
 // Dreht einen Knochen um sein Gelenk, bis die Gruppen den Boden nicht mehr durchstoßen. liegen = 1: was schon nah am Boden
 // ist, legt sich genau darauf (weiter entfernte Glieder werden nicht herangezogen).
-const HEBEL = { rumpf: 0.18, kopf: 0.05, oberschenkel: 0.28, unterschenkel: 0.28, oberarm: 0.16, unterarm: 0.16, hand: 0.04 };
+const HEBEL = { rumpf: 0.18, kopf: 0.05, oberschenkel: 0.28, unterschenkel: 0.20, oberarm: 0.16, unterarm: 0.16, hand: 0.04 };
 function auflegen(h, H, knochen, gruppen, liegen = 0, grenze = 50) {
   let summe = 0, ziel = null; const ab = HEBEL[knochen.replace(/_[lr]$/, '')] * masse(h.rig).L;       // gelenknahe Punkte haben keinen Hebel
   for (let i = 0; i < 6; i++) {
@@ -412,20 +418,22 @@ function beinWinkel(h, s, [beuge, spreiz, aus, knie, fuss]) {
   const grund = paarDrehung(v(0, -1, 0), v(1, 0, 0), unten, achse);                    // Fuß rechtwinklig zum Unterschenkel
   h.setzeWelt('fuss_' + s, grund.multiply(drehX(fuss))); h.setze('zehen_' + s, drehX(fuss > 20 ? 8 : 0));
 }
+const STAND_BIS = 0.9;                                                   // m/s: langsamer gilt als stehend
 const beckenQ = b => drehung(b[0], b[1], b[2]).multiply(drehY(b[3] || 0));
-function tod({ name, titel, dauer, schluessel, hinken = [0, 0.02, 0.04], brems, faellt, laufphase, ereignisse }) {
+function tod({ name, titel, dauer, schluessel, imStand, hinken = [0, 0.02, 0.04], brems, faellt, laufphase, ereignisse }) {
   // Weg je m/s: erst ungebremst, dann bis zum Stillstand
   const [t1, t2] = brems, weg = t => { if (t < t1) return t; const x = klemme((t - t1) / (t2 - t1)); return t1 + (t2 - t1) * (x - x * x * x + x * x * x * x / 2); };
-  const fuer = merkeJeRig(rig => {
+  // Zwei Fassungen: aus dem Lauf heraus und aus dem Stand (vor dem Tor), sie unterscheiden sich nur in den ersten Schlüsseln
+  const baue = liste => merkeJeRig(rig => {
     const m = masse(rig), H = huelle(rig), ks = []; let vor = TODSTART;
-    for (const [t, k0] of schluessel) { const k = { ...vor, hart: false, ...k0 }; for (const s of SEITEN) { if (k0[s]) k['bl_' + s] = null; if (k0['bl_' + s]) k[s] = null; } ks.push([t, k]); vor = k; }
+    for (const [t, k0] of liste) { const k = { ...vor, hart: false, ...k0 }; for (const s of SEITEN) { if (k0[s]) k['bl_' + s] = null; if (k0['bl_' + s]) k[s] = null; } ks.push([t, k]); vor = k; }
     const Z = {}; for (const n of ['hu', 'ru', 'br', 'ha', 'ko', 'sl', 'sr', 'kn', 'au', 'ob', 'ki', 'fi']) Z[n] = verlauf(ks.map(([t, k]) => [t, k[n], k.hart]));
     const be = quatKurve(ks.map(([t, k]) => [t, beckenQ(k.be), k.hart]));
     // Fußziele: letzte bekannte Angabe weiterführen, damit der Übergang ins freie Bein sauber bleibt
     const fuss = {}, ik = {};
     for (const s of SEITEN) {
       let f = null, anker = 0; const a = [], w = [];
-      for (const [t, k] of ks) { const x = k[s]; w.push([t, x ? 1 : 0]); if (x && x !== f) { if (x[5] !== 'fest') anker = weg(t); f = x; } a.push([t, [...f.slice(0, 5), f[5] === 'fest' ? anker : anker]]); }
+      for (const [t, k] of ks) { const x = k[s]; w.push([t, x ? 1 : 0]); if (x && x !== f) { if (x[5] !== 'fest') anker = weg(t); f = x; } a.push([t, [...f.slice(0, 5), anker]]); }
       fuss[s] = kurve(a); ik[s] = kurve(w);
     }
     const q = {}, stellen = (h, k, b) => { huefte(h, m, k.hu, b); koerper(h, k); };
@@ -438,9 +446,10 @@ function tod({ name, titel, dauer, schluessel, hinken = [0, 0.02, 0.04], brems, 
     const Qk = {}; for (const n in q) { const f = q[n].length > 1 ? quatKurve(q[n]) : () => q[n][0][1].clone(), v0 = /oberarm/.test(n) ? 0 : /unterarm/.test(n) ? 1 : /hand/.test(n) ? 2 : -1; Qk[n] = v0 < 0 ? f : t => f(t - hinken[v0]); }
     return { m, H, Z, be, fuss, ik, Qk, stellen };
   });
+  const ausLauf = baue(schluessel), ausStand = baue(schluessel.map((k, i) => imStand[i] ? [k[0], { ...k[1], ...imStand[i] }] : k));
   return { name, titel, dauer, schleife: false, faellt, laufphase, wegJeTempo: weg(dauer), ereignisse: ereignisse.map(([n, t]) => ({ name: n, phase: +(t / dauer).toFixed(4) })),
     pose(phase, opt) {
-      const t = klemme(phase) * dauer, U = fuer(opt.rig), { m, H } = U, k = {}, h = new Haltung(opt.rig), tempo = opt.tempo ?? 3;
+      const tempo = opt.tempo ?? 3, t = klemme(phase) * dauer, U = (tempo < STAND_BIS ? ausStand : ausLauf)(opt.rig), { m, H } = U, k = {}, h = new Haltung(opt.rig);
       for (const n in U.Z) k[n] = U.Z[n](t);
       U.stellen(h, k, U.be(t));
       const beine = ['l', 'r'], w = { l: U.ik.l(t), r: U.ik.r(t) }, d = weg(t);
@@ -461,7 +470,12 @@ function tod({ name, titel, dauer, schluessel, hinken = [0, 0.02, 0.04], brems, 
         if (w[s] <= 0) continue;
         const f = U.fuss[s](t), sg = vz(s), g = sg * (f[2] + k.kn[s === 'l' ? 0 : 1]) * GRAD, frei = {};
         if (w[s] < 1) for (const n of ['oberschenkel_', 'unterschenkel_', 'fuss_', 'zehen_']) frei[n] = h.lokal[n + s];
-        h.fuss(s, { x: f[0] * m.L, z: f[1] * m.L + (f[5] - d) * tempo, winkel: sg * f[2], abroll: f[3], hoch: Math.max(0, f[4]) * m.L, knie: v(Math.sin(g), 0, Math.cos(g)) });
+        const ziel = { x: f[0] * m.L, z: f[1] * m.L + (f[5] - d) * tempo, winkel: sg * f[2], abroll: f[3], hoch: Math.max(0, f[4]) * m.L, knie: v(Math.sin(g), 0, Math.cos(g)) };
+        fussStellen(h, s, ziel);
+        // Reicht das Bein nicht mehr bis zum Standfuß, wird er mitgeschleift (weiche Grenze, das Knie schnappt nicht durch)
+        const P = h.welt('oberschenkel_' + s).p, K = h.extra.fuesse[s].p, x = K.x - P.x, z = K.z - P.z, weit = Math.hypot(x, z);
+        const max = Math.sqrt(Math.max(0.01, (0.975 * m.L) ** 2 - (P.y - K.y) ** 2)), rand = 0.12 * m.L;
+        if (weit > max - rand) { const n = max - rand * Math.exp(-(weit - max + rand) / rand); ziel.x += x * (n / weit - 1); ziel.z += z * (n / weit - 1); fussStellen(h, s, ziel); }
         fuesse[s] = h.extra.fuesse[s];
         if (w[s] < 1) for (const n in frei) h.setze(n + s, frei[n].clone().slerp(h.lokal[n + s], weich(0, 1, w[s])));
       }
@@ -503,6 +517,10 @@ const TOD_1 = { name: 'tod_1', titel: 'Tod – Sturz nach vorn', dauer: 1.55, fa
   [1.10, { bl_l: [16, 33, 32, 50, 52], bl_r: [0, 9, 17, 15, 58], ko: [-3, 60, 10] }],
   [1.24, { be: [88, 14, 0, 11], bl_l: [16, 34, 32, 48, 52], bl_r: [0, 9, 18, 4, 58], ki: 10, fi: 0.75 }],
   [1.55, { ko: [-2, 62, 11], ki: 12, fi: 0.8 }],
+], imStand: [
+  { hu: STAND.hu, be: STAND.be, ru: STAND.ru, br: STAND.br, ha: STAND.ha, ko: [-66, 6, 0], l: STAND.l, r: STAND.r, kn: STAND.kn, al: STAND.al, ar: STAND.ar },
+  { hu: [0.02, 0.80, 0.06], l: [0.19, 0.36, 10, 0, 0, 'fest'], r: [-0.23, -0.05, 34, 14, 0], kn: [12, 10] },
+  { hu: [0.02, 0.62, 0.14], l: [0.19, 0.36, 10, 22, 0, 'fest'], r: [-0.22, -0.08, 26, 52, 0], kn: [8, 6] },
 ] };
 // Knie geben nach: Treffer reißt den Oberkörper zurück, ein letzter Schritt, auf die Knie, kippt auf die linke Seite
 const TOD_2 = { name: 'tod_2', titel: 'Tod – bricht zusammen', dauer: 1.75, faellt: -1, laufphase: 0.5, brems: [0.06, 0.62], ereignisse: [['schritt_l', 0.30], ['knie', 0.70], ['aufprall', 1.17]], schluessel: [
@@ -525,6 +543,11 @@ const TOD_2 = { name: 'tod_2', titel: 'Tod – bricht zusammen', dauer: 1.75, fa
   [1.27, { hu: [0.31, 0.04, 0.04], be: [4, 7, -88, -8], ru: [7, 0, 2], br: [13, 0, 4], ko: [10, 2, -4], bl_l: [40, -6, 0, 78, 40], bl_r: [34, 0, 0, 70, 40], au: [1, 0, 0.9], ob: 0, ki: 14 }],
   [1.45, { be: [4, 8, -89, -13], br: [16, 0, 2], ko: [14, -4, -12], bl_l: [44, -6, 0, 78, 42], bl_r: [36, -8, -4, 60, 42], au: [1, 0, 1], al: { hand: [0.66, -0.04, 0.52], pol: [0.7, 0.1, -0.7], dr: 0 }, ar: { hand: [-0.10, -0.62, 0.64], pol: [-0.8, 0.6, 0.0], kl: [0.86, 0.0, 0.50] }, ki: 9, fi: 0.8 }],
   [1.75, { be: [4, 8, -89, -15], ko: [16, -6, -13], bl_r: [37, -9, -4, 58, 44], ki: 12, fi: 0.85 }],
+], imStand: [
+  { hu: STAND.hu, be: STAND.be, ru: STAND.ru, br: STAND.br, ha: STAND.ha, ko: [-66, 6, 0], l: STAND.l, r: STAND.r, kn: STAND.kn, al: STAND.al, ar: STAND.ar },
+  { hu: [-0.04, 0.80, -0.08], be: [6, -16, -3], ru: [-5, -4, 2], br: [-10, -8, 6], l: [0.19, 0.36, 10, -3, 0, 'fest'], r: [-0.23, -0.05, 36, 0, 0, 'fest'], kn: [16, 12] },
+  { hu: [-0.03, 0.74, -0.03], be: [9, -14, 0], l: [0.19, 0.36, 10, 0, 0, 'fest'], r: [-0.23, -0.05, 32, 14, 0, 'fest'], kn: [12, 8] },
+  { hu: [0.0, 0.60, 0.05], l: [0.18, 0.34, 11, 24, 0], r: [-0.18, -0.03, 20, 46, 0], kn: [6, 4] },
 ] };
 
 // ------------------------------------------------------------------ Sammlung
