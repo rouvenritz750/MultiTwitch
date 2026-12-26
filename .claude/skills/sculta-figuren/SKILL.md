@@ -19,6 +19,10 @@ description: Realistische Figuren (Körper, Kleidung, Haare, Waffen) mit Sculta 
 - Nach jeder Änderung prüfen: 0 offene Kanten. `load()` bricht bei etwa 200 000 Dreiecken ab.
 - Umriss mit Toleranz messen (IoU, 3 mm). Rohe IoU über 0,97 ist auch bei sehr guter Übereinstimmung kaum erreichbar.
   Rohwerte und Toleranzwerte nie miteinander vergleichen.
+- Prüfwerkzeuge müssen die Normalen aus der GLB lesen (`'NORMAL' in pr['attributes']`, nicht `in pr`). Sonst zeigen sie Lichtkanten
+  an Teilgrenzen, die es im Modell nicht gibt. Einen Fund im Prüfbild immer im Browser (WebGL) gegenprüfen, bevor umgebaut wird.
+- Während eines Neubaus nie das fertige GLB überschreiben: in einen Zwischenordner bauen, am Schluss mit `mv` ersetzen.
+- Zum Abschluss die ganze Figur nah ansehen (Kopf, Rumpf, Hände, Füße, Rücken): Stofflagen, die sich durchdringen, und Haut im Bart.
 - Hände, die etwas halten, als eigenes Teil (`hand_l_griff`).
 
 ## Haare, Kleidung, Waffen
