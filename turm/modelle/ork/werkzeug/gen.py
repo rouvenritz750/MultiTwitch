@@ -473,40 +473,49 @@ w('kiefer_hauer = [hauer(%s), hauer(%s) | scale(-1, 1, 1) | move(%s, 0, 0)] | ma
 _kwr = np.radians(_kw)
 _nm = np.array([0.0, -np.sin(_kwr), np.cos(_kwr)])                       # Normale der Mundebene (oben)
 def _zm(y): return orkkopf.MUND_Z + np.tan(_kwr) * (y + 0.335)
-def zahnreihe(ax, ay, yc, liste, oben, seed):
-    rng = np.random.default_rng(seed)
-    th = np.linspace(0, np.pi / 2, 400); X = ax * np.sin(th); Y = yc - ay * np.cos(th)
-    sl = np.r_[0, np.cumsum(np.hypot(np.diff(X), np.diff(Y)))]
-    out = []; s0 = 0.0004
-    for (wd, dk, hh, art) in liste:
-        sm = s0 + wd / 2; s0 += wd + 0.0004
-        i = min(np.searchsorted(sl, sm), len(th) - 1)
-        p = np.array([X[i], Y[i], _zm(Y[i])])
-        tg = np.array([ax * np.cos(th[i]), ay * np.sin(th[i]), 0.0]); tg[2] = np.tan(_kwr) * tg[1]; tg = unit(tg)
-        rd = unit(np.cross(_nm, tg)); up = _nm if oben else -_nm
-        hh = hh * rng.uniform(0.85, 1.1)
-        c = p + up * (hh / 2 - 0.0060) + rd * 0.0
-        R = np.stack([tg, np.cross(up, tg), up], 1)
-        R = R @ frame_from(unit([rng.uniform(-0.08, 0.08), rng.uniform(-0.06, 0.06), 1]), [1, 0, 0])   # unregelmäßig
-        e = euler(R)
-        if art == 'eck':
-            g = 'cone(%s, %s, %s, segs=8) | scale(1, 0.8, 1)' % (f(wd * 0.12), f(wd / 2), f(hh))      # Spitze an der Krone (lokal -z)
-        else:
-            g = 'box(%s, %s, %s) | bevel(all, %s)' % (f(wd), f(dk), f(hh), f(min(wd, dk) * 0.28))
-        for sgn in (1, -1):
-            out.append('(%s | rot(%s, %s, %s) | move(%s, %s, %s)%s)' % (g, f(e[0]), f(e[1]), f(e[2]), f(c[0]), f(c[1]), f(c[2]),
-                                                                       ' | scale(-1, 1, 1)' if sgn < 0 else ''))
+# Runde 2c: Zahnreihen dicht hinter der Lippe (Lippenkante in der Mundebene, gemessen am Körper 2b), kräftig und
+# ungleichmäßig; die Mundhöhle (kopf_mund / kiefer_mund) baut teile.py um sie herum
+def _lippe_y(x): return -0.3344 - 0.124 * x * x + 7298.0 * x ** 4
+_mb = unit([0.0, np.cos(_kwr), np.sin(_kwr)])                              # in der Mundebene nach hinten
+def _lippenpunkt(x, tiefe):
+    p = np.array([x, _lippe_y(x), _zm(_lippe_y(x))]); return p + _mb * tiefe
+def zahnreihe2(liste, oben, tiefe, seed):
+    rng = np.random.default_rng(seed); out = []
+    xs = np.linspace(0, 0.034, 600); P_ = np.array([_lippenpunkt(x, tiefe) for x in xs])
+    sl = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P_, axis=0), axis=1))]
+    for sgn in (1, -1):
+        s0 = 0.0003 if oben else 0.0005
+        for (wd, dk, hh, art) in liste:
+            wd_ = wd * rng.uniform(0.92, 1.08); sm = s0 + wd_ / 2; s0 += wd_ + rng.uniform(0.0002, 0.0009)
+            i = min(np.searchsorted(sl, sm), len(xs) - 1)
+            p = P_[i].copy(); tg = unit(P_[min(i + 1, len(xs) - 1)] - P_[max(i - 1, 0)])
+            up = _nm if oben else -_nm
+            hh_ = hh * rng.uniform(0.86, 1.12) * (0.72 if rng.random() < 0.12 else 1.0)       # ab und zu abgebrochen
+            spitze = 0.0016                                                                # Krone über die Mundebene hinaus
+            c = p - up * spitze + up * (hh_ / 2) + _mb * rng.uniform(-0.0007, 0.0007)
+            R = np.stack([tg, np.cross(up, tg), up], 1)
+            R = R @ frame_from(unit([rng.uniform(-0.16, 0.16), rng.uniform(-0.12, 0.12), 1]), [1, 0, 0])
+            e = euler(R)
+            if art == 'eck':
+                g = 'cone(%s, %s, %s, segs=10) | scale(1, 0.85, 1)' % (f(wd_ * 0.16), f(wd_ / 2), f(hh_))
+            else:
+                g = 'cone(%s, %s, %s, segs=10) | scale(1, %s, 1)' % (f(wd_ * 0.40), f(wd_ * 0.52), f(hh_), f(dk / wd_))
+            c_ = c.copy(); c_[0] *= sgn
+            if sgn > 0:
+                out.append('(%s | rot(%s, %s, %s) | move(%s, %s, %s))' % (g, f(e[0]), f(e[1]), f(e[2]), f(c[0]), f(c[1]), f(c[2])))
+            else:
+                out.append('(%s | rot(%s, %s, %s) | move(%s, %s, %s) | scale(-1, 1, 1))' % (g, f(e[0]), f(e[1]), f(e[2]), f(c[0]), f(c[1]), f(c[2])))
     return out
-OBEN = [(0.0072, 0.0048, 0.0120, 'b'), (0.0062, 0.0046, 0.0112, 'b'), (0.0072, 0.0069, 0.0135, 'eck'),
-        (0.0070, 0.0071, 0.0102, 'b'), (0.0072, 0.0076, 0.0098, 'b'), (0.0089, 0.0085, 0.0096, 'b')]
-UNTEN = [(0.0060, 0.0044, 0.0110, 'b'), (0.0060, 0.0044, 0.0108, 'b'), (0.0067, 0.0060, 0.0106, 'b'),
-         (0.0070, 0.0069, 0.0098, 'b'), (0.0079, 0.0076, 0.0095, 'b')]
-w('kopf_zaehne = [%s] | mat("zahn", color=(0.74, 0.68, 0.52), roughness=0.45) | smooth(40) | pivot(%s)' % (
-    ', '.join(zahnreihe(0.0300, 0.058, -0.262, OBEN, True, 3)), P(J('kopf'))))
-w('kiefer_zaehne = [%s] | mat("zahn", color=(0.74, 0.68, 0.52), roughness=0.45) | smooth(40) | pivot(%s)' % (
-    ', '.join(zahnreihe(0.0278, 0.054, -0.263, UNTEN, False, 5)), P(J('kiefer'))))
-_zc = np.array([0, -0.283, _zm(-0.283)]) - _nm * 0.0035
-w('kiefer_zunge = sphere(1, segs=16, rings=9) | scale(0.0185, 0.028, 0.0065) | rot(%s, 0, 0) | move(%s, %s, %s) | mat("mund_zunge", color=(0.34, 0.12, 0.11), roughness=0.5) | pivot(%s)' % (
+# (Breite, Tiefe, Höhe, Art) von der Mitte nach außen
+OBEN = [(0.0068, 0.0052, 0.0115, 'b'), (0.0058, 0.0050, 0.0105, 'b'), (0.0070, 0.0068, 0.0130, 'eck'),
+        (0.0068, 0.0072, 0.0095, 'b')]          # 2c: äußerster Backenzahn weg (kam bei 40° durch die Wange)
+UNTEN = [(0.0056, 0.0048, 0.0105, 'b'), (0.0056, 0.0048, 0.0100, 'b'), (0.0064, 0.0060, 0.0100, 'b')]
+w('kopf_zaehne = [%s] | mat("zahn", color=(0.70, 0.63, 0.46), roughness=0.5) | smooth(40) | pivot(%s)' % (
+    ', '.join(zahnreihe2(OBEN, True, 0.0095, 3)), P(J('kopf'))))
+w('kiefer_zaehne = [%s] | mat("zahn", color=(0.70, 0.63, 0.46), roughness=0.5) | smooth(40) | pivot(%s)' % (
+    ', '.join(zahnreihe2(UNTEN, False, 0.0122, 5)), P(J('kiefer'))))
+_zc = _lippenpunkt(0.0, 0.033) - _nm * 0.0080
+w('kiefer_zunge = sphere(1, segs=18, rings=10) | scale(0.0185, 0.0225, 0.0072) | rot(%s, 0, 0) | move(%s, %s, %s) | mat("mund_zunge", color=(0.30, 0.10, 0.09), roughness=0.55) | pivot(%s)' % (
     f(_kw), f(_zc[0]), f(_zc[1]), f(_zc[2]), P(J('kiefer'))))
 w()
 

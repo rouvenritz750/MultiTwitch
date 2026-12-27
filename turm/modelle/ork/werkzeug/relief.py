@@ -143,10 +143,10 @@ def merkmale(G):
         M.linie([(-0.030, -0.19, z), (0, -0.20, z - 0.002), (0.030, -0.19, z)], 0.0040, -0.0008, unit((0, -0.8, -0.6)), ('kopf', 'hals'), mitte=True, taper=0.3)
     # ---------------- Gesicht
     K = ('kopf',)
-    for z in (1.694, 1.707):
-        M.linie([(-0.046, -0.27, z - 0.002), (-0.020, -0.28, z + 0.0015), (0, -0.28, z - 0.001), (0.020, -0.28, z + 0.0015), (0.046, -0.27, z - 0.002)],
-                0.0028, -0.0008, unit((0, -0.8, 0.6)), K, mitte=True, taper=0.25)                     # Stirnfalten
-    M.linie([(0.0072, -0.30, 1.664), (0.0060, -0.30, 1.685)], 0.0025, -0.0009, unit((0, -1, 0.2)), K, taper=0.3)   # Zornesfalten
+    for z in (1.694, 1.707):        # Stirnfalten je Seite, Mitte frei (sonst bildeten Falten einen Höcker auf der Stirnmitte)
+        M.linie([(0.046, -0.27, z - 0.002), (0.030, -0.276, z + 0.0008), (0.012, -0.28, z + 0.0012)],
+                0.0028, -0.0008, unit((0, -0.8, 0.6)), K, taper=0.35)
+    M.linie([(0.0072, -0.30, 1.664), (0.0064, -0.30, 1.678)], 0.0025, -0.0005, unit((0, -1, 0.2)), K, taper=0.4)   # Zornesfalten
     M.beule((0.0125, -0.332, 1.6090), (-0.34, 0.94, 0), 0.0070, 0.0046, -0.0034, unit((0, -0.35, -1)), K)        # Nasenloch (weiche Mulde)
     M.linie([(0.031, -0.32, 1.620), (0.039, -0.315, 1.604), (0.044, -0.305, 1.586), (0.045, -0.30, 1.572)], 0.0040, -0.0012,
             unit((0.3, -0.95, 0)), K, taper=0.2)                                                      # Nasolabialfalte
@@ -266,7 +266,7 @@ def anwenden(H, F):
             h[idx] += f['amp'] * w
             if f.get('zone'):
                 zonen[f['zone']].append((P.copy(), f['w']))
-    return np.clip(h, -0.0045, 0.0045), zonen
+    return np.clip(h, -0.0080, 0.0080), zonen
 
 
 # ------------------------------------------------------------------ Hautzonen
@@ -301,6 +301,12 @@ def ton(ti, ri):
     return tuple(float(x) for x in np.clip(c * (1 + (ROT - 1) * r * 0.85), 0, 1))
 
 
+def basis_farbe():
+    """hellste Farbe je Kanal (sRGB) aller Hauttöne: Materialfarbe; Punktfarbe = Ton / Basis (linear) <= 1"""
+    alle = [HELL, GRUND, DUNKEL, HELL * ROT, np.array(LIPPE), np.array(NARBE), np.array(NARBE_RAND)]
+    return np.max(np.array(alle), 0)
+
+
 def palette():
     P = {}
     for ti in range(STUFEN_T):
@@ -328,7 +334,7 @@ class Zonen:
     """Hautzonen als stetige Felder des Ortes: die Haut wird entlang ihrer Stufengrenzen geschnitten (glatte Ränder statt
     Dreieckszacken), danach bekommt jedes Dreieck die Zone seines Schwerpunkts."""
     def __init__(self, Vref, Nref, G, FL, linien, ohr_fn):
-        self.tree = cKDTree(Vref); self.Nref = Nref; self.ohr_fn = ohr_fn
+        self.tree = cKDTree(Vref); self.Nref = Nref; self.ohr_fn = ohr_fn; self.hand_rot = None
         # großräumige Normalen (4 cm gemittelt) für hell/dunkel: Muskelrelief soll keine Zonenringe erzeugen
         tr0 = cKDTree(Vref); Ns = np.zeros_like(Nref)
         for i0 in range(0, len(Vref), 4000):
@@ -375,20 +381,41 @@ class Zonen:
             fl[ok] = np.maximum(fl[ok], smooth01(1.15 - d[ok, k] / (zr[jj[ok]] * (0.78 + 0.45 * rauschen(P[ok] + jj[ok, None] * 0.37, 0.02)))))
         t = 0.18 + 0.48 * dorsal + 0.16 * (fbm - 0.5) + 0.55 * fl
         r = np.zeros(n)
-        hand = (np.abs(P[:, 0]) > 0.50) & (P[:, 2] > 0.13); fuss = P[:, 2] < 0.13
-        t[hand | fuss] = 0.58 + 0.25 * (fbm[hand | fuss] - 0.5)
-        kopf = P[:, 2] > 1.535                                         # Gesicht ruhig: nur Scheitel dunkler, Kehle heller
-        t[kopf] = 0.40                                                  # Kopf einheitlich (feine Dreiecke, Zonen kosten dort viel)
+        # Hände, Füße und Kopf mit weichem Übergang (harte Schwellen gaben über die Dreiecke gezackte Farbkanten)
+        wh = smooth01((np.abs(P[:, 0]) - 0.485) / 0.03) * smooth01((P[:, 2] - 0.12) / 0.02)
+        wf = smooth01((0.14 - P[:, 2]) / 0.025); whf = np.maximum(wh, wf)
+        hand = wh > 0.5; fuss = wf > 0.5
+        t = t + (0.58 + 0.25 * (fbm - 0.5) - t) * whf
+        wk = smooth01((P[:, 2] - 1.515) / 0.040)                      # Gesicht ruhig: nur Scheitel dunkler, Kehle heller
+        tk = (0.36 + 0.22 * smooth01((P[:, 2] - 1.69) / 0.06) + 0.12 * (fbm - 0.5) - 0.10 * smooth01((1.575 - P[:, 2]) / 0.03))
+        t = t + (tk - t) * wk
         for s_, kk in ((1, '_l'), (-1, '_r')):
-            hs = hand & (sx == s_)
-            r[hs] = np.maximum(r[hs], np.clip((-(Nc[hs] @ self.hand_dors[s_]) - 0.1) / 0.5, 0, 1))    # Handflächen
+            hs = (wh > 0) & (sx == s_)
+            if self.hand_rot is not None: pr_ = self.hand_rot(P[hs], Nc[hs])                         # z. B. Schwertfaust
+            else: pr_ = np.clip((-(Nc[hs] @ self.hand_dors[s_]) - 0.1) / 0.5, 0, 1)                   # Handflächen
+            ua = J['hand' + kk] - J['unterarm' + kk]; ua = ua / np.linalg.norm(ua)                # nur jenseits des Handgelenks
+            pr_ = pr_ * smooth01(((P[hs] - J['hand' + kk]) @ ua + 0.002) / 0.020)
+            r[hs] = np.maximum(r[hs], pr_ * wh[hs])
             for kn in ('unterarm', 'unterschenkel'):                                                  # Ellbogen, Knie
                 dd = np.linalg.norm(P - J[kn + kk], axis=1); r = np.maximum(r, smooth01(1.25 - dd / 0.045))
-        so = fuss & (Nc[:, 2] < -0.3); r[so] = 1.0; t[so] += 0.25                                     # Fußsohlen
-        ohr = self.ohr_fn(P); rim = ohr & (np.abs(P[:, 0]) > 0.098)
-        r[rim] = 1.0                                                # Ohrränder
+        so = wf * smooth01((-Nc[:, 2] - 0.2) / 0.2); r = np.maximum(r, so); t = t + 0.25 * so          # Fußsohlen
+        ohr = self.ohr_fn(P); r = np.maximum(r, ohr * smooth01((np.abs(P[:, 0]) - 0.094) / 0.008))   # Ohrränder
         nase = np.linalg.norm((P - np.array([0, -0.336, 1.621])) * np.array([1, 1.4, 1.4]), axis=1)
         return np.clip(t, 0, 1), np.clip(r, 0, 1)
+
+    def farbe(self, P):
+        """weich verlaufende Hautfarbe (sRGB) je Punkt: Ton, Flecken, Rötung, Lippen, Narbensaum"""
+        t, r = self.tr(P)
+        tt = t[:, None]
+        c = np.where(tt < 0.5, HELL + (GRUND - HELL) * (tt / 0.5), GRUND + (DUNKEL - GRUND) * ((tt - 0.5) / 0.5))
+        c = c * (1 + (ROT - 1) * r[:, None])
+        lw = smooth01(-self.lippe(P) / 0.45)
+        c = c + (np.array(LIPPE) - c) * lw[:, None]
+        sn = self.abstand(P, 'narbe')                     # Abstand zur Narbenlinie in Narbenbreiten
+        wr = smooth01((1.9 - sn) / 0.9); wc = smooth01((0.85 - sn) / 0.5)
+        c = c + (np.array(NARBE_RAND) - c) * wr[:, None]
+        c = c + (np.array(NARBE) - c) * wc[:, None]
+        return c
 
     def lippe(self, P):
         q = np.full(len(P), 9.0)

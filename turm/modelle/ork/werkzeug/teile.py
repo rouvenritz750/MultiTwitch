@@ -15,6 +15,7 @@ from scipy.spatial import cKDTree
 import pyfqmr
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import relief
+smooth01 = relief.smooth01
 
 WERKZEUG = os.path.dirname(os.path.abspath(__file__))
 DATEN = os.path.join(WERKZEUG, 'daten')
@@ -257,7 +258,7 @@ def normalen_raeumlich(V, F, N, radius=0.004, nur=None):
     g = geschuetzt_maske(V)
     dg, _ = cKDTree(V[g]).query(V, distance_upper_bound=0.02) if g.any() else (np.full(len(V), np.inf), None)
     w = np.where(np.isfinite(dg), np.clip(dg / 0.02, 0, 1), 1.0); w[g] = 0
-    if nur is not None: w = nur.astype(float)
+    if nur is not None: w = np.asarray(nur, float)
     idx = np.where(w > 0)[0]
     baum = cKDTree(fc)
     nb = baum.query_ball_point(V[idx], radius)
@@ -531,6 +532,12 @@ def teile_laden():
     T_ = json.load(open(os.path.join(DATEN, 'teile.json')))
     for t in T_:
         t['planes'] = [[[round(float(v), 4) + 0.0 for v in n], round(float(o), 4)] for n, o in t['planes']]
+    # 2c: der Hals reichte über der Rumpf-Hals-Ebene seitlich bis über die Schultern und lag dort doppelt mit den
+    # Oberarmen (gleiche Dreiecke in zwei Teilen). Er bekommt die Seitenebenen des Rumpfs (Grenze zu den Oberarmen).
+    tn = {t['name']: t for t in T_}
+    if 'hals' in tn and 'rumpf' in tn:
+        for pl in tn['rumpf']['planes']:
+            if abs(pl[0][0]) > 0.9 and pl not in tn['hals']['planes']: tn['hals']['planes'].append(pl)
     return T_
 
 def ebene_feld(n, o):
@@ -635,12 +642,16 @@ def glb_schreiben(pfad, knoten, materials):
         accs.append(a); return len(accs) - 1
     for (name, tr, prims) in knoten:
         ps = []
-        for (Vg, Ng, F, mi) in prims:
+        for pr_ in prims:
+            Vg, Ng, F, mi = pr_[:4]
             if len(F) == 0: continue
             pa = add(Vg.astype(np.float32), 34962, 5126, 'VEC3', True)
             na = add(Ng.astype(np.float32), 34962, 5126, 'VEC3')
             ia = add(F.astype(np.uint32).ravel(), 34963, 5125, 'SCALAR')
-            ps.append(dict(attributes=dict(POSITION=pa, NORMAL=na), indices=ia, material=mi, mode=4))
+            at = dict(POSITION=pa, NORMAL=na)
+            if len(pr_) > 4 and pr_[4] is not None:                  # Punktfarben: Uint8 normiert, VEC4, linear
+                at['COLOR_0'] = add(np.ascontiguousarray(pr_[4], np.uint8), 34962, 5121, 'VEC4'); accs[-1]['normalized'] = True
+            ps.append(dict(attributes=at, indices=ia, material=mi, mode=4))
         meshes.append(dict(name=name, primitives=ps))
         nd = dict(name=name, mesh=len(meshes) - 1)
         if tr is not None and np.any(np.abs(tr) > 0): nd['translation'] = [float(x) for x in tr]
@@ -830,6 +841,159 @@ def mundkappe(Pk, Ti, oben, h=0.010):
     return (V, N), T, list(M)
 
 
+def verfeinern(V, F, lmax_fn, runden=5):
+    """Kanten länger als lmax_fn(Mitte) halbieren (rot-grün, bleibt geschlossen). Mittelpunkte auf der Hermite-Kurve
+    zwischen den Endpunkten (Tangenten aus den Punktnormalen), nicht auf der Sehne: sonst bleibt die Fläche in
+    Sehnenfacetten stehen und das Licht franst an der Schattengrenze aus (Kieferunterkante)"""
+    for _ in range(runden):
+        Eu, fe, cnt = kanten(F)
+        Nv = normalen_raeumlich(V, F, normalen(V, F), 0.004)
+        A, B = V[Eu[:, 0]], V[Eu[:, 1]]; D = B - A; na, nb = Nv[Eu[:, 0]], Nv[Eu[:, 1]]
+        ta = D - (D * na).sum(1, keepdims=True) * na; tb = D - (D * nb).sum(1, keepdims=True) * nb
+        M = (A + B) / 2 + (ta - tb) / 8; L = np.linalg.norm(D, axis=1)
+        mk = L > lmax_fn(M)
+        if not mk.any(): break
+        neu = -np.ones(len(Eu), np.int64); neu[mk] = len(V) + np.arange(mk.sum())
+        V = np.vstack([V, M[mk]])
+        out = []
+        for f_, e_ in zip(F, fe):
+            m_ = mk[e_]; k = int(m_.sum())
+            if k == 0: out.append(f_); continue
+            c = list(f_); m = [neu[e_[j]] for j in range(3)]           # m[j] auf Kante c[j]-c[j+1]
+            if k == 3:
+                out += [[c[0], m[0], m[2]], [c[1], m[1], m[0]], [c[2], m[2], m[1]], [m[0], m[1], m[2]]]
+            elif k == 1:
+                j = int(np.argmax(m_)); out += [[c[j], m[j], c[(j + 2) % 3]], [m[j], c[(j + 1) % 3], c[(j + 2) % 3]]]
+            else:
+                u = int(np.argmin(m_)); a0, a1, a2 = c[u], c[(u + 1) % 3], c[(u + 2) % 3]
+                m1, m2 = m[(u + 1) % 3], m[(u + 2) % 3]
+                out.append([m1, a2, m2])
+                if np.linalg.norm(V[a0] - V[m1]) < np.linalg.norm(V[a1] - V[m2]): out += [[a0, a1, m1], [a0, m1, m2]]
+                else: out += [[a0, a1, m2], [a1, m1, m2]]
+        F = np.array(out, np.int64)
+    return V, F
+
+def kleidung_abstand(P):
+    """Abstand je Punkt zu Kleidung und Fell (turm/modelle/ork/kleidung1.glb, haare1.glb, gebaut gegen Körper 2a);
+    ohne Dateien: weit weg"""
+    Q = []
+    for dat in ('kleidung1.glb', 'haare1.glb'):
+        pf = os.path.join(WERKZEUG, '..', dat)
+        if os.path.exists(pf): Q += _glb_punkte(pf)
+    return cKDTree(np.vstack(Q)).query(P)[0] if Q else np.full(len(P), 9.0)
+
+def _glb_punkte(pf):
+    js, acc = glb_lesen(pf); Q = []
+    for nd in js['nodes']:
+        if 'mesh' not in nd: continue
+        t = np.array(nd.get('translation', [0, 0, 0]), float)
+        for pr in js['meshes'][nd['mesh']]['primitives']:
+            G_ = acc(pr['attributes']['POSITION']).astype(float) + t
+            Q.append(np.stack([G_[:, 0], -G_[:, 2], G_[:, 1]], 1))           # GLB (Y oben) -> Sculta (Z oben)
+    return Q
+
+R_HINTEN = 0.090                                  # Rückwand der Mundhöhle: Zylinder um die Gelenkachse
+def mundhoehle(EP, oben, X=0.036):
+    """Mundhöhle an der Lippenkante EP (von rechts nach links): obere bzw. untere Schale, vorn an der Lippe angesetzt,
+    hinten auf dem Zylinder R_HINTEN um die Gelenkachse; oben zusätzlich die Rückwand (Zylinderstück, deckt den Spalt
+    zwischen Kopf- und Kieferschale bis 50° Öffnung). -> (V, F, Farbfaktor je Punkt)"""
+    d = KG - MUND; nE = np.array([0.0, -d[2], d[1]]); nE /= np.linalg.norm(nE)
+    b = d / np.linalg.norm(d)
+    sig = np.array([0, 0.08, 0.18, 0.32, 0.48, 0.64, 0.80, 0.92, 1.0])
+    n = len(EP); sK = np.hypot(EP[:, 1] - KG[1], EP[:, 2] - KG[2]) - R_HINTEN
+    t = np.clip(EP[:, 0] / X, -1, 1); g = np.clip(1 - t * t, 0, 1) ** 0.6
+    sg = 1.0 if oben else -1.0; H0 = 0.010 if oben else 0.016
+    R = np.zeros((len(sig), n, 3))
+    for k, q in enumerate(sig):
+        H = H0 * smooth01((q - 0.08) / 0.24) * (1 - smooth01((q - 0.80) / 0.20))
+        rock = -0.005 * t ** 4 * smooth01((q - 0.35) / 0.25)
+        B = EP.copy(); B[:, 0] = EP[:, 0] * (1 - 0.30 * smooth01(q / 0.45)) - np.sign(EP[:, 0]) * np.abs(t) ** 4 * np.minimum(sK * q, 0.012) * 1.1
+        R[k] = B + b[None] * (sK * q)[:, None] + nE[None] * (sg * (H * g + rock))[:, None]
+    R[0] = EP
+    V = R.reshape(-1, 3); idx = np.arange(len(V)).reshape(len(sig), n)
+    F = []
+    for k in range(len(sig) - 1):
+        for i in range(n - 1):
+            a0, a1, b0, b1 = idx[k, i], idx[k, i + 1], idx[k + 1, i], idx[k + 1, i + 1]
+            F += [[a0, b0, a1], [a1, b0, b1]]
+    F = np.array(F, np.int64)
+    # Ton: nach hinten dunkler, zu den Seiten (Wangeninnenseite) deutlich dunkler, leicht fleckig -> keine glatte Platte
+    q_ = np.repeat(sig, n); t_ = np.tile(np.abs(t), len(sig)); xr_ = R.reshape(-1, 3)
+    fl_ = 0.5 + 0.5 * np.sin(xr_[:, 0] * 610 + xr_[:, 1] * 270) * np.sin(xr_[:, 2] * 530 - xr_[:, 0] * 190)
+    fak = (1 - 0.72 * q_) * (1 - 0.48 * t_ ** 1.5 * smooth01((q_ - 0.04) / 0.22)) * (0.86 + 0.14 * fl_)
+    fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]).sum(0)
+    if fn @ (-nE * sg) < 0: F = F[:, ::-1]                       # Vorderseite zur Höhle
+    if oben:                                                     # Rückwand
+        th0 = np.arctan2(MUND[2] - KG[2], MUND[1] - KG[1]); W = X * 0.8
+        ths = th0 + np.radians(np.linspace(0, 50, 9)); xs = np.linspace(-W, W, 11)
+        Wv = np.array([[x, KG[1] + R_HINTEN * np.cos(th), KG[2] + R_HINTEN * np.sin(th)] for th in ths for x in xs])
+        wi = np.arange(len(Wv)).reshape(len(ths), len(xs)) + len(V); Fw = []
+        for k in range(len(ths) - 1):
+            for i in range(len(xs) - 1):
+                a0, a1, b0, b1 = wi[k, i], wi[k, i + 1], wi[k + 1, i], wi[k + 1, i + 1]
+                Fw += [[a0, b0, a1], [a1, b0, b1]]
+        Fw = np.array(Fw, np.int64)
+        V2 = np.vstack([V, Wv]); c_ = Wv.mean(0); rad = c_ - KG; rad[0] = 0
+        fw = np.cross(V2[Fw[:, 1]] - V2[Fw[:, 0]], V2[Fw[:, 2]] - V2[Fw[:, 0]]).sum(0)
+        if fw @ rad < 0: Fw = Fw[:, ::-1]
+        V = V2; F = np.vstack([F, Fw]); fak = np.r_[fak, np.full(len(Wv), 0.22)]
+    return V, F, fak
+
+def mundwand(EP, innen_ok, X=0.036, von_grad=-45.0, bis_grad=3.0, weg=True, x_ein=0.001, q0=0.12):
+    """Seitenwände der Mundhöhle: die Seitenkante der Höhle (von ~6 mm hinter der Lippe bis zur Rückwand) um die
+    Gelenkachse gedreht (Winkel von_grad..bis_grad, negativ = über der Mundebene).
+    'kiefer_mundwand' (starr am Kiefer, weg=True): liegt in Ruhe über der Mundebene im Oberkiefer und dreht beim Öffnen
+    mit nach unten; jede Zeile muss auch auf diesem Weg (solange über der Ebene) innen bleiben.
+    'kopf_mundwand' (starr am Kopf, weg=False): liegt in Ruhe unter der Ebene im Unterkiefer und bleibt beim Öffnen stehen.
+    Zusammen schließen sie den Spalt zwischen Ober- und Unterschale bis gut 40°. Wo eine Stelle innen_ok verletzt, wird
+    die Zeile radial zur Achse hin gestaucht. -> (V, F, Farbfaktor)"""
+    d = KG - MUND; b = d / np.linalg.norm(d)
+    qs = np.array([q0, 0.18, 0.32, 0.48, 0.64, 0.80, 0.92, 1.0])
+    phis = np.radians(np.linspace(von_grad, bis_grad, 15))
+    def dreh(P, ph):
+        v = P[..., 1:] - KG[1:]; c, s_ = np.cos(ph), np.sin(ph)
+        Q = P.copy(); Q[..., 1] = KG[1] + v[..., 0] * c - v[..., 1] * s_; Q[..., 2] = KG[2] + v[..., 0] * s_ + v[..., 1] * c
+        return Q
+    Vs = []; Fs = []; fs = []
+    for i in (0, len(EP) - 1):
+        e = EP[i]; sK = np.hypot(e[1] - KG[1], e[2] - KG[2]) - R_HINTEN; t = np.clip(e[0] / X, -1, 1); sx = np.sign(e[0])
+        L = []
+        for q in qs:
+            bx = e[0] * (1 - 0.30 * smooth01(q / 0.45)) - sx * abs(t) ** 4 * min(sK * q, 0.012) * 1.1 - sx * x_ein
+            p = np.array([bx, e[1], e[2]]) + b * sK * q; L.append(p)
+        L = np.array(L)                                                   # Kante von vorn nach hinten (Rückwand)
+        rad = lambda P: np.hypot(P[:, 1] - KG[1], P[:, 2] - KG[2])
+        G = np.zeros((len(phis), len(qs), 3))
+        for a_, ph in enumerate(phis):
+            best = 0.0
+            for sc in np.linspace(1.0, 0.0, 41):                        # größte Stauchung, bei der alles innen bleibt
+                r0 = rad(L); r1 = R_HINTEN + (r0 - R_HINTEN) * sc
+                Lp = L.copy(); f_ = (r1 / r0)[:, None]
+                Lp[:, 1:] = KG[1:] + (L[:, 1:] - KG[1:]) * f_
+                wege = list(np.arange(ph, 0, np.radians(4))) + [0.0] if (weg and ph < 0) else [ph]
+                if all(innen_ok(dreh(Lp, w)) for w in wege): best = sc; break
+            if os.environ.get('KOERPER_WAND_LOG'): print('   Wand Seite %+d Winkel %5.1f° Stauchung %.3f' % (sx, np.degrees(ph), best))
+            r0 = rad(L); r1 = R_HINTEN + (r0 - R_HINTEN) * max(best, 0.04)
+            Lp = L.copy(); Lp[:, 1:] = KG[1:] + (L[:, 1:] - KG[1:]) * (r1 / r0)[:, None]
+            G[a_] = dreh(Lp, ph)
+        o = sum(len(v_) for v_ in Vs); idx = np.arange(len(phis) * len(qs)).reshape(len(phis), len(qs)) + o
+        F1 = []
+        for a_ in range(len(phis) - 1):
+            for k in range(len(qs) - 1):
+                a0, a1, b0, b1 = idx[a_, k], idx[a_, k + 1], idx[a_ + 1, k], idx[a_ + 1, k + 1]
+                F1 += [[a0, b0, a1], [a1, b0, b1]]
+        F1 = np.array(F1, np.int64); Gf = G.reshape(-1, 3)
+        fn1 = np.cross(Gf[F1[:, 1] - o] - Gf[F1[:, 0] - o], Gf[F1[:, 2] - o] - Gf[F1[:, 0] - o]).sum(0)
+        if fn1[0] * sx > 0: F1 = F1[:, ::-1]                             # Vorderseite zur Mitte (die Haut-Klasse ist einseitig)
+        Fs += F1.tolist()
+        Vs.append(Gf)
+        fl_ = 0.5 + 0.5 * np.sin(G[..., 0] * 610 + G[..., 1] * 270) * np.sin(G[..., 2] * 530 - G[..., 0] * 190)
+        fs.append((0.24 * (0.85 + 0.15 * fl_)).reshape(-1))
+    V = np.vstack(Vs); F = np.array(Fs, np.int64)
+    A = np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
+    return V, F[A > 1e-10], np.concatenate(fs)
+
+
 def main(roh, ziel):
     js, acc = glb_lesen(roh)
     nodes = {nd['name']: nd for nd in js['nodes']}
@@ -861,11 +1025,36 @@ def main(roh, ziel):
     V = falten_reparieren(V, F)
     V = umklapper_weg(V, F)
     V = naht_breit(V, F, TEILE)
+    # Runde 2c: feiner an der Kiefergrenze (Wangen dehnen sich beim Öffnen; ~5 mm bis 4 cm um die Grenze) und an den
+    # Narben (schmaler gewölbter Wulst; ~2 mm bis 1 cm um die Narbe)
+    fK = kiefer_feld(V); Eu_, _, _ = kanten(F)
+    wch = fK[Eu_[:, 0]] * fK[Eu_[:, 1]] < 0
+    a_, b_ = Eu_[wch, 0], Eu_[wch, 1]; tt_ = fK[a_] / (fK[a_] - fK[b_])
+    naht_pkt = V[a_] + (V[b_] - V[a_]) * tt_[:, None]
+    narb_pkt = []
+    for (pts, _, _, _) in relief.NARBEN:
+        pts = np.array(pts, float)
+        for i in range(len(pts) - 1):
+            for u in np.linspace(0, 1, 30): narb_pkt.append(pts[i] + (pts[i + 1] - pts[i]) * u)
+    tn = cKDTree(naht_pkt); tr_n = cKDTree(np.array(narb_pkt))
+    def lmax(P):
+        l = np.full(len(P), 9.0); art = os.environ.get('KOERPER_VERF', 'kn')
+        # Schwelle ~1,4 x Ziel: geteilte Kanten werden halb so lang -> im Mittel etwa das Ziel
+        if 'k' in art: l[tn.query(P)[0] < 0.040] = 0.0072
+        if 'n' in art:
+            dn = tr_n.query(P)[0]
+            l = np.minimum(l, np.where(dn < 0.008, 0.0034, np.where(dn < 0.015, 0.0068, 9.0)))
+        return l
+    n_vor = len(F); V, F = verfeinern(V, F, lmax)
+    print('teile: verfeinert an Kiefergrenze und Narben, %d -> %d Dreiecke' % (n_vor, len(F)))
     ohr = ohr_maske(V)
     def normalen_alle(V):
         N = normalen(V, F)
         N = normalen_raeumlich(V, F, N, float(os.environ.get('KOERPER_NRAD', '0.006')))
-        return normalen_raeumlich(V, F, N, float(os.environ.get('KOERPER_NRAD_KOPF', '0.0022')), nur=(V[:, 2] > 1.53) & ~ohr)
+        # Kopf feiner (Falten, Lider); Übergang weich über Kinn und Kieferunterkante (z 1,545..1,58), sonst lief an der
+        # harten Grenze z = 1,53 eine Zickzack-Schattenkante die Kieferunterseite entlang
+        wk = np.where(ohr, 0.0, smooth01((V[:, 2] - 1.545) / 0.035))
+        return normalen_raeumlich(V, F, N, float(os.environ.get('KOERPER_NRAD_KOPF', '0.0022')), nur=wk)
     N = normalen_alle(V)
     print('teile: unterteilt %d Dreiecke' % len(F))
     # Relief (Runde 2b): Muskeln, Sehnen, Rippen, Falten, Narben -- relief.py
@@ -873,9 +1062,15 @@ def main(roh, ziel):
     H = relief.Haut(V, N, lab, namen, _G)
     hrel, ZON = relief.anwenden(H, F)
     hrel = hrel * float(os.environ.get('KOERPER_RELIEF', '1.0'))
-    # unter der Kleidung (gebaut gegen koerper_r2a.glb) höchstens ~5 mm Abweichung: Relief dort auf -4/+3,5 mm begrenzen
-    unter = np.isin(lab, [i for i, nm in enumerate(namen) if nm in ('rumpf', 'becken', 'oberschenkel_l', 'oberschenkel_r', 'oberarm_l', 'oberarm_r')])
-    hrel[unter] = np.clip(hrel[unter], -0.0040, 0.0035)
+    # Runde 2c: wo keine Kleidung liegt (Bauch, Flanken, Unterarme, Waden, Oberschenkel außen) kräftigeres Relief;
+    # nach außen höchstens +3,5 mm nur, wo Kleidung (kleidung1.glb, gebaut gegen Körper 2a) näher als ~2-4 cm liegt
+    dk = kleidung_abstand(V); frei = smooth01((dk - 0.020) / 0.025)
+    glied = np.isin(lab, [i for i, nm in enumerate(namen) if nm in ('rumpf', 'becken', 'oberschenkel_l', 'oberschenkel_r',
+                    'unterschenkel_l', 'unterschenkel_r', 'unterarm_l', 'unterarm_r', 'oberarm_l', 'oberarm_r')])
+    hrel[glied] *= 1 + 0.8 * frei[glied]
+    hrel[glied] = np.clip(hrel[glied], -0.0075, 0.0035 + 0.0030 * frei[glied])
+    hrel[~glied] = np.clip(hrel[~glied], -0.0045, 0.0045)
+    print('teile: Kleidung/Fell nah an %d von %d Hautpunkten' % (int((frei < 0.5).sum()), len(V)))
     V = V + N * hrel[:, None]
     print('teile: Relief %.1f..%.1f mm an %d Punkten' % (hrel.min() * 1000, hrel.max() * 1000, int((np.abs(hrel) > 1e-5).sum())))
     V = umklapper_weg(V, F)
@@ -898,86 +1093,187 @@ def main(roh, ziel):
         teile[t['name']] = Ft
     if 'kopf' in teile:
         teile['kiefer'], teile['kopf'] = schneiden(netz, teile['kopf'], kiefer_feld, ('KIEFER',))
-    # Hautzonen: entlang der Stufengrenzen schneiden (glatte Ränder), Material je Dreieck nach Schwerpunkt
+        # kleine Inseln (Lippe am Hauer schneidet die Mundebene) dem umgebenden Teil zuschlagen
+        def komponenten(Fx):
+            Eu_, fe_, cnt_ = kanten(Fx); par = np.arange(len(Fx))
+            def wurzel(i):
+                while par[i] != i: par[i] = par[par[i]]; i = par[i]
+                return i
+            ef = {}
+            for fi, ee in enumerate(fe_):
+                for e in ee: ef.setdefault(e, []).append(fi)
+            for fl in ef.values():
+                for fj in fl[1:]:
+                    a, b = wurzel(fl[0]), wurzel(fj)
+                    if a != b: par[a] = b
+            return np.array([wurzel(i) for i in range(len(Fx))])
+        for _ in range(2):
+            for von, nach in (('kiefer', 'kopf'), ('kopf', 'kiefer')):
+                r_ = komponenten(teile[von]); u_, c_ = np.unique(r_, return_counts=True)
+                klein = np.isin(r_, u_[c_ < 0.2 * c_.max()])
+                if klein.any():
+                    print('teile: %d Inseldreiecke %s -> %s' % (int(klein.sum()), von, nach))
+                    teile[nach] = np.vstack([teile[nach], teile[von][klein]]); teile[von] = teile[von][~klein]
+    # Runde 2c: Haut ist EIN Material, alle Töne als weich verlaufende Punktfarben (COLOR_0 = Ton / Basis, linear)
     ZO = relief.Zonen(V, N, _G, relief.flecken(V, N), ZON, ohr_maske)
-    n0 = sum(len(f_) for f_ in teile.values())
-    if os.environ.get('KOERPER_ZONEN_LOG'): print('  je Teil vorher:', {k: len(v) for k, v in teile.items()})
-    for (fld, key, wo) in ZO.schnitte():
-        m0 = sum(len(f_) for f_ in teile.values())
-        ZO.netz_setzen(*netz.P())
-        for nm_ in [n_ for n_ in teile if wo(n_)]:
-            a_, b_ = schneiden(netz, teile[nm_], fld, key); teile[nm_] = np.vstack([a_, b_])
-        if os.environ.get('KOERPER_ZONEN_LOG'): print('  Schnitt', key, '+%d' % (sum(len(f_) for f_ in teile.values()) - m0))
-    print('teile: Hautzonen geschnitten, %d -> %d Dreiecke' % (n0, sum(len(f_) for f_ in teile.values())))
-    if os.environ.get('KOERPER_ZONEN_LOG'): print('  je Teil:', {k: len(v) for k, v in teile.items()})
     Vg, Ng = netz.P()
     ZO.netz_setzen(Vg, Ng)
-    mat_def = {'haut': ((0.270, 0.280, 0.200), 0.62), 'mund': ((0.075, 0.030, 0.025), 0.6),
-               'mund_wand': ((0.140, 0.055, 0.047), 0.5), 'mund_wange': ((0.225, 0.208, 0.152), 0.62)}
-    mat_def.update(relief.palette())
+    BASIS = relief.basis_farbe(); BASIS_L = srgb2lin(BASIS)
+    def punktfarben(P):
+        c = srgb2lin(ZO.farbe(P)) / BASIS_L[None]
+        return np.c_[np.round(np.clip(c, 0, 1) * 255), np.full(len(P), 255)].astype(np.uint8)
+    Cg = punktfarben(Vg)
+    mat_def = {'haut': (tuple(BASIS), 0.62), 'mund': ((0.20, 0.050, 0.042), 0.82)}
     materials = []; mi = {}
     for nm, (c, r) in mat_def.items():
         mi[nm] = len(materials)
-        materials.append(dict(name=nm, pbrMetallicRoughness=dict(baseColorFactor=[float(x) for x in srgb2lin(c)] + [1.0], metallicFactor=0.0, roughnessFactor=r)))
+        materials.append(dict(name=nm, pbrMetallicRoughness=dict(baseColorFactor=[float(x) for x in srgb2lin(c)] + [1.0], metallicFactor=0.0, roughnessFactor=r),
+                              doubleSided=(nm == 'mund')))
+    # Lippenkante (zwischen den Mundwinkeln) auf dem Kopfrand: dort setzt die Mundhöhle an
+    MW = np.array(_G.get('mundwinkel_l', [0.036, -0.3223, 1.591]))
+    lippe_E = None
+    for (Pk, NN_, Tk_, lp) in kappen(Vg, teile['kopf'], None, mit_index=True):
+        lp = np.array(lp)
+        if os.environ.get('KOERPER_LIPPE_LOG'): print('  Kopfrand', len(lp), np.median(np.abs(kiefer_feld(Vg[lp]))).round(5), Vg[lp].min(0).round(3), Vg[lp].max(0).round(3))
+        if np.median(np.abs(kiefer_feld(Vg[lp]))) > 2e-3: continue
+        P_ = Vg[lp]; m_ = (np.abs(P_[:, 0]) <= MW[0] + 1e-4) & (P_[:, 1] < -0.30)
+        if not m_.any(): continue
+        k0 = int(np.argmin(m_)); m_ = np.roll(m_, -k0); lp = np.roll(lp, -k0)       # Lauf zusammenhängend machen
+        idx_ = np.where(m_)[0]; E = lp[idx_[0]:idx_[-1] + 1]
+        if Vg[E[0], 0] > Vg[E[-1], 0]: E = E[::-1]
+        lippe_E = E
+    print('teile: Lippenkante %s Punkte, x %.4f..%.4f' % (None if lippe_E is None else len(lippe_E),
+          Vg[lippe_E[0], 0] if lippe_E is not None else 0, Vg[lippe_E[-1], 0] if lippe_E is not None else 0))
     knoten = []; stat = {}
     for t in TEILE:
         name = t['name']; piv = np.round(np.array(t['pivot'], float) * 65536) / 65536
         exakt = lambda W: s2g(W).astype(np.float32).astype(np.float64) - s2g(piv[None])[0]
         Ft = teile[name]
         ids = np.unique(Ft); loc = -np.ones(netz.n, np.int64); loc[ids] = np.arange(len(ids))
-        # Hautzonen je Dreieck
-        mats = ZO.material_netz(Vg, Ft)
-        prims = []
-        for mn in sorted(set(mats)):
-            Fm = loc[Ft[mats == mn]]; u, inv = np.unique(Fm, return_inverse=True)
-            prims.append((exakt(Vg[ids][u]), s2g(Ng[ids][u]), inv.reshape(-1, 3), mi[mn]))
+        prims = [(exakt(Vg[ids]), s2g(Ng[ids]), loc[Ft], mi['haut'], Cg[ids])]
         for (Pk, NN, Tk) in kappen(Vg, Ft, Ng):
-            # Mundfläche (Kiefer ganz, Kopf am Kieferrand): dunkles Mundinneres mit eigener Flächennormale
-            am_mund = name == 'kiefer' or (name == 'kopf' and np.median(np.abs(kiefer_feld(Pk[:len(Pk) // 2]))) < 2e-3)
-            if am_mund:
-                # innere Fläche dunkel mit eigener Normale; der schräge Ring am Hautrand bleibt Haut (sonst dunkle Linie
-                # auf der geschlossenen Haut entlang der ganzen Kiefergrenze)
-                n_ = len(Pk) // 2; ni = len(Tk) - 2 * n_
-                Ti, Tr = Tk[:ni], Tk[ni:]
-                # Mundfläche genau auf der Kieferfläche (Ebene/Zylinder/Kehlebene), mit Gaumen- bzw. Zungenmulde und
-                # Farbbändern: Mitte dunkel, Mundwinkel dunkelrot, außen Hautton (Wangen), Kehlseite Hautton
-                erg = mundkappe(Pk, Ti, name == 'kopf')
-                if erg is None:
-                    fnk = np.cross(Pk[Ti[:, 1]] - Pk[Ti[:, 0]], Pk[Ti[:, 2]] - Pk[Ti[:, 0]]).sum(0); fnk /= np.linalg.norm(fnk) + 1e-20
-                    erg = ((Pk, np.tile(fnk, (len(Pk), 1))), Ti, ['mund'] * len(Ti))
-                Vm, Fm_, Mm = erg
-                for mn in sorted(set(Mm)):
-                    sel = Fm_[np.array(Mm) == mn]; u, inv = np.unique(sel, return_inverse=True)
-                    prims.append((exakt(Vm[0][u]), s2g(Vm[1][u]), inv.reshape(-1, 3), mi[mn]))
-                prims.append((exakt(Pk), s2g(NN), Tr, mi['haut_t1_r0']))
-            else:
-                prims.append((exakt(Pk), s2g(NN), Tk, mi['haut_t1_r0']))
+            if name in ('kopf', 'kiefer') and np.median(np.abs(kiefer_feld(Pk[:len(Pk) // 2]))) < 2e-3:
+                continue        # Kieferrand bleibt offen: Kopf und Kiefer teilen die Randpunkte (Gewichte: ANIMATION)
+            # Ausnahme: Unterarm rechts am Handgelenk. Dort sitzt im Spiel die Schwertfaust (eigenes Sculta-Teil, ihr Rand
+            # trifft den Unterarm nicht genau); der kleine ebene Deckel schließt den Spalt dazwischen
+            am_hg = name == 'unterarm_r' and np.linalg.norm(Pk.mean(0) - np.array(_G['hand_r'])) < 0.05
+            if am_hg or os.environ.get('KOERPER_KAPPEN') == '1':        # Runde 2c: sonst ohne Deckel (weiche Gewichte schließen die Nähte;
+                prims.append((exakt(Pk), s2g(NN), Tk, mi['haut'], punktfarben(Pk)))   # lange Deckeldreiecke stachen beim Brüllen durch)
+            continue
         # Splitter (zwei Schnitte treffen sich fast in einem Punkt): Dreiecke, deren Ecken in der ausgegebenen
         # float32-Lage auf 1 µm zusammenfallen, weglassen (Fläche null; nach Lage verschweißt bleibt alles geschlossen)
         allV = np.vstack([p_[0].astype(np.float32).astype(np.float64) for p_ in prims])
         _, inv_ = np.unique(np.round(allV / 1e-6).astype(np.int64), axis=0, return_inverse=True); inv_ = inv_.ravel(); o_ = 0; p2 = []
-        for (a, b, c, m) in prims:
+        for (a, b, c, m, cc) in prims:
             f_ = inv_[c + o_]; ok_ = (f_[:, 0] != f_[:, 1]) & (f_[:, 1] != f_[:, 2]) & (f_[:, 0] != f_[:, 2]); o_ += len(a)
-            p2.append((a, b, c[ok_], m))
+            p2.append((a, b, c[ok_], m, cc))
         prims = p2
         gr = {}
-        for (a, b, c, m) in prims: gr.setdefault(m, []).append((a, b, c))
+        for (a, b, c, m, cc) in prims: gr.setdefault(m, []).append((a, b, c, cc))
         prims = []
         for m, lst in gr.items():
-            Vh = []; Nh = []; Fh = []; o = 0
-            for (a, b, c) in lst: Vh.append(a); Nh.append(b); Fh.append(c + o); o += len(a)
-            prims.append((np.vstack(Vh), np.vstack(Nh), np.vstack(Fh), m))
+            Vh = []; Nh = []; Fh = []; Ch = []; o = 0
+            for (a, b, c, cc) in lst: Vh.append(a); Nh.append(b); Fh.append(c + o); Ch.append(cc); o += len(a)
+            prims.append((np.vstack(Vh), np.vstack(Nh), np.vstack(Fh), m, np.vstack(Ch)))
         knoten.append((name, s2g(piv[None])[0], prims))
         stat[name] = sum(len(p[2]) for p in prims)
+    if lippe_E is not None:
+        EP = Vg[lippe_E]
+        piv_ = {t['name']: np.round(np.array(t['pivot'], float) * 65536) / 65536 for t in TEILE}
+        hd = cKDTree(Vg[np.unique(np.vstack([teile[k_] for k_ in ('kopf', 'kiefer', 'hals') if k_ in teile]))])
+        for nm_, oben_, pv in (('kopf_mund', True, 'kopf'), ('kiefer_mund', False, 'kiefer')):
+            Vm, Fm, fak = mundhoehle(EP, oben_)
+            nr_ = 9; dd_ = hd.query(Vm[:len(EP) * nr_])[0].reshape(nr_, len(EP))
+            dmin = dd_[3:].min()
+            ji_ = hd.query(Vm[len(EP):])[1]; Sk_ = hd.data[ji_]
+            Nk_ = Ng[np.unique(np.vstack([teile[k_] for k_ in ('kopf', 'kiefer', 'hals') if k_ in teile]))][ji_]
+            sd_ = ((Vm[len(EP):] - Sk_) * Nk_).sum(1)
+            raus = int((sd_ > 0.0003).sum())
+            kor = sd_ > -0.001                                        # zu nah/außen (Lippe am Hauer): 1 mm nach innen
+            Vm[len(EP):][kor] -= Nk_[kor] * (sd_[kor] + 0.001)[:, None]
+            print('teile: %s Punkte außerhalb der Haut: %d' % (nm_, raus))
+            if os.environ.get('KOERPER_LIPPE_LOG'):
+                ww_ = np.where((((Vm[len(EP):] - Sk_) * Nk_).sum(1) > 0.0003))[0] + len(EP)
+                for w_ in ww_: print('   raus', w_ // len(EP), w_ % len(EP), Vm[w_].round(4))
+            if os.environ.get('KOERPER_LIPPE_LOG'): print('  Abstand je Ring mm', (dd_.min(1) * 1000).round(1), 'Spalte', dd_[3:].argmin() % len(EP))
+            print('teile: %s %d Dreiecke, kleinster Abstand zur Außenhaut (ab 2. Ring) %.1f mm' % (nm_, len(Fm), dmin * 1000))
+            fn_ = np.zeros_like(Vm); tri_ = np.cross(Vm[Fm[:, 1]] - Vm[Fm[:, 0]], Vm[Fm[:, 2]] - Vm[Fm[:, 0]])
+            for j_ in range(3): np.add.at(fn_, Fm[:, j_], tri_)
+            fn_ /= np.linalg.norm(fn_, axis=1, keepdims=True) + 1e-20
+            col = np.c_[np.round(np.clip(fak, 0, 1)[:, None] * 255 * np.ones((1, 3))), np.full(len(Vm), 255)].astype(np.uint8)
+            pv_ = piv_[pv]
+            knoten.append((nm_, s2g(pv_[None])[0], [(s2g(Vm).astype(np.float32).astype(np.float64) - s2g(pv_[None])[0], s2g(fn_), Fm, mi['mund'], col)]))
+            stat[nm_] = len(Fm)
+        # Seitenwände (Runde 2c): sonst sah man bei offenem Maul durch die Höhle seitlich ins Freie (Wangen sind einseitig)
+        Ih = np.unique(np.vstack([teile[k_] for k_ in ('kopf', 'kiefer', 'hals') if k_ in teile])); NH = Ng[Ih]
+        def innen_ok(P, rand=0.003):
+            dd, jj = hd.query(P); return bool(((((P - hd.data[jj]) * NH[jj]).sum(1)) < -rand).all())
+        for nm_w, pv_w, kw_ in (('kiefer_mundwand', 'kiefer', dict(von_grad=-45.0, bis_grad=3.0, weg=True)),
+                                ('kopf_mundwand', 'kopf', dict(von_grad=-3.0, bis_grad=42.0, weg=False, x_ein=0.0025, q0=0.15))):
+          Vw, Fw_, fw = mundwand(EP, innen_ok, **kw_)
+          fn_ = np.zeros_like(Vw); tri_ = np.cross(Vw[Fw_[:, 1]] - Vw[Fw_[:, 0]], Vw[Fw_[:, 2]] - Vw[Fw_[:, 0]])
+          for j_ in range(3): np.add.at(fn_, Fw_[:, j_], tri_)
+          fn_ /= np.linalg.norm(fn_, axis=1, keepdims=True) + 1e-20
+          col = np.c_[np.round(np.clip(fw, 0, 1)[:, None] * 255 * np.ones((1, 3))), np.full(len(Vw), 255)].astype(np.uint8)
+          pv_ = piv_[pv_w]
+          knoten.append((nm_w, s2g(pv_[None])[0], [(s2g(Vw).astype(np.float32).astype(np.float64) - s2g(pv_[None])[0], s2g(fn_), Fw_, mi['mund'], col)]))
+          stat[nm_w] = len(Fw_)
+          rr_ = np.hypot(Vw[:, 1] - KG[1], Vw[:, 2] - KG[2])
+          print('teile: %s %d Dreiecke, Radius %.3f..%.3f m, Abstand zur Haut mind. %.1f mm' % (nm_w, len(Fw_), rr_.min(), rr_.max(),
+                -max((((Vw - hd.data[hd.query(Vw)[1]]) * NH[hd.query(Vw)[1]]).sum(1)).max(), -1) * 1000))
+    gj = json.load(open(os.path.join(DATEN, 'griff.json')))
+    G_g, K_g = np.array(gj['griff'], float), np.array(gj['klinge'], float)
+    def faust_rot(P, N):
+        """Schwertfaust: Rötung nur auf der Handfläche, d. h. auf den Flächen, die zum Griff zeigen"""
+        v = P - G_g; v = v - np.outer(v @ K_g, K_g); rr = np.linalg.norm(v, axis=1)
+        innen = -(N * v).sum(1) / (rr + 1e-12)
+        faust = np.clip((innen - 0.25) / 0.5, 0, 1) * smooth01((0.042 - rr) / 0.012)
+        # am Handgelenk wie die offene Hand (gleiche Farbe wie der Unterarm an der gemeinsamen Kante)
+        offen = np.clip((-(N @ ZO.hand_dors[-1]) - 0.1) / 0.5, 0, 1)
+        ua = ZO.J['hand_r'] - ZO.J['unterarm_r']; ua = ua / np.linalg.norm(ua)
+        g = smooth01(((P - ZO.J['hand_r']) @ ua - 0.006) / 0.030)          # entlang des Arms ab der Handgelenksebene
+        return offen + (faust - offen) * g
     for nd in js['nodes']:
         if nd['name'] == 'koerper_roh': continue
         prims = []
         for pr in js['meshes'][nd['mesh']]['primitives']:
             m = js['materials'][pr['material']]
+            Pp = acc(pr['attributes']['POSITION']).astype(float); Np = acc(pr['attributes']['NORMAL']).astype(float)
+            Fp = acc(pr['indices']).reshape(-1, 3).astype(np.int64)
+            if m['name'] == 'haut':
+                # Hautteile aus Sculta (Schwertfaust): dieselben Punktfarben wie die übrige Haut, mit eigenen Normalen
+                Pw = Pp + np.array(nd.get('translation', [0, 0, 0]), float)
+                Ps = np.stack([Pw[:, 0], -Pw[:, 2], Pw[:, 1]], 1); Ns = np.stack([Np[:, 0], -Np[:, 2], Np[:, 1]], 1)
+                if nd['name'] == 'hand_r_griff' and 'hand_r' in teile and 'unterarm_r' in teile:
+                    # Handgelenk der Faust auf die Haut von offener Hand/Unterarm legen (dort gleiche Haltung), weich bis
+                    # 2 cm in die Hand; hinter der Handgelenksebene 2 mm unter die Unterarmhaut -> kein Spalt, keine Kante
+                    Fh = np.vstack([teile['hand_r'], teile['unterarm_r']]); u_ = np.linspace(0, 1, 5)
+                    bc = np.array([(a1, b1, 1 - a1 - b1) for a1 in u_ for b1 in u_ if a1 + b1 <= 1 + 1e-9])
+                    Sh = np.einsum('kj,fjd->fkd', bc, Vg[Fh]).reshape(-1, 3); Sn = np.einsum('kj,fjd->fkd', bc, Ng[Fh]).reshape(-1, 3)
+                    Sn /= np.linalg.norm(Sn, axis=1, keepdims=True) + 1e-20
+                    dq, jq = cKDTree(Sh).query(Ps); Q_ = Sh[jq]; NQ = Sn[jq]
+                    ua_ = np.array(_G['hand_r']) - np.array(_G['unterarm_r']); ua_ /= np.linalg.norm(ua_)
+                    sa = (Ps - np.array(_G['hand_r'])) @ ua_ - 0.004            # Abstand zur Handgelenksebene, + zur Hand
+                    w_ = (1 - smooth01((sa - 0.003) / 0.017)) * (dq < 0.012)
+                    tief = 0.002 * smooth01(-sa / 0.004)
+                    Ps = Ps + (Q_ - NQ * tief[:, None] - Ps) * w_[:, None]
+                    Ns = Ns * (1 - w_[:, None]) + NQ * w_[:, None]; Ns /= np.linalg.norm(Ns, axis=1, keepdims=True) + 1e-20
+                    tr_ = np.array(nd.get('translation', [0, 0, 0]), float)
+                    Pp = np.stack([Ps[:, 0], Ps[:, 2], -Ps[:, 1]], 1) - tr_; Np = np.stack([Ns[:, 0], Ns[:, 2], -Ns[:, 1]], 1)
+                    print('teile: Schwertfaust am Handgelenk angelegt (%d Punkte, größte Verschiebung %.1f mm)' % (int((w_ > 0.01).sum()), (dq * w_).max() * 1000))
+                ZO.netz_setzen(Ps, Ns); ZO.hand_rot = faust_rot if nd['name'] == 'hand_r_griff' else None
+                Cp = punktfarben(Ps)
+                if nd['name'] == 'hand_r_griff' and 'unterarm_r' in teile:
+                    # am Handgelenk die Farbe des Unterarms übernehmen (die Faust taucht dort aus der Unterarmhaut auf)
+                    iu = np.unique(teile['unterarm_r']); du, ju = cKDTree(Vg[iu]).query(Ps)
+                    wu = smooth01((0.014 - du) / 0.012)[:, None]
+                    Cp[:, :3] = np.round(Cp[:, :3] * (1 - wu) + Cg[iu][ju, :3] * wu).astype(np.uint8)
+                prims.append((Pp, Np, Fp, mi['haut'], Cp))
+                ZO.netz_setzen(Vg, Ng); ZO.hand_rot = None
+                continue
             if m['name'] not in mi:
                 mi[m['name']] = len(materials); materials.append({k2: v for k2, v in m.items() if k2 != 'extras'})
-            prims.append((acc(pr['attributes']['POSITION']).astype(float), acc(pr['attributes']['NORMAL']).astype(float),
-                          acc(pr['indices']).reshape(-1, 3).astype(np.int64), mi[m['name']]))
+            prims.append((Pp, Np, Fp, mi[m['name']]))
         knoten.append((nd['name'], np.array(nd.get('translation', [0, 0, 0]), float), prims))
         stat[nd['name']] = sum(len(p[2]) for p in prims)
     knoten.sort(key=lambda k_: k_[0])
