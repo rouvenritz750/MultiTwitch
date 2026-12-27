@@ -109,7 +109,7 @@ export function erzeugeOberflaeche({ L, kern, ton = null }) {
   /* ================= Kopfleiste ================= */
   let goldBild = Z.gold, goldUhr = 0;
   function kopfStand() {
-    html(r.welle, Z.endlos ? rund(Z.welle) : `${Z.welle}<span> / ${Z.siegWelle}</span>`); const d = Z.gold - goldBild; if (d) goldBild = Math.abs(d) < 2 || wurzel.hidden ? Z.gold : goldBild + d * 0.45; text(r.gold, knapp(goldBild));
+    html(r.welle, Z.endlos ? rund(Z.welle) : `${Z.welle}<span> / ${Z.siegWelle}</span>`); const d = Z.gold - goldBild; if (d) goldBild = Math.abs(d) < 2 || wurzel.hidden ? Z.gold : goldBild + d * 0.45; text(r.gold, knapp(goldBild).replace(' Tsd.', 'k').replace(' Mio.', 'M'));
     const a = Z.torLeben / Z.torMax; text(r.tor, prozent(a) + ' %'); stil(r.torbalken, 'transform', `scaleX(${a.toFixed(3)})`); klasse(r.torfeld, 'knapp', a <= 0.35);
   }
   L.auf('gold', d => { if (d.plus > 0) { text(r.goldplus, '+' + rund(d.plus)); anstoss(r.goldplus, 'an'); clearTimeout(goldUhr); goldUhr = setTimeout(() => r.goldplus.classList.remove('an'), 1000); } anstoss(r.goldfeld); if (gewaehlt != null) bauStand(); });
@@ -162,7 +162,7 @@ export function erzeugeOberflaeche({ L, kern, ton = null }) {
   /* ================= Marken über den Plätzen ================= */
   // Liegt ein Platz außerhalb des Bildes, wandert seine Marke an den Rand, zeigt mit einem Winkel dorthin und lässt sich antippen
   function markenStand() {
-    const ruhig = kern.zustand.hagelZielen || Z.phase === 'sieg' || Z.phase === 'niederlage';
+    const ruhig = kern.zustand.hagelZielen || Z.phase === 'sieg' || Z.phase === 'niederlage'; klasse(r.marken, 'kampf', Z.phase === 'welle');
     for (const i of PLAETZE) {
       const m = marken[i], frei = !Z.plaetze[i], geht = L.bezahlbar(i), zeigen = !ruhig && gewaehlt !== i && (geht || (frei && Z.phase === 'pause')); klasse(m, 'an', zeigen); if (!zeigen) continue; klasse(m, 'geht', geht); klasse(m, 'gw-zeig', hinweis?.platz?.(i)); const preis = rund(L.preis(i));
       html(m.firstChild, (geht ? bild(frei ? 'plus' : 'hoch') + (frei ? `<b>${preis}</b>` : '') : bild('muenze') + `<b>${preis}</b>`) + bild('rechts', 'gw-dorthin')); attr(m, 'aria-label', `${L.platzInfo(i).name}: ${frei ? 'Schützen anwerben' : 'verbessern'} für ${preis} Gold${geht ? '' : ', noch zu teuer'}`);
@@ -244,11 +244,11 @@ export function erzeugeOberflaeche({ L, kern, ton = null }) {
   let selbstPause = false; const fenster = new Map();            // Fenster → seine Schließen-Funktion
   function dialog({ titel, inhalt, knoepfe = [], art = '', zwang = false, halt = true }) {
     if (halt && !fenster.size && !kern.zustand.pause) { selbstPause = true; kern.pause(true); }
-    const d = document.createElement('dialog'); d.className = 'gw-dialog ' + art; d.setAttribute('aria-label', titel);
+    const d = document.createElement('dialog'), offenSeit = performance.now(); d.className = 'gw-dialog ' + art; d.setAttribute('aria-label', titel);
     d.innerHTML = `<div class="gw-holz"><div class="gw-blatt"><div class="gw-blatt-kopf"><h2>${titel}</h2>${zwang ? '' : `<button class="gw-flach gw-eckig" data-zu aria-label="Schließen">${bild('zu')}</button>`}</div><div class="gw-blatt-inhalt">${inhalt}</div>${knoepfe.length ? `<div class="gw-blatt-fuss">${knoepfe.map((k, i) => `<button class="gw-knopf ${k.haupt ? 'gw-ruf-an' : 'gw-hell'}" data-k="${i}">${k.bild ? bild(k.bild) : ''}<span><b>${k.text}</b>${k.klein ? `<small>${k.klein}</small>` : ''}</span></button>`).join('')}</div>` : ''}</div></div>`;
     const zu = () => { if (!fenster.delete(d)) return; d.close?.(); d.remove(); if (!fenster.size && selbstPause) { selbstPause = false; kern.pause(false); } takt(); };
     d.addEventListener('cancel', e => { e.preventDefault(); if (!zwang) zu(); }); d.addEventListener('close', () => zu());
-    d.addEventListener('click', e => { if (e.target === d && !zwang) return zu(); const b = e.target.closest('button'); if (!b) return; if ('zu' in b.dataset) { tippTon(); zu(); } else if (b.dataset.k != null) { tippTon(); const k = knoepfe[+b.dataset.k]; if (k.bleibt) k.tat?.(b); else { zu(); k.tat?.(b); } } });
+    d.addEventListener('click', e => { if (e.target === d) { if (!zwang && e.timeStamp - offenSeit > 450) zu(); return; } const b = e.target.closest('button'); if (!b) return; if ('zu' in b.dataset) { tippTon(); zu(); } else if (b.dataset.k != null) { tippTon(); const k = knoepfe[+b.dataset.k]; if (k.bleibt) k.tat?.(b); else { zu(); k.tat?.(b); } } });
     wurzel.append(d); fenster.set(d, zu); if (d.showModal) d.showModal(); else { d.setAttribute('open', ''); d.classList.add('gw-ohne'); }      // ältere Browser ohne <dialog>
     d.tabIndex = -1; d.focus({ preventScroll: true }); takt(); return { d, zu };
   }
@@ -325,6 +325,6 @@ export function erzeugeOberflaeche({ L, kern, ton = null }) {
   function takt() { if (wurzel.hidden) return; kopfStand(); einfuehrung(); leisteStand(); mitteilung(); markenStand(); markenOrt(); if (gewaehlt != null) bauStand(); }
   setInterval(() => { if (!document.hidden) takt(); }, 120); kern.auf('bild', markenOrt); ruhig();
   let mass = ''; const neuMessen = () => { const m = innerWidth + 'x' + innerHeight; if (m !== mass) { mass = m; freiraum(); takt(); } }; addEventListener('resize', neuMessen); new ResizeObserver(() => { if (gewaehlt != null) freiraum(); }).observe(r.bau);
-  if (L.geladen === 'geladen') setTimeout(() => rufe(`Willkommen zurück. Weiter vor Welle ${rund(Z.welle)}.`, 'wappen'), 900); else if (L.geladen === 'unlesbar') setTimeout(() => rufe('Der Spielstand war beschädigt. Die Wacht beginnt neu.', 'achtung'), 900);
+  if (L.geladen === 'geladen') { if (Z.welle > 1) setTimeout(() => rufe(`Willkommen zurück. Weiter vor Welle ${rund(Z.welle)}.`, 'wappen'), 900); } else if (L.geladen === 'unlesbar') setTimeout(() => rufe('Der Spielstand war beschädigt. Die Wacht beginnt neu.', 'achtung'), 900);
   return { wurzel, takt, oeffneBau, schliesseBau, menue, statistik, freiraum, get gewaehlt() { return gewaehlt; }, get hinweis() { return hinweis?.name ?? null; } };
 }
