@@ -266,6 +266,104 @@ function kieferFeld(rig, alle) {
   return { haut: aussen, hoehle };
 }
 
+// ------------------------------------------------------------------ Fellkragen und Brustriemen (Ork): folgen der Haut darunter
+// Diese Teile liegen bis 3 cm über der Haut. An ihrer eigenen Lage berechnet, fielen die Gewichte anders aus als an der Haut, und sie
+// sänken beim Bewegen ein. Deshalb gilt für jeden Punkt die nächste Hautstelle (Rumpf, Hals, Oberarme), im Dreieck gemittelt wie die Haut selbst.
+const AUF_HAUT = /^rumpf_(fell|brustriemen)(_|$)/, HAUT_DARUNTER = /^(rumpf|hals|oberarm_[lr])$/;
+const BUESCHEL = 0.060, SPIEL = 0.06;                                        // Büschel bis 6 cm Länge laufen möglichst als Ganzes (Strähnen verzerren nicht), jeder
+                                                                             // Punkt weicht aber höchstens um SPIEL (Summe der Gewichte) von seiner Hautstelle ab, sonst sänke er ein
+// gewichtAn(Teil, Punkt) → [[Knochen, Gewicht], …]; index: Knochenname → Nummer
+function hautFolge(alle, namen, gewichtAn, index) {
+  const B = Object.keys(index).length, knochenName = Object.keys(index).sort((a, b) => index[a] - index[b]), Z = 0.02, R = 8;
+  const raum = new THREE.Box3(), v = new V(); for (const n of namen) if (AUF_HAUT.test(n)) for (const { geo } of alle[n]) { const P = geo.attributes.position; for (let i = 0; i < P.count; i++) raum.expandByPoint(v.fromBufferAttribute(P, i)); }
+  raum.expandByScalar(0.06);
+  const u = [raum.min.x, raum.min.y, raum.min.z], N = [raum.max.x, raum.max.y, raum.max.z].map((x, k) => Math.floor((x - u[k]) / Z) + 1), zelle = (x, k) => Math.floor((x - u[k]) / Z);
+  // --- Hautdreiecke in der Nähe: Ecken (9 Zahlen je Dreieck), Nummern der Eckgewichte, Raster
+  const ecken = [], nr = [], raster = new Map(), quelle = [], werte = [];
+  for (const name of Object.keys(alle)) if (HAUT_DARUNTER.test(name)) for (const { geo } of alle[name]) {
+    const P = geo.attributes.position, p = P.array, ix = geo.index ? geo.index.array : null, los = quelle.length; quelle.length += P.count; for (let i = 0; i < P.count; i++) quelle[los + i] = [name, P, i];
+    for (let t = 0; t < (ix ? ix.length : P.count); t += 3) {
+      const e = [0, 1, 2].map(k => ix ? ix[t + k] : t + k); if (e[0] === e[1] || e[1] === e[2] || e[2] === e[0]) continue;
+      const lo = [0, 0, 0], hi = [0, 0, 0]; let da = true;
+      for (let k = 0; k < 3; k++) { const x = p[e[0] * 3 + k], y = p[e[1] * 3 + k], z = p[e[2] * 3 + k]; lo[k] = Math.max(0, zelle(Math.min(x, y, z), k)); hi[k] = Math.min(N[k] - 1, zelle(Math.max(x, y, z), k)); if (lo[k] > hi[k]) da = false; }
+      if (!da) continue;
+      const d = nr.length / 3; for (const i of e) { ecken.push(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]); nr.push(los + i); }
+      for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) { const s = (x * N[1] + y) * N[2] + z, l = raster.get(s); if (l) l.push(d); else raster.set(s, [d]); }
+    }
+  }
+  if (!nr.length) return null;
+  const E = new Float64Array(ecken), anzahl = nr.length / 3, K = new Float64Array(anzahl * 4), gesehen = new Int32Array(anzahl); let runde = 0;
+  for (let d = 0; d < anzahl; d++) {                                         // Umkugel je Dreieck für den schnellen Vorabtest
+    const o = d * 9, k = d * 4; for (let a = 0; a < 3; a++) K[k + a] = (E[o + a] + E[o + 3 + a] + E[o + 6 + a]) / 3;
+    for (let e = 0; e < 9; e += 3) K[k + 3] = Math.max(K[k + 3], Math.hypot(E[o + e] - K[k], E[o + e + 1] - K[k + 1], E[o + e + 2] - K[k + 2]));
+  }
+  // Gewichte einer Hautecke: genau die vier stärksten Knochen, die auch das Hautnetz behält
+  const wert = q => {
+    if (werte[q]) return werte[q];
+    const [name, P, i] = quelle[q], w = new Float64Array(B); for (const [n, x] of gewichtAn(name, v.fromBufferAttribute(P, i))) if (x > 1e-4) w[index[n]] += x;
+    const l = []; for (let k = 0; k < B; k++) if (w[k] > 0) l.push(k); l.sort((a, b) => w[b] - w[a]); l.length = Math.min(4, l.length); let s = 0; for (const k of l) s += w[k];
+    return werte[q] = l.map(k => [k, w[k] / s]);
+  };
+  // --- nächste Hautstelle: Nummer des Dreiecks (−1 = keine in der Nähe), Anteile seiner Ecken in A. Alles in einer Funktion mit
+  // örtlichen Zahlen, das läuft beim ersten Laden rund doppelt so schnell. Schranke zu Beginn: Ecken des vorigen Ergebnisses.
+  const A = new Float64Array(3); let vor = -1, seitlich = 0;                 // seitlich: wie weit die Hautstelle neben statt unter dem Punkt liegt
+  const suche = (x, y, z) => {
+    runde++; let best = -1, bd = 1e9, b1 = 0, b2 = 0;
+    if (vor >= 0) for (let e = vor * 9; e < vor * 9 + 9; e += 3) bd = Math.min(bd, ((x - E[e]) ** 2 + (y - E[e + 1]) ** 2 + (z - E[e + 2]) ** 2) * 1.0001);
+    let bw = Math.sqrt(bd); const cx = zelle(x, 0), cy = zelle(y, 1), cz = zelle(z, 2), N1 = N[1], N2 = N[2];
+    for (let r = 0; r <= R && (r < 2 || bw > (r - 1) * Z); r++) for (let i = Math.max(0, cx - r); i <= cx + r && i < N[0]; i++) {
+      const dx = Math.max(0, u[0] + i * Z - x, x - u[0] - (i + 1) * Z); if (dx > bw) continue;
+      for (let j = Math.max(0, cy - r); j <= cy + r && j < N1; j++) {
+        const dy = Math.max(0, u[1] + j * Z - y, y - u[1] - (j + 1) * Z); if (dx * dx + dy * dy > bd) continue; const schritt = r === 0 || i === cx - r || i === cx + r || j === cy - r || j === cy + r ? 1 : 2 * r;
+        for (let k = cz - r; k <= cz + r; k += schritt) {
+          if (k < 0 || k >= N2) continue; const dz = Math.max(0, u[2] + k * Z - z, z - u[2] - (k + 1) * Z); if (dx * dx + dy * dy + dz * dz > bd) continue;
+          const l = raster.get((i * N1 + j) * N2 + k); if (l === undefined) continue;
+          for (let n = 0; n < l.length; n++) {
+            const d = l[n]; if (gesehen[d] === runde) continue; gesehen[d] = runde;
+            const c = d * 4, qx = x - K[c], qy = y - K[c + 1], qz = z - K[c + 2], nah = bw + K[c + 3]; if (qx * qx + qy * qy + qz * qz > nah * nah) continue;
+            const o = d * 9, px = x - E[o], py = y - E[o + 1], pz = z - E[o + 2], ux = E[o + 3] - E[o], uy = E[o + 4] - E[o + 1], uz = E[o + 5] - E[o + 2], wx = E[o + 6] - E[o], wy = E[o + 7] - E[o + 1], wz = E[o + 8] - E[o + 2];
+            const uu = ux * ux + uy * uy + uz * uz, uw = ux * wx + uy * wy + uz * wz, ww = wx * wx + wy * wy + wz * wz, pu = px * ux + py * uy + pz * uz, pw = px * wx + py * wy + pz * wz, D = uu * ww - uw * uw;
+            let f = -1, g = -1; if (D > 1e-18) { f = (ww * pu - uw * pw) / D; g = (uu * pw - uw * pu) / D; }
+            if (f < 0 || g < 0 || f + g > 1) {                               // außerhalb: nächste der drei Kanten (Abstand² ohne den gemeinsamen Teil p·p)
+              const s = uu > 0 ? klemme(pu / uu) : 0, t = ww > 0 ? klemme(pw / ww) : 0, q = uu - 2 * uw + ww, m = q > 0 ? klemme((uu - uw - pu + pw) / q) : 0;
+              const e1 = s * (s * uu - 2 * pu), e2 = t * (t * ww - 2 * pw), e3 = (1 - m) * (1 - m) * uu + 2 * m * (1 - m) * uw + m * m * ww - 2 * (1 - m) * pu - 2 * m * pw;
+              if (e1 <= e2 && e1 <= e3) { f = s; g = 0; } else if (e2 <= e3) { f = 0; g = t; } else { f = 1 - m; g = m; }
+            }
+            const ex = px - f * ux - g * wx, ey = py - f * uy - g * wy, ez = pz - f * uz - g * wz, e = ex * ex + ey * ey + ez * ez;
+            if (e < bd) { bd = e; bw = Math.sqrt(e); best = d; b1 = f; b2 = g; }
+          }
+        }
+      }
+    }
+    A[0] = 1 - b1 - b2; A[1] = b1; A[2] = b2; if (best < 0) return best; vor = best;
+    const o = best * 9, ux = E[o + 3] - E[o], uy = E[o + 4] - E[o + 1], uz = E[o + 5] - E[o + 2], wx = E[o + 6] - E[o], wy = E[o + 7] - E[o + 1], wz = E[o + 8] - E[o + 2], nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+    const h = ((x - E[o]) * nx + (y - E[o + 1]) * ny + (z - E[o + 2]) * nz) ** 2 / (nx * nx + ny * ny + nz * nz || 1); seitlich = Math.sqrt(Math.max(0, bd - h)); return best;
+  };
+  // --- Gewichte aller Punkte einer Geometrie; kurze Stücke (Büschel) gleichen sich ihrem Mittelwert an
+  return (geo, name) => {
+    const P = geo.attributes.position, n = P.count, p = P.array, ix = geo.index ? geo.index.array : null, orte = new Map(), ort = new Int32Array(n), erster = [], q = x => Math.round(x * 2e4) + 65536;
+    for (let i = 0; i < n; i++) { const s = (q(p[i * 3]) * 131072 + q(p[i * 3 + 1])) * 131072 + q(p[i * 3 + 2]); let o = orte.get(s); if (o === undefined) { orte.set(s, o = erster.length); erster.push(i); } ort[i] = o; }
+    const M = erster.length, vater = Int32Array.from({ length: M }, (_, i) => i), kopf = i => { while (vater[i] !== i) i = vater[i] = vater[vater[i]]; return i; };
+    for (let t = 0; t < (ix ? ix.length : n); t += 3) { const a = kopf(ort[ix ? ix[t] : t]); vater[kopf(ort[ix ? ix[t + 1] : t + 1])] = a; vater[kopf(ort[ix ? ix[t + 2] : t + 2])] = kopf(a); }
+    const W = new Float64Array(M * B), ok = new Uint8Array(M), stuecke = new Map(), m = new Float64Array(B);
+    for (let o = 0; o < M; o++) {
+      const i = erster[o] * 3, k = kopf(o), d = suche(p[i], p[i + 1], p[i + 2]); let s = stuecke.get(k); if (!s) stuecke.set(k, s = { l: [], box: new THREE.Box3() }); s.l.push(o); s.box.expandByPoint(v.set(p[i], p[i + 1], p[i + 2]));
+      if (d < 0) continue; ok[o] = 1;
+      // Leichte Fassungen haben unter dem Fell keine Haut mehr: dort gilt die Kette des Teils an der eigenen Lage, dazwischen ein weicher Übergang
+      const frei = weich(0.004, 0.014, seitlich);
+      if (frei < 1) for (let e = 0; e < 3; e++) if (A[e] > 1e-4) for (const [b, w] of wert(nr[d * 3 + e])) W[o * B + b] += w * A[e] * (1 - frei);
+      if (frei > 0) for (const [k, w] of gewichtAn(name, v.set(p[i], p[i + 1], p[i + 2]))) W[o * B + index[k]] += w * frei;
+    }
+    for (const { l, box } of stuecke.values()) {
+      if (box.getSize(v).length() >= BUESCHEL || !l.every(o => ok[o])) continue;
+      m.fill(0); for (const o of l) for (let b = 0; b < B; b++) m[b] += W[o * B + b] / l.length;
+      for (const o of l) { let ab = 0; for (let b = 0; b < B; b++) ab += Math.abs(m[b] - W[o * B + b]); const f = Math.min(1, SPIEL / (ab || 1)); for (let b = 0; b < B; b++) W[o * B + b] += (m[b] - W[o * B + b]) * f; }
+    }
+    const jeOrt = Array.from({ length: M }, (_, o) => { if (!ok[o]) return null; const g = []; for (let b = 0; b < B; b++) if (W[o * B + b] > 1e-4) g.push([knochenName[b], W[o * B + b]]); return g; });
+    return Array.from(ort, o => jeOrt[o]);                                    // null = keine Haut in der Nähe, dann gilt die übliche Kette
+  };
+}
+
 // ------------------------------------------------------------------ Teilname → Gelenkkette
 // Rückgabe: [Kette, Seite, Zusatz] · { block:Kette } (ganzes Teil bekommt das Gewicht seines Aufhängepunkts) · null (weglassen)
 export function ketteFuer(name) {
@@ -506,15 +604,25 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
   // --- Netze je Oberflächenklasse sammeln
   // bereiche: Teilname → Punktbereiche [von, bis) im Netz seiner Oberflächenklasse
   const mund = kieferFeld(rig, alle); info.mund = !!mund;
+  const ketteVon = name => mund && /^(kopf|kiefer|hals|kopf_mund|kiefer_mund)$/.test(name) ? ['gesicht', name] : ketteFuer(name), rechne = (k, pt, GL) => sonder[k[0]] ? sonder[k[0]](pt, GL, k[1]) : G(k, pt, GL);
+  const folge = namen.some(n => AUF_HAUT.test(n)) ? hautFolge(alle, namen, (n, q) => rechne(ketteVon(n), q, GL), index) : null;
+  // Der Riemen läuft durch die Ringe am Schild (starr an der Brust): dort bleibt er fest, ein Stück daneben folgt er wieder der Haut
+  const ringe = []; if (folge && alle.rumpf_schild && alle.rumpf_brustriemen) {
+    const l = new Map(), z = 0.006, k = (a, b, c) => ((a + 512) * 1024 + b + 512) * 1024 + c + 512, f = x => Math.floor(x / z); for (const q of punkte('rumpf_brustriemen')) { const s = k(f(q.x), f(q.y), f(q.z)); if (l.has(s)) l.get(s).push(q); else l.set(s, [q]); }
+    for (const q of punkte('rumpf_schild')) { let nah = false; for (let a = -1; a < 2 && !nah; a++) for (let b = -1; b < 2 && !nah; b++) for (let c = -1; c < 2 && !nah; c++) nah = !!l.get(k(f(q.x) + a, f(q.y) + b, f(q.z) + c))?.some(x => x.distanceToSquared(q) < z * z); if (nah) ringe.push(q); }
+  }
+  const amRing = q => { let d = 1; for (const r of ringe) d = Math.min(d, r.distanceTo(q)); return weich(0.045, 0.012, d); };
   const eimer = {}, bereiche = {}, ab = new V(), pt = new V(), GL = [], acht = new Float64Array(knochen.length);
   for (const name of namen) {
-    let k = ketteFuer(name), fest = null; if (mund && /^(kopf|kiefer|hals|kopf_mund|kiefer_mund)$/.test(name)) k = ['gesicht', name];
+    let k = ketteVon(name), fest = null;
     if (k && k.block) { const b = box(punkte(name)), c = b.getCenter(new V()); c.y = b.max.y; const grund = alle.becken_tasche && /^becken_tasche/.test(name) ? box(punkte('becken_tasche')) : b; grund.getCenter(c); c.y = grund.max.y - 0.03; fest = G(k.block, c, []).map(x => [...x]); }
     const ein = EINZUG.filter(z => alle[z.wenn] && z.teile.test(name)), weite = !!alle[WEITE.wenn] && WEITE.teile.test(name), von = Object.fromEntries(Object.entries(eimer).map(([c, e]) => [c, e.n]));
     const halb = /^rumpf_(umhang|gugel)$/.test(name) ? halbeStaerke(alle[name].map(x => x.geo)) : 0; if (halb) info.stoffstaerke = +(halb * 2000).toFixed(1);
     for (const { geo, mat } of alle[name]) {
       const kl = klasse(mat, name), e = eimer[kl] ||= { pos: [], nor: [], far: [], pbr: [], ski: [], skw: [], ix: [], n: 0 };
       if (!geo.attributes.normal) geo.computeVertexNormals();
+      const wieHaut = folge && AUF_HAUT.test(name) ? folge(geo, name) : null;
+      if (wieHaut && ringe.length && /^rumpf_brustriemen/.test(name)) for (let i = 0; i < wieHaut.length; i++) { const f = amRing(pt.fromBufferAttribute(geo.attributes.position, i)); if (f > 0 && wieHaut[i]) wieHaut[i] = [['brust', f], ...wieHaut[i].map(([n, w]) => [n, w * (1 - f)])]; }
       const P = geo.attributes.position, N = geo.attributes.normal, C = geo.attributes.color, ix = geo.index ? geo.index.array : Uint32Array.from({ length: P.count }, (_, i) => i), neuIx = new Int32Array(P.count).fill(-1);
       for (let a = 0; a < ix.length; a++) {
         const i = ix[a];
@@ -527,7 +635,7 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
           e.pos.push(px, py, pz); e.nor.push(N.getX(i), N.getY(i), N.getZ(i));
           if (C) e.far.push(mat.farbe[0] * C.getX(i), mat.farbe[1] * C.getY(i), mat.farbe[2] * C.getZ(i)); else e.far.push(mat.farbe[0], mat.farbe[1], mat.farbe[2]);
           e.pbr.push(mat.metall, mat.rauheit);
-          const g = fest || (sonder[k[0]] ? sonder[k[0]](pt, GL, k[1]) : G(k, pt, GL));
+          const g = fest || wieHaut?.[i] || rechne(k, pt, GL);
           // gleiche Knochen zusammenzählen, vier stärkste behalten
           const da = []; for (const [n, w] of g) if (w > 1e-4) { const b = index[n]; if (b == null) throw new Error('Knochen fehlt: ' + n); if (!acht[b]) da.push(b); acht[b] += w; }
           da.sort((a, b) => acht[b] - acht[a]); let s = 0; for (let j = 0; j < 4; j++) s += j < da.length ? acht[da[j]] : 0;
