@@ -212,6 +212,60 @@ export function gewichter(rig) {
   };
 }
 
+// ------------------------------------------------------------------ Mund (nur Figuren mit Kieferknochen und Mundwinkeln)
+// Anteil des Kieferknochens für die Außenhaut von kopf, kiefer und hals. Die Trennlinie kommt aus dem Netz: gemeinsame Randkanten von
+// kopf und kiefer. Zwischen den Mundwinkeln ist sie offen (Oberlippe Kopf, Unterlippe Kiefer), überall sonst haben beide Seiten am Rand
+// denselben Wert und die Haut dehnt sich. Rückgabe: { haut, hoehle }, je (punkt, istKiefer) → 0…1, oder null (Kiefer bleibt starr)
+// Breite des Übergangs in Metern; die Unterlippe folgt schon 1 cm neben dem Mundwinkel ganz dem Kiefer, sonst reißen die Hauer aus der Lippe
+const MUND = { wange: 0.032, kehle: 0.036, oberlippe: 0.013, unterlippe: 0.010, rand: 0.5 };
+function kieferFeld(rig, alle) {
+  const J = rig.p.kiefer, W = rig.p.mundwinkel_l; if (!J || !W || !alle.kopf || !alle.kiefer) return null;
+  const haut = n => alle[n].filter(x => !/^mund/.test(x.mat.name || '')), gitter = new Map(), orte = [], v = new V(), zelle = x => Math.floor(x * 500);
+  // gleiche Stelle (bis 0,1 mm) → gleiche Nummer, unabhängig davon, in welchem Teil der Punkt steckt
+  const nummer = (P, i, neu) => {
+    v.fromBufferAttribute(P, i); const a = zelle(v.x), b = zelle(v.y), c = zelle(v.z);
+    for (let x = a - 1; x <= a + 1; x++) for (let y = b - 1; y <= b + 1; y++) for (let z = c - 1; z <= c + 1; z++) for (const n of gitter.get(x + ',' + y + ',' + z) || []) if (orte[n].distanceToSquared(v) < 1e-8) return n;
+    if (!neu) return -1; const k = a + ',' + b + ',' + c, n = orte.push(v.clone()) - 1; if (gitter.has(k)) gitter.get(k).push(n); else gitter.set(k, [n]); return n;
+  };
+  const kantenVon = (teil, neu) => {                                         // Kanten als "kleine,große" Nummer
+    const K = new Set(), pk = new Set();
+    for (const { geo } of haut(teil)) {
+      const P = geo.attributes.position, nr = Int32Array.from({ length: P.count }, (_, i) => nummer(P, i, neu)), ix = geo.index ? geo.index.array : nr.map((_, i) => i);
+      for (const n of nr) if (n >= 0) pk.add(n);
+      for (let t = 0; t < ix.length; t += 3) for (let e = 0; e < 3; e++) { const a = nr[ix[t + e]], b = nr[ix[t + (e + 1) % 3]]; if (a >= 0 && b >= 0 && a !== b) K.add(Math.min(a, b) + ',' + Math.max(a, b)); }
+    }
+    return { K, pk };
+  };
+  const kiefer = kantenVon('kiefer', true), kopf = kantenVon('kopf', false);
+  const winkel = p => Math.atan2(p.y - J.y, p.z - J.z) / Math.PI * 180, M = rig.p.mund || W, xm = Math.abs(W.x), aM = winkel(M), rM = Math.hypot(M.y - J.y, M.z - J.z), zu = [];
+  const amMund = p => Math.abs(winkel(p) - aM) < 15 && Math.hypot(p.y - J.y, p.z - J.z) > 0.6 * rM, imSpalt = p => Math.abs(p.x) < xm && amMund(p);
+  for (const e of kiefer.K) {
+    if (!kopf.K.has(e)) continue; const [a, b] = e.split(',').map(n => orte[n]), ia = imSpalt(a), ib = imSpalt(b); if (ia && ib) continue;
+    if (!ia && !ib) { zu.push([a, b]); continue; }
+    const [i, o] = ia ? [a, b] : [b, a]; zu.push([i.clone().lerp(o, (xm - Math.abs(i.x)) / (Math.abs(o.x) - Math.abs(i.x) || 1)), o]);   // Kante über den Mundwinkel: dort abschneiden
+  }
+  for (const n of kiefer.pk) if (kopf.pk.has(n) && !imSpalt(orte[n]) && zu.length) zu.push([orte[n], orte[n]]);   // gemeinsame Einzelpunkte
+  if (zu.length < 8) return null;                                           // keine gemeinsame Grenze gefunden
+  const weite = Math.max(MUND.wange, MUND.kehle), B = new THREE.Box3(); for (const [a, b] of zu) { B.expandByPoint(a); B.expandByPoint(b); } B.expandByScalar(weite);
+  const ab = new V(), ap = new V(), aK = aM - 30;
+  const aussen = (p, istKiefer) => {
+    if (!B.containsPoint(p)) return istKiefer ? 1 : 0;
+    let d = 1; for (const [a, b] of zu) { ab.subVectors(b, a); ap.subVectors(p, a); const t = klemme(ap.dot(ab) / (ab.lengthSq() || 1)); d = Math.min(d, ap.addScaledVector(ab, -t).lengthSq()); }
+    d = Math.sqrt(d); const w = winkel(p), vorn = weich(aK - 8, aK + 14, w);   // 1 = Höhe des Mundes, 0 = Kehle
+    const lippe = vorn * weich(xm + 0.003, xm - 0.007, Math.abs(p.x)), breite = (MUND.kehle + (MUND.wange - MUND.kehle) * vorn) * (1 - lippe) + (istKiefer ? MUND.unterlippe : MUND.oberlippe) * lippe;
+    const rand = MUND.rand, x = Math.min(1, d / breite), f = Math.sin(x * Math.PI / 2) * (1 - lippe) + Math.sqrt(x * (2 - x)) * lippe;
+    return istKiefer ? rand + (1 - rand) * f : rand * (1 - f);
+  };
+  // Mundhöhle (kopf_mund, kiefer_mund): am Lippenrand wie die Haut, dahinter folgen die Seitenränder beider Schalen gut zur Hälfte (sie überlappen etwas).
+  // So bleiben sie neben dem Mundwinkel zusammen, sonst sähe man beim Öffnen zwischen Höhle und Wange ins Freie.
+  const hoehle = (p, istKiefer) => {
+    const g = aussen(p, istKiefer), ab_ = Math.abs(winkel(p) - aM) / 180 * Math.PI * Math.hypot(p.y - J.y, p.z - J.z);
+    const s = 0.62 * weich(0.008, 0.020, Math.abs(p.x)) * weich(0, 0.0015, W.z - p.z) * (1 - Math.sin(Math.min(1, ab_ / 0.014) * Math.PI / 2));
+    return istKiefer ? Math.min(g, 1 - s) : Math.max(g, s);
+  };
+  return { haut: aussen, hoehle };
+}
+
 // ------------------------------------------------------------------ Teilname → Gelenkkette
 // Rückgabe: [Kette, Seite, Zusatz] · { block:Kette } (ganzes Teil bekommt das Gewicht seines Aufhängepunkts) · null (weglassen)
 export function ketteFuer(name) {
@@ -328,7 +382,9 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
     ...[koerper, ...teile, waffe].map(f => f ? ladeGlb(url(f)) : null)]);
   const rig = rigAus(gel), G = gewichter(rig), info = { teile: [], weg: [], dreiecke: 0 };
   const waffeGlb = waffe ? glbs[glbs.length - 1] : null, alle = {};
-  for (const g of glbs) if (g) Object.assign(alle, g.teile);
+  // Normalen werden unten geglättet: eigene Kopie, denn ladeGlb gibt bei jedem Laden dieselbe Geometrie zurück (sonst würde mehrfach geglättet)
+  const eigen = ({ geo, mat }) => { const g = new THREE.BufferGeometry(); for (const [n, a] of Object.entries(geo.attributes)) g.setAttribute(n, n === 'normal' ? a.clone() : a); g.setIndex(geo.index); return { geo: g, mat }; };
+  for (const g of glbs) if (g) for (const [n, l] of Object.entries(g.teile)) alle[n] = l.map(eigen);
   let namen = Object.keys(alle);
   // linke Hand: mit Waffe die Griffhand, sonst die offene; Schwerthand (Ork) entsprechend
   const weg = n => {
@@ -424,6 +480,7 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
     // Schulterstück: unter einem Umhang bekommt es dessen Gewichte (Geschübe geben nach, nichts sticht durch), sonst starr
     schulterstueck: (pt, GL, s) => mitUmhang ? G(['cape'], pt, GL) : [['schulter2_' + s, 1]],
     // Köchergurt: hinten fest am Rücken (hält den Köcher), vorn mit Brust und Schulter
+    gesicht: (pt, GL, teil) => { const w = /_mund$/.test(teil) ? mund.hoehle(pt, teil === 'kiefer_mund') : mund.haut(pt, teil === 'kiefer'), r = w > 0 ? [['kiefer', w]] : []; if (w < 1) for (const [n, x] of G([teil === 'hals' ? 'oberkoerper' : 'rumpf'], pt, GL)) r.push([n, x * (1 - w)]); return r; },
     gurt: (pt, GL) => { const f = weich(-0.03, 0.05, pt.z), r = G([alle.rumpf_gugel ? 'cape' : 'oberkoerper'], pt, GL).map(([n, w]) => [n, w * f]); for (const [n, w] of G(['rumpf'], pt, GL)) r.push([n, w * (1 - f)]); return r; },
     augen: pt => [['auge_' + (pt.x > 0 ? 'l' : 'r'), 1]],
     busch: pt => { const f = federn.busch, t = (f.z0 - pt.z) / (f.z0 - f.z1), r = []; lerpKette(r, ['kopf', 'busch1', 'busch2', 'busch3'], klemme((t - 0.02) / 0.28) + klemme((t - 0.3) / 0.27) + klemme((t - 0.57) / 0.27)); return r; },
@@ -448,9 +505,10 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
 
   // --- Netze je Oberflächenklasse sammeln
   // bereiche: Teilname → Punktbereiche [von, bis) im Netz seiner Oberflächenklasse
+  const mund = kieferFeld(rig, alle); info.mund = !!mund;
   const eimer = {}, bereiche = {}, ab = new V(), pt = new V(), GL = [], acht = new Float64Array(knochen.length);
   for (const name of namen) {
-    let k = ketteFuer(name), fest = null;
+    let k = ketteFuer(name), fest = null; if (mund && /^(kopf|kiefer|hals|kopf_mund|kiefer_mund)$/.test(name)) k = ['gesicht', name];
     if (k && k.block) { const b = box(punkte(name)), c = b.getCenter(new V()); c.y = b.max.y; const grund = alle.becken_tasche && /^becken_tasche/.test(name) ? box(punkte('becken_tasche')) : b; grund.getCenter(c); c.y = grund.max.y - 0.03; fest = G(k.block, c, []).map(x => [...x]); }
     const ein = EINZUG.filter(z => alle[z.wenn] && z.teile.test(name)), weite = !!alle[WEITE.wenn] && WEITE.teile.test(name), von = Object.fromEntries(Object.entries(eimer).map(([c, e]) => [c, e.n]));
     const halb = /^rumpf_(umhang|gugel)$/.test(name) ? halbeStaerke(alle[name].map(x => x.geo)) : 0; if (halb) info.stoffstaerke = +(halb * 2000).toFixed(1);
