@@ -35,6 +35,8 @@
 .gw-w-gold { flex:1; padding-left:4px; } .gw-w-gold b { color:var(--glut); } .gw-w-gold > i { position:absolute; left:28px; top:100%; font:600 20px/1 var(--titel); color:var(--glut); opacity:0; text-shadow:0 0 3px #000, 0 1px 3px #000, 0 0 7px #000; } .gw-w-gold > i.an { animation:gw-plus 1s ease-out; }
 .gw-w-tor { width:84px; } .gw-balken { height:5px; border-radius:3px; background:#000; margin-top:3px; overflow:hidden; } .gw-balken i { display:block; height:100%; background:var(--hell); transform-origin:left; transition:transform .25s; }
 .gw-w-tor small { display:none; } .gw-not { display:none; } .knapp .gw-not { display:block; color:#ff8d6b; animation:gw-puls 1s infinite; } .knapp .gw-heil { display:none; } .knapp .gw-balken i { background:repeating-linear-gradient(115deg, #ff7a55 0 5px, #ffc0a6 5px 8px); }
+/* Schmale Handys (320 bis 380): Platz für vierstelliges Gold neben dem Tor */
+@media (max-width:380px) { .gw-kopf { gap:6px; } .gw-kopf .gw-ecke { gap:6px; } .gw-ecke .gw-knopf { min-width:44px; width:44px; } .gw-tafel { padding:0 9px; gap:7px; } .gw-wert b { font-size:20px; gap:3px; } .gw-w-welle b span { font-size:14px; } .gw-wert .gw-b { width:15px; height:15px; } .gw-w-gold { padding-left:0; } .gw-w-tor { width:68px; } }
 .gw-ecke { display:flex; gap:8px; } .gw-eckig { padding:0; } .gw-ecke .gw-knopf { height:50px; }
 
 /* ---------- Leiste unten ---------- */
@@ -123,7 +125,7 @@
 @media (min-width: 800px) and (max-height: 520px) { .gw-band { left:calc(50% + 100px); top:calc(var(--o) + 4px); } }
 @media (min-aspect-ratio: 4/5) and (min-height: 700px) { .gw-band { top:calc(var(--o) + 26px); } }
 @media (max-width: 385px) { .gw button[data-ziel] { font-size:11px; } .gw-ziele { gap:4px; } }
-@media (max-width: 350px) { .gw-reihe .gw-b { display:none; } .gw-tafel { padding:0 9px; gap:7px; } .gw-w-tor { width:74px; } .gw-wert b { font-size:19px; } .gw-wert .gw-b { width:16px; height:16px; } .gw-ecke { gap:5px; } .gw-haupt b { font-size:18px; } .gw-leiste { gap:6px; } .gw-hagel { width:60px; } .gw button.gw-tempo, .gw button.gw-pause { width:46px; min-width:46px; } .gw-koepfe { gap:4px; } }
+@media (max-width: 350px) { .gw-reihe .gw-b { display:none; } .gw-tafel { padding:0 7px; gap:5px; } .gw-w-tor { width:66px; } .gw-wert b { font-size:17px; } .gw-wert .gw-b { width:14px; height:14px; } .gw-ecke { gap:5px; } .gw-haupt b { font-size:18px; } .gw-leiste { gap:6px; } .gw-hagel { width:60px; } .gw button.gw-tempo, .gw button.gw-pause { width:46px; min-width:46px; } .gw-koepfe { gap:4px; } }
 html.gw-bau-offen #rubrik-agent { visibility:hidden; }
 
 /* ---------- Bewegung ---------- */
