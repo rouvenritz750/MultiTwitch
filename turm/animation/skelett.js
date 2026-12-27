@@ -457,7 +457,7 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
     for (const { geo, mat } of alle[name]) {
       const kl = klasse(mat, name), e = eimer[kl] ||= { pos: [], nor: [], far: [], pbr: [], ski: [], skw: [], ix: [], n: 0 };
       if (!geo.attributes.normal) geo.computeVertexNormals();
-      const P = geo.attributes.position, N = geo.attributes.normal, ix = geo.index ? geo.index.array : Uint32Array.from({ length: P.count }, (_, i) => i), neuIx = new Int32Array(P.count).fill(-1);
+      const P = geo.attributes.position, N = geo.attributes.normal, C = geo.attributes.color, ix = geo.index ? geo.index.array : Uint32Array.from({ length: P.count }, (_, i) => i), neuIx = new Int32Array(P.count).fill(-1);
       for (let a = 0; a < ix.length; a++) {
         const i = ix[a];
         if (neuIx[i] < 0) {
@@ -467,7 +467,8 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
           for (const z of ein) { const d = z.tiefe * weich(z.y[0], z.y[1], pt.y) * (z.x ? weich(z.x[0], z.x[1], Math.abs(pt.x)) : 1); px -= N.getX(i) * d; py -= N.getY(i) * d; pz -= N.getZ(i) * d; }
           if (weite) { const o = rig.p[pt.x > 0 ? 'oberarm_l' : 'oberarm_r'], d = rig.arm[pt.x > 0 ? 'l' : 'r'].d1; ab.subVectors(pt, o); ab.addScaledVector(d, -Math.max(0, ab.dot(d))); const w = WEITE.um * weich(0.09, 0.15, Math.abs(pt.x)) * weich(0.20, 0.13, ab.length()); ab.normalize(); px += ab.x * w; py += ab.y * w; pz += ab.z * w; }
           e.pos.push(px, py, pz); e.nor.push(N.getX(i), N.getY(i), N.getZ(i));
-          e.far.push(mat.farbe[0], mat.farbe[1], mat.farbe[2]); e.pbr.push(mat.metall, mat.rauheit);
+          if (C) e.far.push(mat.farbe[0] * C.getX(i), mat.farbe[1] * C.getY(i), mat.farbe[2] * C.getZ(i)); else e.far.push(mat.farbe[0], mat.farbe[1], mat.farbe[2]);
+          e.pbr.push(mat.metall, mat.rauheit);
           const g = fest || (sonder[k[0]] ? sonder[k[0]](pt, GL, k[1]) : G(k, pt, GL));
           // gleiche Knochen zusammenzählen, vier stärkste behalten
           const da = []; for (const [n, w] of g) if (w > 1e-4) { const b = index[n]; if (b == null) throw new Error('Knochen fehlt: ' + n); if (!acht[b]) da.push(b); acht[b] += w; }

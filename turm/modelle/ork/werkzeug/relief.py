@@ -147,6 +147,7 @@ def merkmale(G):
         M.linie([(-0.046, -0.27, z - 0.002), (-0.020, -0.28, z + 0.0015), (0, -0.28, z - 0.001), (0.020, -0.28, z + 0.0015), (0.046, -0.27, z - 0.002)],
                 0.0028, -0.0008, unit((0, -0.8, 0.6)), K, mitte=True, taper=0.25)                     # Stirnfalten
     M.linie([(0.0072, -0.30, 1.664), (0.0060, -0.30, 1.685)], 0.0025, -0.0009, unit((0, -1, 0.2)), K, taper=0.3)   # Zornesfalten
+    M.beule((0.0125, -0.332, 1.6090), (-0.34, 0.94, 0), 0.0070, 0.0046, -0.0034, unit((0, -0.35, -1)), K)        # Nasenloch (weiche Mulde)
     M.linie([(0.031, -0.32, 1.620), (0.039, -0.315, 1.604), (0.044, -0.305, 1.586), (0.045, -0.30, 1.572)], 0.0040, -0.0012,
             unit((0.3, -0.95, 0)), K, taper=0.2)                                                      # Nasolabialfalte
     for dz in (0.006, -0.001, -0.008):
@@ -391,9 +392,9 @@ class Zonen:
 
     def lippe(self, P):
         q = np.full(len(P), 9.0)
-        for (c, rr) in (((0, -0.326, 1.5985), (0.031, 0.0080, 0.0070)), ((0, -0.332, 1.5805), (0.031, 0.0100, 0.0085))):
+        for (c, rr) in (((0, -0.328, 1.5935), (0.031, 0.0085, 0.0060)), ((0, -0.332, 1.5810), (0.031, 0.0100, 0.0085))):
             q = np.minimum(q, np.sum(((P - np.array(c)) / (np.array(rr) * 1.08)) ** 2, axis=1))
-        return np.where(self.normalen(P)[:, 1] < 0.2, q - 1, 1.0)
+        return q - 1
 
     def abstand(self, P, zone):
         d = np.full(len(P), 9.0)
@@ -423,8 +424,7 @@ class Zonen:
         for k in range(STUFEN_R - 1):
             tau = (k + 0.5) / (STUFEN_R - 1); out.append((lambda P, tau=tau: self.tr(P)[1] - tau, ('ZR', k), grob))
         out.append((self.lippe, ('ZL',), mund))
-        for sg in (1, -1):
-            out.append((lambda P, sg=sg: self.seitlich(P, 'spalte', 0.60, sg), ('ZS', sg), mund))
+        for sg in (1, -1):                       # Mundspalte: nur Rille, kein dunkles Band (Band franste aus)
             for off in (0.55, 1.05):
                 out.append((lambda P, sg=sg, off=off: self.seitlich(P, 'narbe', off, sg), ('ZN', sg, off), alle))
         return out
@@ -439,7 +439,6 @@ class Zonen:
         mat = np.array(['haut_t%d_r%d' % (a, b) for a, b in zip(ti, ri)], dtype=object)
         mat[mw(self.lippe(P)) < 0] = 'lippe'
         band = lambda z, off: (mw(self.seitlich(P, z, off, 1)) < 0) & (mw(self.seitlich(P, z, off, -1)) < 0) & (mw(self.abstand(P, z)) < 1.1)
-        mat[band('spalte', 0.60)] = 'mund_spalte'
         mat[band('narbe', 1.05)] = 'haut_narbe_rand'
         mat[band('narbe', 0.55)] = 'haut_narbe'
         return mat

@@ -3,6 +3,8 @@
 // (mat("name", color=…, metallic=…, roughness=…, emissive=…)) wird ein eigenes Primitive.
 // Koordinaten: Sculta ist Z-oben, die GLB ist schon nach glTF Y-oben umgerechnet (Sculta X → X, Y → −Z, Z → Y).
 // Eine Figur, die im Spiel nach +Z schauen soll, schaut im Sculta-Skript also nach −Y.
+// Punktfarben (COLOR_0, linear, VEC3/VEC4 als Float, Uint8 oder Uint16 normiert) landen als Attribut 'color' (vec3) in der
+// Geometrie und werden wie in glTF üblich mit der Materialfarbe malgenommen (Material dafür: vertexColors: true).
 import * as THREE from 'three';
 
 const cache = new Map();
@@ -53,6 +55,7 @@ async function lade(url) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(accessor(p.attributes.POSITION), 3));
       if (p.attributes.NORMAL != null) g.setAttribute('normal', new THREE.BufferAttribute(accessor(p.attributes.NORMAL), 3));
+      if (p.attributes.COLOR_0 != null) g.setAttribute('color', new THREE.BufferAttribute(punktfarben(json.accessors[p.attributes.COLOR_0], accessor(p.attributes.COLOR_0)), 3));
       if (p.indices != null) g.setIndex(new THREE.BufferAttribute(accessor(p.indices), 1));
       if (node.matrix || node.translation || node.rotation || node.scale) {
         const m = new THREE.Matrix4();
@@ -66,6 +69,15 @@ async function lade(url) {
   return { teile, namen: Object.keys(teile) };
 }
 
+// COLOR_0 → Float32Array mit drei linearen Werten je Punkt (Alpha entfällt)
+function punktfarben(a, roh) {
+  const n = GROESSE[a.type], teiler = a.componentType === 5121 ? 255 : a.componentType === 5123 ? 65535 : 1;
+  if (n < 3 || a.componentType === 5125) throw new Error('GLB-Punktfarben nicht unterstützt');
+  const aus = new Float32Array(a.count * 3);
+  for (let i = 0; i < a.count; i++) for (let k = 0; k < 3; k++) aus[i * 3 + k] = roh[i * n + k] / teiler;
+  return aus;
+}
+
 // teilGeometrie(teil) → eine BufferGeometry aus allen Primitives eines Teils, nicht indiziert,
 // mit Vertex-Attributen 'color' (vec3, linear – passt zu vertexColors: true), 'metall', 'rauheit' (float)
 // und 'leuchten' (vec3). Für MeshStandardMaterial({ vertexColors: true }) reicht 'color'.
@@ -75,8 +87,9 @@ export function teilGeometrie(teil) {
     const n = g.attributes.position.count;
     const farbe = new Float32Array(n * 3), leuchten = new Float32Array(n * 3);
     const metall = new Float32Array(n).fill(mat.metall), rauheit = new Float32Array(n).fill(mat.rauheit);
+    const punkt = g.attributes.color;
     for (let i = 0; i < n; i++) {
-      farbe.set(mat.farbe.slice(0, 3), i * 3);
+      for (let k = 0; k < 3; k++) farbe[i * 3 + k] = mat.farbe[k] * (punkt ? punkt.array[i * 3 + k] : 1);
       leuchten.set(mat.leuchten, i * 3);
     }
     g.setAttribute('color', new THREE.BufferAttribute(farbe, 3));

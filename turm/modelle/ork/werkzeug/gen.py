@@ -322,12 +322,10 @@ w('_lidspalte = circle2d(%s, at=(0, %s), segs=96) | intersect2d(circle2d(%s, at=
 w('  | extrude2d(0, 0.030) | rot(90, 0, 0) | rot(0, -13, 0) | rot(0, 0, 14) | intersect(sphere(%s, segs=48, rings=24)) | move(%s, %s, %s)' % (f(orkkopf.RE + 0.0055), f(EYE[0]), f(EYE[1]), f(EYE[2])))
 w('_lidspalte_r = _lidspalte | scale(-1, 1, 1)')
 # --- Nasenlöcher und Mundspalte (ausgestanzt, nicht sternförmig -> nicht im Loft)
-w('_nasenloch = sphere(1, segs=24, rings=14) | scale(0.0048, 0.0068, 0.0040) | rot(0, 0, 20) | move(0.0125, -0.333, 1.6095)')
-w('_nasenloch_r = _nasenloch | scale(-1, 1, 1)')
 _m1, _m2, _ma = 0.0013, 0.0011, 0.0300
 _M1 = (_ma * _ma + _m1 * _m1) / (2 * _m1); _M2 = (_ma * _ma + _m2 * _m2) / (2 * _m2)
 _kw = np.degrees(np.arctan2(orkkopf.KIEFER[2] - orkkopf.MUND_Z, orkkopf.KIEFER[1] + 0.335))     # Neigung der Kieferschnittfläche
-FINE = ['cut(_lidspalte)', 'cut(_lidspalte_r)', 'cut(_nasenloch)', 'cut(_nasenloch_r)']
+FINE = ['cut(_lidspalte)', 'cut(_lidspalte_r)']      # Nasenlöcher als weiche Mulden im Relief (relief.py), Schnitt gab Zacken
 w()
 
 
@@ -487,7 +485,7 @@ def zahnreihe(ax, ay, yc, liste, oben, seed):
         tg = np.array([ax * np.cos(th[i]), ay * np.sin(th[i]), 0.0]); tg[2] = np.tan(_kwr) * tg[1]; tg = unit(tg)
         rd = unit(np.cross(_nm, tg)); up = _nm if oben else -_nm
         hh = hh * rng.uniform(0.85, 1.1)
-        c = p + up * (hh / 2 - 0.0040) + rd * 0.0
+        c = p + up * (hh / 2 - 0.0060) + rd * 0.0
         R = np.stack([tg, np.cross(up, tg), up], 1)
         R = R @ frame_from(unit([rng.uniform(-0.08, 0.08), rng.uniform(-0.06, 0.06), 1]), [1, 0, 0])   # unregelmäßig
         e = euler(R)
@@ -499,16 +497,16 @@ def zahnreihe(ax, ay, yc, liste, oben, seed):
             out.append('(%s | rot(%s, %s, %s) | move(%s, %s, %s)%s)' % (g, f(e[0]), f(e[1]), f(e[2]), f(c[0]), f(c[1]), f(c[2]),
                                                                        ' | scale(-1, 1, 1)' if sgn < 0 else ''))
     return out
-OBEN = [(0.0060, 0.0042, 0.0080, 'b'), (0.0052, 0.0040, 0.0072, 'b'), (0.0060, 0.0060, 0.0095, 'eck'),
-        (0.0058, 0.0062, 0.0062, 'b'), (0.0060, 0.0066, 0.0058, 'b'), (0.0074, 0.0074, 0.0056, 'b')]
-UNTEN = [(0.0050, 0.0038, 0.0070, 'b'), (0.0050, 0.0038, 0.0068, 'b'), (0.0056, 0.0052, 0.0066, 'b'),
-         (0.0058, 0.0060, 0.0058, 'b'), (0.0066, 0.0066, 0.0055, 'b')]
+OBEN = [(0.0072, 0.0048, 0.0120, 'b'), (0.0062, 0.0046, 0.0112, 'b'), (0.0072, 0.0069, 0.0135, 'eck'),
+        (0.0070, 0.0071, 0.0102, 'b'), (0.0072, 0.0076, 0.0098, 'b'), (0.0089, 0.0085, 0.0096, 'b')]
+UNTEN = [(0.0060, 0.0044, 0.0110, 'b'), (0.0060, 0.0044, 0.0108, 'b'), (0.0067, 0.0060, 0.0106, 'b'),
+         (0.0070, 0.0069, 0.0098, 'b'), (0.0079, 0.0076, 0.0095, 'b')]
 w('kopf_zaehne = [%s] | mat("zahn", color=(0.74, 0.68, 0.52), roughness=0.45) | smooth(40) | pivot(%s)' % (
     ', '.join(zahnreihe(0.0300, 0.058, -0.262, OBEN, True, 3)), P(J('kopf'))))
 w('kiefer_zaehne = [%s] | mat("zahn", color=(0.74, 0.68, 0.52), roughness=0.45) | smooth(40) | pivot(%s)' % (
     ', '.join(zahnreihe(0.0278, 0.054, -0.263, UNTEN, False, 5)), P(J('kiefer'))))
 _zc = np.array([0, -0.283, _zm(-0.283)]) - _nm * 0.0035
-w('kiefer_zunge = sphere(1, segs=16, rings=9) | scale(0.0185, 0.028, 0.0065) | rot(%s, 0, 0) | move(%s, %s, %s) | mat("mund_zunge", color=(0.40, 0.15, 0.14), roughness=0.35) | pivot(%s)' % (
+w('kiefer_zunge = sphere(1, segs=16, rings=9) | scale(0.0185, 0.028, 0.0065) | rot(%s, 0, 0) | move(%s, %s, %s) | mat("mund_zunge", color=(0.34, 0.12, 0.11), roughness=0.5) | pivot(%s)' % (
     f(_kw), f(_zc[0]), f(_zc[1]), f(_zc[2]), P(J('kiefer'))))
 w()
 

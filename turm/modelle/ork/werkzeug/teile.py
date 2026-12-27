@@ -854,7 +854,7 @@ def main(roh, ziel):
     V = naht_glaetten(V, F, 0.016, int(os.environ.get('KOERPER_NAHT', '24')))
     V = taubin(V, F, np.full(len(V), 0.15), schritte=int(os.environ.get('KOERPER_TAUBIN', '4')))
     if zon:
-        wz = np.clip(zonen_gewicht(V, [(z['c'], z['r'], z['s']) for z in zon]), 0, 1)
+        wz = np.clip(zonen_gewicht(V, [(z['c'], z['r'], z['s']) for z in zon if not z.get('spaet')]), 0, 1)
         V = taubin(V, F, wz, schritte=10)
     V = knick_glaetten(V, F, 8.0, 0.012, int(os.environ.get('KOERPER_KNICK', '3')), 'fein')
     V = stellen_glaetten(V, F)
@@ -873,9 +873,16 @@ def main(roh, ziel):
     H = relief.Haut(V, N, lab, namen, _G)
     hrel, ZON = relief.anwenden(H, F)
     hrel = hrel * float(os.environ.get('KOERPER_RELIEF', '1.0'))
+    # unter der Kleidung (gebaut gegen koerper_r2a.glb) höchstens ~5 mm Abweichung: Relief dort auf -4/+3,5 mm begrenzen
+    unter = np.isin(lab, [i for i, nm in enumerate(namen) if nm in ('rumpf', 'becken', 'oberschenkel_l', 'oberschenkel_r', 'oberarm_l', 'oberarm_r')])
+    hrel[unter] = np.clip(hrel[unter], -0.0040, 0.0035)
     V = V + N * hrel[:, None]
     print('teile: Relief %.1f..%.1f mm an %d Punkten' % (hrel.min() * 1000, hrel.max() * 1000, int((np.abs(hrel) > 1e-5).sum())))
     V = umklapper_weg(V, F)
+    spaet = [z for z in zon if z.get('spaet')]
+    if spaet:                                   # späte Glättzonen (nach Relief): Zickzack am Nasenboden
+        wz = np.clip(zonen_gewicht(V, [(z['c'], z['r'], z['s']) for z in spaet]), 0, 1)
+        V = taubin(V, F, wz, schritte=int(spaet[0].get('n', 20)))
     N = normalen_alle(V)
     if os.environ.get('KOERPER_EINRASTEN', '1') == '1':
         V = ebenen_einrasten(V, N, F, [t for t in TEILE if t['planes']])
@@ -906,7 +913,7 @@ def main(roh, ziel):
     Vg, Ng = netz.P()
     ZO.netz_setzen(Vg, Ng)
     mat_def = {'haut': ((0.270, 0.280, 0.200), 0.62), 'mund': ((0.075, 0.030, 0.025), 0.6),
-               'mund_wand': ((0.200, 0.085, 0.072), 0.5), 'mund_wange': ((0.225, 0.208, 0.152), 0.62)}
+               'mund_wand': ((0.140, 0.055, 0.047), 0.5), 'mund_wange': ((0.225, 0.208, 0.152), 0.62)}
     mat_def.update(relief.palette())
     materials = []; mi = {}
     for nm, (c, r) in mat_def.items():
