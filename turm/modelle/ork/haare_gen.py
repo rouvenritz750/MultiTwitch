@@ -6,16 +6,20 @@
 # Kopfhaar: spärliches schwarzes Haar auf dem Oberkopf, straff nach hinten zu einem kurzen Zopf gebunden
 #   (grobe Schnur), der Rest rasiert mit vereinzelten Stoppeln am Rand; einzelne Borsten an Brauen und Kinn.
 #   Der Kopf wird um C radial abgetastet (Karte r(Azimut, Höhe)); Strähnen wachsen auf der Kopfhaut zum Zopfpunkt.
-# Fellkragen (rumpf_fell*): zottige, gerichtete Büschel in drei Brauntönen über Schultern und oberem Rücken,
-#   abgetastet über einen KD-Baum auf der Haut von hals/rumpf/oberarm. Am Rücken unter dem Schild flach (≤ 10 mm),
-#   vorn offen (Kiefer frei), nichts auf dem Hals.
-# Alles als Abstandsfeld (Voxel) -> Marching Cubes -> Sculta decimate. Koordinaten wie Sculta: Meter, Z oben, Blick −Y.
+# Fellkragen (rumpf_fell*): dünnes dunkles Unterfell (Abstandsfeld -> Marching Cubes -> Sculta decimate), dessen Rand
+#   10–15 mm hinter den Spitzen liegt; darauf ~1500 dreikantige, spitze Deckhaarbüschel (3–5 mm breit, 15–45 mm lang),
+#   dachziegelartig vom Hals nach außen und unten (Poisson-Ansätze, etwa dreifache Deckung, Drehung/Biegung als weiches
+#   Feld plus Zufall), dazu ~120 feine Einzelhaare am Umriss. Punktfarben: Ansatz dunkel, Spitze hell, je Büschel ±12 %.
+#   Sich schneidende Büschel kommen in verschiedene Teile (rumpf_fell, rumpf_fell_2, …). Vorn offen (Kiefer frei),
+#   nichts auf dem Hals, am Schildrand flach und am Rand entlang. Koordinaten wie Sculta: Meter, Z oben, Blick −Y.
 import json, math, os, struct, sys
 import numpy as np
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 KOERPER = os.environ.get('ORK_KOERPER', os.path.join(HIER, 'koerper.glb'))
 WAFFE = os.environ.get('ORK_WAFFE', os.path.join(HIER, 'waffe1.glb'))
+KLEIDUNG = os.environ.get('ORK_KLEIDUNG', os.path.join(HIER, 'kleidung1.glb'))     # Brustriemen (liegt unter dem Fell)
+RIEMEN_ABSTAND = 0.0025                                                             # Fell bleibt so weit vom echten Riemen weg
 C = np.array([0.0, -0.14, 1.665])          # Abtastmitte im Schädel
 KARTE = os.path.join(HIER, '__pycache__', 'haare_karte.npz')
 SCULTA = os.environ.get('SCULTA', '/home/user/sculta/sculta-main/target/release/sculta')
@@ -329,7 +333,11 @@ def dezimieren(name, V, T, faces):
 def dezimieren_einzeln(name, V, T, faces):
     import subprocess
     for faktor in (1.0, 1.6, 2.5, 4.0):
-        Vr, Tr = _dezimieren_einzeln(name, V, T, int(faces * faktor))
+        ziel = int(faces * faktor)
+        for _ in range(3):                       # Mindestbudget je Schale und Ersatzstufen können überschießen: nachregeln
+            Vr, Tr = _dezimieren_einzeln(name, V, T, ziel)
+            if len(Tr) <= faces * faktor * 1.005: break
+            ziel = int(ziel * faces * faktor / len(Tr) * 0.97)
         roh = os.path.join(TMP, name + '_einzel_pruef.obj'); obj_schreiben(roh, Vr, Tr)
         r = subprocess.run([SCULTA, 'eval', '--strict', '--scene', '--out', os.path.join(TMP, name + '_einzel_pruef.glb')],
                            input='x = facets_pruef\n'.replace('facets_pruef', 'load("%s")' % roh), capture_output=True, text=True)
@@ -827,7 +835,7 @@ def borsten():
 # ================================================================== Fellkragen
 KRAGEN_BOX = ((-0.226, -0.205, 1.365), (0.226, 0.088, 1.585))
 RUECKEN_MAX = 0.0095      # Rücken zwischen z 1,11 und 1,515: höchstens so weit über der Haut (Schild!)
-SCHILD_ABSTAND = 0.007    # Mindestabstand zum Schild
+SCHILD_ABSTAND = 0.0045   # Mindestabstand zum Schild (rechts mehr, dort hebt sich das Schulterblatt)
 
 
 # Brustriemen von KLEIDUNG (wuensche.md / kleidung_gen/gen.py): über die rechte Schulter, unter dem Fell.
@@ -855,6 +863,10 @@ def nacken_oben(ap):
     return np.interp(ap, [0, 100, 140, 180], [1.57, 1.57, 1.535, 1.522])
 
 
+HALS_RHO = [0.0886, 0.1165, 0.1162, 0.1135, 0.1182, 0.1238, 0.1162, 0.0888, 0.084] + [0.07] * 19 + \
+           [0.0842, 0.0879, 0.1027, 0.1144, 0.1142, 0.1114, 0.1137, 0.1024, 0.0886]       # phi -180 .. 180 in 10°-Schritten
+
+
 def kragen_polar(X, Y, Z):
     dy = Y - hals_achse_y(Z)
     return np.sqrt(X * X + dy * dy), np.degrees(np.arctan2(X, -dy))
@@ -863,163 +875,515 @@ def kragen_polar(X, Y, Z):
 class Kragen:
     def __init__(s):
         s.haut = HautFlaeche(['hals', 'rumpf', 'oberarm_l', 'oberarm_r'], dichte=0.0015)
-        P = s.haut.P; hals = HautFlaeche(['hals'], dichte=0.0015).P
-        m = (hals[:, 2] > 1.515) & (hals[:, 2] < 1.545)
-        rho, phi = kragen_polar(hals[m, 0], hals[m, 1], hals[m, 2])
-        s.phi_tab = np.arange(-180, 181, 10.0); s.rho_tab = np.zeros(len(s.phi_tab))
-        for i, f in enumerate(s.phi_tab):
-            k = np.abs(((phi - f) + 180) % 360 - 180) < 8
-            s.rho_tab[i] = np.median(rho[k]) if k.sum() > 3 else 0.07
+        # Halsradius um die Halsachse (z ~1,53) als feste Tabelle: der Körperteil hals deckt vorn/seitlich nicht ab,
+        # die Werte sind die bisher genutzten (vorn/seitlich 7 cm, hinten Nackenwulst)
+        s.phi_tab = np.arange(-180, 181, 10.0); s.rho_tab = np.array(HALS_RHO)
         print('  Halsradius (z 1,53) vorn/seitlich/hinten: %.3f / %.3f / %.3f' % (s.rho_neck(0), s.rho_neck(90), s.rho_neck(180)))
         try:
             s.schild = HautFlaeche(['rumpf_schild'], dichte=0.002, pfad=WAFFE)
         except SystemExit:
             s.schild = None; print('  (kein Schild gefunden)')
+        try:
+            s.riemen = HautFlaeche(['rumpf_brustriemen', 'rumpf_brustriemen_ende', 'rumpf_brustriemen_schnalle'], dichte=0.0012, pfad=KLEIDUNG)
+            print('  Brustriemen aus %s: %d Punkte' % (os.path.basename(KLEIDUNG), len(s.riemen.P)))
+        except (SystemExit, FileNotFoundError, OSError):
+            s.riemen = None; print('  (kein Brustriemen gefunden, nur Kontrollpunkte)')
+
+    def riemen_d(s, P, bis=0.03):
+        """vorzeichenbehafteter Abstand zum echten Brustriemen (innen < 0); ohne Riemen-GLB: Abstand zur Kontrolllinie minus halbe Breite."""
+        P = np.asarray(P, float)
+        if s.riemen is None: return riemen_abstand(P) - 0.013
+        return s.riemen.naechst(P, bis=bis)[0]
 
     def rho_neck(s, phi):
         return np.interp(phi, s.phi_tab, s.rho_tab)
 
-    def region(s, P, rau=0.0045):
-        """Grad innerhalb der Kragenfläche (m), P (m,3)."""
+    def region_teile(s, P):
+        """Ränder der Kragenfläche einzeln (m, > 0 = innen): aussen (unten, Schulterseite) und innen (Hals, Nacken, vorn offen)."""
         X, Y, Z = P[..., 0], P[..., 1], P[..., 2]
         rho, phi = kragen_polar(X, Y, Z); ap = np.abs(phi)
         m_unten = Z - np.interp(ap, [0, 50, 90, 130, 180], [1.428, 1.412, 1.398, 1.415, 1.432])
         m_seite = 0.188 - np.abs(X)
-        m_vorn = np.abs(X) - np.interp(ap, [0, 30, 50, 66], [0.088, 0.082, 0.05, -0.02])
-        m_hals = rho - (s.rho_neck(phi) + 0.009)
+        m_vorn = np.abs(X) - np.interp(ap, [0, 30, 50, 66], [0.104, 0.096, 0.058, -0.02])       # Kiefer/Hauer beim Senken des Kopfs
+        m_hals = rho - (s.rho_neck(phi) + np.interp(ap, [0, 110, 140, 165], [0.022, 0.022, 0.016, -0.03]))   # hinten begrenzt der Nacken (m_nacken)
+        m_hals = np.maximum(m_hals, 1.48 - Z)                  # nur in Halshöhe: hinten läuft der Kragen unter dem Nacken geschlossen durch
         m_nacken = nacken_oben(ap) - 0.008 - Z
-        m = np.minimum(np.minimum(np.minimum(m_unten, m_seite), np.minimum(m_vorn, m_hals)), m_nacken)
-        return m + rau * rauschen3(P, 7, 0.018)
+        return np.minimum(m_unten, m_seite), m_vorn, np.minimum(m_hals, m_nacken)
+
+    def region(s, P, rau=0.0045):
+        """Grad innerhalb der Kragenfläche (m), P (m,3)."""
+        a, v, h = s.region_teile(P)
+        return np.minimum(np.minimum(a, v), h) + rau * rauschen3(P, 7, 0.018)
 
     def ruecken(s, P):
         X, Y, Z = P[..., 0], P[..., 1], P[..., 2]
         return (Y > hals_achse_y(Z) + 0.02) & (Z < 1.515)
 
-    def schnitt_g(s, X, Y, Z, D):
-        """Gemeinsamer Schnitt für alle Kragenfelder (> 0 = weg)."""
+    def schnitt_g(s, X, Y, Z, D, saeule=None):
+        """Gemeinsamer Schnitt für alle Kragenfelder (> 0 = weg). saeule: wo zwischen Haut und Schild weniger als
+        Abstand + saeule Platz ist, fällt die ganze Schicht weg (keine dünnen Reste am Schildrand)."""
         P = np.stack([X, Y, Z], -1)
         rho, phi = kragen_polar(X, Y, Z)
         g = -(D + 0.0025)                                                    # nicht tief in die Haut
-        g = np.maximum(g, np.where(Z > 1.455, s.rho_neck(phi) + 0.004 - rho, -1))  # Hals frei
+        g = np.maximum(g, np.where(Z > 1.455, s.rho_neck(phi) + 0.004 + np.interp(np.abs(phi), [140, 165], [0, -0.02]) - rho, -1))  # Hals frei
         g = np.maximum(g, Z - nacken_oben(np.abs(phi)))
         g = np.maximum(g, np.where(s.ruecken(P) & (Z > 1.10), D - RUECKEN_MAX, -1))
         g = np.maximum(g, np.where(X < 0, -X - 0.190, X - 0.205))          # rechts liegt das Schulterstück darüber
-        g = np.maximum(g, np.where(X < -0.15, D - 0.019, -1))               # rechte Schulter außen: höchstens 19 mm hoch
+        # rechte Schulter: das Schulterstück sitzt starr am Oberarm und schwenkt beim Senken des Arms ~1 cm nach innen
+        g = np.maximum(g, D - np.interp(X, [-0.20, -0.14, -0.118, -0.10], [0.010, 0.011, 0.024, 0.06]))
+        # vorn an der rechten Schulter schwenkt die Vorderkante des Schulterstücks beim Brüllen auf den Kragen: dort flach
+        wv = smoothstep(-0.07, -0.10, Y)
+        g = np.maximum(g, D - (np.interp(X, [-0.20, -0.14, -0.118, -0.10], [0.010, 0.011, 0.024, 0.06]) * (1 - wv)
+                               + np.interp(X, [-0.175, -0.15, -0.125], [0.0045, 0.0045, 0.03]) * wv))
+        g = np.maximum(g, np.minimum(-0.152 - X, -0.095 - Y))               # darunter liegt es ohnehin verdeckt: dort kein Fell
+        ap = np.abs(phi); nahh = rho - s.rho_neck(phi)
+        g = np.maximum(g, np.where(ap < 120, D - np.interp(nahh, [0.0, 0.03, 0.055], [0.005, 0.005, 0.05]), -1))   # am Hals flach (Wange, Kiefer)
+        g = np.maximum(g, np.where(ap < 45, D - 0.008, -1))                                                       # vorn flach
         g = np.maximum(g, np.where(riemen_abstand(P) < RIEMEN_HALB, np.minimum(RIEMEN_FREI - D, RIEMEN_HALB - riemen_abstand(P) + 0.002), -1))
+        if s.riemen is not None:
+            g = np.maximum(g, RIEMEN_ABSTAND - s.riemen_d(P.reshape(-1, 3)).reshape(X.shape))
         if s.schild is not None:
             m = (Y > 0.0) & (Z < 1.53)
             if m.any():
                 ds = np.full(X.shape, 1.0)
                 ds[m] = s.schild.naechst(P[m], bis=0.03)[0]
-                g = np.maximum(g, SCHILD_ABSTAND - ds)
+                # rechts hebt sich das Schulterblatt beim Ausholen (angriff_2) Richtung Schild
+                g = np.maximum(g, SCHILD_ABSTAND + 0.007 * smoothstep(-0.05, -0.11, X) - ds)
+                if saeule is not None:
+                    g = np.maximum(g, SCHILD_ABSTAND + 0.007 * smoothstep(-0.05, -0.11, X) + saeule - (ds + np.maximum(D, 0)))
         return g
+
+
+def frei_schieben(teile, K=None, frei=0.0018):
+    """Nach dem Reduzieren: Kragenpunkte, die dem echten Brustriemen oder dem Schild näher als frei kommen, entlang deren Normale
+    nach außen schieben (QEM verschiebt Punkte an dünnen Stellen um einige mm)."""
+    K = K or Kragen(); aus = []
+    for n, V, T, m in teile:
+        from scipy.spatial import cKDTree
+        import scipy.sparse as sp, scipy.sparse.csgraph as cg
+        # kleine Einzelbüschel, die Riemen oder Schild berühren, ganz weglassen
+        nv = len(V); A = sp.coo_matrix((np.ones(len(T) * 3), (np.r_[T[:, 0], T[:, 1], T[:, 2]], np.r_[T[:, 1], T[:, 2], T[:, 0]])), shape=(nv, nv))
+        _, lab = cg.connected_components(A, directed=False); cnt = np.bincount(lab)
+        weg = set()
+        for fl, f in ((K.riemen, frei), (K.schild, 0.004)):
+            if fl is None: continue
+            d = fl.naechst(V, bis=0.02)[0]
+            if fl is K.schild: f = 0.004 + 0.006 * smoothstep(-0.05, -0.11, V[:, 0])
+            weg |= {int(c) for c in np.unique(lab[d < f]) if cnt[c] < 150}
+        if weg:
+            T = T[~np.isin(lab[T[:, 0]], list(weg))]
+            used = np.unique(T); mp = -np.ones(nv, int); mp[used] = np.arange(len(used)); V, T = V[used], mp[T]
+            print('  %s: %d kleine Büschel am Riemen/Schild entfernt' % (n, len(weg)))
+        V = V.copy(); bewegt = 0; r = 0.006
+        for fl, f in ((K.riemen, frei), (K.schild, 0.004)):
+            if fl is None: continue
+            for _ in range(4):
+                d, nn, _q = fl.naechst(V, bis=0.02)
+                fa = (0.004 + 0.006 * smoothstep(-0.05, -0.11, V[:, 0])) if fl is K.schild else np.full(len(V), f)
+                k = np.nonzero(d < fa)[0]
+                if not len(k): break
+                # weiches Verschiebungsfeld: Nachbarn im Radius r gehen abgeschwächt mit (keine Falten)
+                dv = np.zeros_like(V); w = np.zeros(len(V))
+                baum = cKDTree(V)
+                for i in k:
+                    vec = nn[i] * (fa[i] - d[i] + 0.0004)
+                    nb = baum.query_ball_point(V[i], r)
+                    dist = np.linalg.norm(V[nb] - V[i], axis=1); g = (1 - dist / r) ** 2
+                    upd = g > w[nb]; idx = np.array(nb)[upd]
+                    dv[idx] = vec * g[upd][:, None]; w[idx] = g[upd]
+                V += dv; bewegt += len(k)
+        if bewegt: print('  %s: %d Punkte von Riemen/Schild weggeschoben' % (n, bewegt))
+        aus.append((n, V, T, m))
+    return aus
+
+
+UNTERFELL_VERSION = 'v8'
+
+
+def unterfell(K):
+    """dunkles, dünnes Unterfell unter den Büscheln (Abstandsfeld). Der Rand liegt 10–15 mm hinter den Büschelspitzen
+    (außen), am Hals und vorn knapp hinter der ersten Büschelreihe; Ergebnis in __pycache__/unterfell.npz gemerkt."""
+    haut = K.haut; h = 0.0012
+    FD = Feld(*KRAGEN_BOX, h)
+    D = np.zeros(FD.F.shape, np.float32)
+    for z0 in range(0, FD.n[2], 16):
+        i0 = np.array([0, 0, z0]); i1 = np.array([FD.n[0], FD.n[1], min(FD.n[2], z0 + 16)])
+        X, Y, Z = FD.koord(i0, i1)
+        P = np.stack([X, Y, Z], -1).reshape(-1, 3)
+        D[:, :, z0:i1[2]] = haut.naechst(P, bis=0.025)[0].reshape(X.shape)
+    for z0 in range(0, FD.n[2], 16):
+        i0 = np.array([0, 0, z0]); i1 = np.array([FD.n[0], FD.n[1], min(FD.n[2], z0 + 16)])
+        X, Y, Z = FD.koord(i0, i1); P = np.stack([X, Y, Z], -1)
+        d = D[:, :, z0:i1[2]]
+        rho, phi = kragen_polar(X, Y, Z)
+        rid = 0.5 + 0.5 * np.cos(np.radians(phi) / np.radians(3.2) * 2 * np.pi + 2.4 * rauschen3(P, 11, 0.022))
+        m_a, m_v, m_i = K.region_teile(P)
+        m = np.minimum(np.minimum(m_a - UNTERFELL_ZURUECK, m_v - 0.0065), m_i - 0.006) + 0.003 * rauschen3(P, 14, 0.012)
+        dicke = 0.0027 * (0.86 + 0.14 * rid) * (0.92 + 0.16 * rauschen3(P, 12, 0.012))
+        t = np.where(m > 0, np.maximum(dicke * smoothstep(0.0, 0.006, m), 0.0024), -0.004)   # stumpfer Rand (keine Schneide)
+        sd = smax(d - t, -(d + 0.002), 0.001)
+        FD.smin(i0, i1, sd.astype(np.float32), 0.001)
+        sl = tuple(slice(i0[q], i1[q]) for q in range(3))
+        FD.F[sl] = smax(FD.F[sl], K.schnitt_g(X, Y, Z, D[sl], saeule=0.003).astype(np.float32), 0.0008).astype(np.float32)
+    FD.blur = 0.9
+    VD, TD = masse(FD, 'fell_d', UNTERFELL_BUDGET, min_dreiecke=300)
+    np.savez(os.path.join(TMP, 'unterfell.npz'), V=VD, T=TD, kenn=kenn_koerper() + UNTERFELL_VERSION)
+    return VD, TD
+
+
+UNTERFELL_ZURUECK = 0.012       # Unterfell-Rand hinter dem alten Kragenrand (die Büschel stehen darüber hinaus)
+UNTERFELL_BUDGET = 2400
+KRAGEN_BUDGET = 26000
+BUESCHEL_FARBE = (0.28, 0.21, 0.13)            # Materialfarbe der Büschel = hellste Spitze; Punktfarben dunkeln ab
+UNTERFELL_FARBE = (0.170, 0.118, 0.074)
+BUESCHEL_ABSTAND = float(os.environ.get('BUESCHEL_ABSTAND', 0.0045))   # Ansatzabstand (Poisson), ergibt etwa dreifache Deckung
+HAAR_ANZAHL = 130                               # feine Einzelhaare am Umriss
+MAX_TEILE = 16
+
+
+def straehne_netz(P, NR, W, TH):
+    """Geschlossene Strähne/Büschel: dreikantiger Querschnitt (Breite quer, Mittelgrat oben), letzte Station = Spitze."""
+    n = len(P)
+    T = np.gradient(P, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True) + 1e-12
+    nr = NR.mean(0) if len(NR) > 2 else NR[0]
+    N = np.zeros_like(P); N[0] = NR[min(1, n - 1)] * 0.5 + nr * 0.5
+    for i in range(n):
+        v = (N[i - 1] if i else N[0]) * 0.8 + NR[i] * 0.2 if i else N[0]
+        v = v - (v @ T[i]) * T[i]; N[i] = v / (np.linalg.norm(v) + 1e-12)
+    S = np.cross(T, N)
+    V = []
+    for i in range(n - 1):
+        c = P[i]; V += [c + S[i] * W[i] / 2 - N[i] * TH[i] / 3, c - S[i] * W[i] / 2 - N[i] * TH[i] / 3, c + N[i] * TH[i] * 2 / 3]
+    V.append(P[-1]); V = np.array(V); tip = len(V) - 1
+    F = [(0, 2, 1)]
+    for i in range(n - 2):
+        a, b = 3 * i, 3 * (i + 1)
+        for j in range(3):
+            j1 = (j + 1) % 3
+            F += [(a + j, a + j1, b + j1), (a + j, b + j1, b + j)]
+    a = 3 * (n - 2)
+    for j in range(3): F.append((a + j, a + (j + 1) % 3, tip))
+    return V, np.array(F)
+
+
+def drehe(v, n, a):
+    """v um die Achse n (Einheitsvektor) um a (rad) drehen."""
+    c, s_ = np.cos(a), np.sin(a)
+    return v * c + np.cross(n, v) * s_ + n * (n @ v) * (1 - c)
+
+
+def fluss(p, n):
+    """Wuchsrichtung des Fells (Tangente): vom Hals nach außen und unten, weich verrauscht."""
+    rad = norm(np.array([p[0], p[1] - hals_achse_y(p[2]), 0.0]))
+    w = np.array([rauschen3(p[None], 41 + k, 0.05)[0] for k in range(3)])
+    v = rad + np.array([0.0, 0.0, -0.9]) + 0.35 * w
+    v = v - n * (v @ n)
+    return norm(v)
+
+
+def bahn(haut, q0, Lmax, dreh, kruemm, ds=0.0015, seit=0.0, vz=1.0):
+    """Fußpunkte entlang der Haut in Wuchsrichtung (gedreht, gebogen). Rückgabe Punkte, Normalen, Bogenlänge.
+    seit: Anteil seitlicher Richtung (am Schildrand läuft das Fell am Rand entlang statt darauf zu), vz: Seite."""
+    h, n, q = haut.naechst(q0); p = q0 - h * n
+    pts = [p]; nrm = [n]; d = None; s = 0.0
+    while s < Lmax - 1e-9:
+        f = fluss(p, n)
+        if seit > 0:
+            sv = np.array([vz, 0.0, -0.15]); sv = norm(sv - n * (sv @ n)); f = norm(f * (1 - seit) + sv * seit)
+        f = drehe(f, n, dreh + kruemm * s / Lmax)
+        d = f if d is None else d * 0.6 + f * 0.4
+        d = norm(d - n * (d @ n))
+        r = p + d * ds
+        h, n2, q = haut.naechst(r); r = r - h * n2
+        pts.append(r); nrm.append(n2); p, n = r, n2; s += ds
+    pts = np.array(pts); bog = np.r_[0, np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))]
+    return pts, np.array(nrm), bog
+
+
+def entlang(bog, A, s):
+    return np.array([np.interp(s, bog, A[:, c]) for c in range(A.shape[1])]).T
+
+
+def kragen_bueschel(K, budget, seed=91, nur=None, unterfell_netz=None):
+    """Deckhaar aus vielen dreikantigen, spitz zulaufenden Büscheln, dachziegelartig vom Hals nach außen und unten.
+    Rückgabe: Liste (V, F, Farben je Punkt (RGB-Faktor), Info) und Liste der Spitzen-Daten für die Einzelhaare."""
+    haut = K.haut; rr = np.random.default_rng(seed)
+    S = haut.P
+    m_a, m_v, m_i = K.region_teile(S)
+    ok = (m_a > 0.016) & (m_v > 0.004) & (m_i > 0.0015)
+    ok &= (riemen_abstand(S) > RIEMEN_HALB + 0.002) & (K.riemen_d(S) > 0.0045)
+    ok &= S[:, 0] > -0.145                                                   # unter dem Schulterstück verdeckt
+    if K.schild is not None:                                                 # kein Platz zwischen Haut und Schild
+        hinten = (S[:, 1] > 0.0) & (S[:, 2] < 1.53)
+        ds = np.full(len(S), 1.0); ds[hinten] = K.schild.naechst(S[hinten], bis=0.04)[0]
+        ok &= ds > SCHILD_ABSTAND + 0.007 * smoothstep(-0.05, -0.11, S[:, 0]) + 0.002
+    if nur is not None: ok &= nur(S)
+    kand = np.nonzero(ok)[0]; rr.shuffle(kand)
+    from scipy.spatial import cKDTree
+    # Ansatzabstand nach Büschellänge: kurze Büschel (am Hals) dichter, damit die Deckung überall etwa gleich ist
+    rho_k, phi_k = kragen_polar(S[kand, 0], S[kand, 1], S[kand, 2])
+    L_k = np.interp(rho_k - K.rho_neck(phi_k), [0, 0.015, 0.04, 0.07], [0.016, 0.021, 0.033, 0.040])
+    r_k = np.sqrt(L_k / 0.033) * np.interp(m_i[kand], [0.0015, 0.010], [0.75, 1.0])   # erste Reihen am Hals dichter
+    abst = BUESCHEL_ABSTAND
+    for runde in range(3):
+        gewaehlt = []; radius = []; baum = None; neu = []; neu_r = []
+        for j, rk in zip(kand, r_k * abst):
+            p = S[j]
+            if neu and np.any(np.linalg.norm(np.array(neu) - p, axis=1) < np.minimum(rk, np.array(neu_r))): continue
+            if baum is not None:
+                idx = baum.query_ball_point(p, rk)
+                if idx: continue
+            gewaehlt.append(p); radius.append(rk); neu.append(p); neu_r.append(rk)
+            if len(neu) >= 200: baum = cKDTree(np.array(gewaehlt)); neu = []; neu_r = []
+        geschaetzt = len(gewaehlt) * 12.6
+        if geschaetzt <= budget * 1.02 or runde == 2: break
+        abst *= np.sqrt(geschaetzt / budget) * 1.01
+        print('  (Ansatzabstand für das Budget auf %.2f mm erhöht)' % (abst * 1000))
+    print('  %d Büschelansätze (Abstand %.1f mm bei 33 mm Länge)' % (len(gewaehlt), abst * 1000))
+
+    # Oberseite des Unterfells (Höhe über der Haut): die Büschel liegen darauf und tauchen nicht hinein
+    uf_baum = None
+    if unterfell_netz is not None:
+        Vu, Tu = unterfell_netz
+        A, B, Cc = Vu[Tu[:, 0]], Vu[Tu[:, 1]], Vu[Tu[:, 2]]
+        Lmax = np.maximum(np.maximum(np.linalg.norm(B - A, axis=1), np.linalg.norm(Cc - B, axis=1)), np.linalg.norm(A - Cc, axis=1))
+        nsub = np.clip(np.ceil(Lmax / 0.0012).astype(int), 1, 16); Pu = []
+        for m in np.unique(nsub):
+            idx = np.nonzero(nsub == m)[0]
+            for u in range(m + 1):
+                for v in range(m + 1 - u):
+                    w = 1 - u / m - v / m; Pu.append(A[idx] * w + B[idx] * (u / m) + Cc[idx] * (v / m))
+        Pu = np.vstack(Pu); uf_h, uf_n, _q = haut.naechst(Pu, bis=0.02)
+        uf_baum = cKDTree(Pu - uf_h[:, None] * uf_n)                        # über die Fußpunkte auf der Haut suchen
+    def uf_hoehe(F):
+        if uf_baum is None: return np.zeros(len(F))
+        out = np.zeros(len(F))
+        for k, nb in enumerate(uf_baum.query_ball_point(F, 0.0018)):
+            if nb: out[k] = max(0.0, float(uf_h[nb].max()))
+        return out
+
+    def pruefe(V, tip_grenze):
+        d = haut.naechst(V)[0]
+        g = K.schnitt_g(V[:, 0], V[:, 1], V[:, 2], d)
+        if not (g[:3] < 0).all() or not (g[3:] + 0.0004 < 0).all(): return False
+        unten = np.r_[[3 * i + k for i in range(1, (len(V) - 1) // 3) for k in (0, 1)], len(V) - 1]
+        if (d[unten] < 0.0002).any(): return False
+        a, v, i = K.region_teile(V[3:])
+        if (v < -0.001).any() or (i < -0.001).any(): return False
+        return a[-1] > tip_grenze
+
+    def ton(p):
+        """weicher Farbton über den Kragen: neutral, rötlich, gräulich (2–3 Brauntöne)."""
+        wB = smoothstep(-0.2, 0.6, float(rauschen3(p[None], 46, 0.05)[0]))
+        wC = 0.7 * smoothstep(-0.1, 0.7, float(rauschen3(p[None], 47, 0.04)[0]))
+        c = np.array([1.0, 1.0, 1.0]) * (1 - wB) + np.array([1.0, 0.84, 0.68]) * 0.95 * wB
+        return c * (1 - wC) + np.array([0.80, 0.79, 0.78]) * 0.85 * wC
+
+    aus = []; spitzen = []; dreiecke = 0; verworfen = 0
+    for i, p in enumerate(gewaehlt):
+        rho, phi = kragen_polar(p[0], p[1], p[2]); ap = abs(phi)
+        nahh = rho - float(K.rho_neck(phi)); rue = bool(K.ruecken(p[None])[0])
+        L = float(np.interp(nahh, [0, 0.015, 0.04, 0.07], [0.016, 0.021, 0.033, 0.040])) * rr.uniform(0.8, 1.25)
+        tan_a = float(np.interp(nahh, [0, 0.03, 0.06], [0.11, 0.15, 0.21])) * (0.9 + 0.1 * float(rauschen3(p[None], 45, 0.06)[0])) * rr.uniform(0.95, 1.05)
+        if rue: L *= 0.9; tan_a *= 0.6
+        if ap < 45: tan_a *= 0.75
+        W0 = rr.uniform(0.0032, 0.0050) * (0.85 + 0.15 * min(1.0, L / 0.035))
+        # Drehung und Biegung: weiches Feld (benachbarte Büschel laufen ähnlich, wie bei echtem Pelz) plus eigener Anteil
+        dreh = np.radians(10 * float(rauschen3(p[None], 48, 0.03)[0]) + rr.uniform(-6, 6))
+        kruemm = np.radians(14 * float(rauschen3(p[None], 49, 0.035)[0]) + rr.uniform(-10, 10))
+        _ra, _rv, _ri = K.region_teile(p[None])                              # am Hals und vorn: Ansatz dicht an der Haut
+        h0 = float(np.interp(min(float(_ri[0]), float(_rv[0]) - 0.0025), [0.0015, 0.009], [-0.0009, 0.0016]))
+        roll = np.radians(rr.uniform(-12, 12)); lift = rr.uniform(0.01, 0.05)
+        grenze = -0.004 - 0.004 * (0.5 + 0.5 * float(rauschen3(p[None], 44, 0.02)[0]))   # Umriss 4–8 mm vor dem alten Rand
+        # am Schildrand (Rücken): flach anliegend und am Rand entlang, damit das Fell über dem Schild geschlossen bleibt
+        ds_r = float(K.schild.naechst(p[None], bis=0.04)[0][0]) if (K.schild is not None and p[1] > 0 and p[2] < 1.53) else 1.0
+        flach = float(smoothstep(0.022, 0.012, ds_r)) if rue else 0.0
+        if flach > 0:
+            tan_a *= 1 - 0.85 * flach; h0 = h0 * (1 - flach) + 0.0008 * flach; L *= 1 - 0.3 * flach
+        vz = float(np.sign(p[0])) if abs(p[0]) > 0.012 else float(rr.choice([-1.0, 1.0]))
+        pts, nrm, bog = bahn(haut, p, L, dreh, kruemm, seit=0.85 * flach, vz=vz)
+        zufall = rr.uniform(0.92, 1.0); fertig = None
+        for sl, sa in ((1, 1), (1, 0.65), (0.85, 0.65), (0.72, 0.5), (0.6, 0.4), (0.5, 0.35), (0.42, 0.3)):
+            Lk = min(L * sl * (zufall if sl < 1 else 1.0), bog[-1])
+            if Lk < 0.010: break
+            t = np.array([0, 0.36, 0.7, 1.0]) if Lk >= 0.030 else np.array([0, 0.5, 1.0])
+            sk = t * Lk
+            foot = entlang(bog, pts, sk); nn = entlang(bog, nrm, sk); nn /= np.linalg.norm(nn, axis=1, keepdims=True)
+            W = W0 * np.minimum(1.0, 0.35 + 2.2 * t) * (1 - t) ** 0.5; TH = np.maximum(W * (0.32 - 0.07 * flach), 0.0003)   # schmaler Ansatz, spitz
+            hh = h0 + tan_a * sa * sk + lift * Lk * t ** 3
+            hh[1:] = np.maximum(hh[1:], TH[1:] / 3 + 0.0004)                  # Ansatz darf in der Haut stecken, der Rest nicht
+            hh[1:] = np.maximum(hh[1:], uf_hoehe(foot[1:]) + TH[1:] / 3 + 0.0003)   # über dem Unterfell
+            C = foot + nn * hh[:, None]
+            Tg = np.gradient(C, axis=0); Tg /= np.linalg.norm(Tg, axis=1, keepdims=True)
+            NR = np.array([drehe(nn[k], Tg[k], roll) for k in range(len(t))])
+            V, F = straehne_netz(C, NR, W, TH)
+            if pruefe(V, grenze): fertig = (V, F, t, C, Tg, W, Lk, hh); break
+        if fertig is None: verworfen += 1; continue
+        V, F, t, C, Tg, W, Lk, hh = fertig
+        basis = 0.88 * rr.uniform(0.88, 1.12) * ton(p)            # je Büschel ±12 % Helligkeit
+        f = 0.30 + 0.70 * t ** 1.3
+        col = np.r_[np.repeat(f[:-1], 3), f[-1:]][:, None] * basis[None, :]
+        aus.append((V, F, np.clip(col, 0, 1), 'b'))
+        spitzen.append((p, C, Tg, hh, Lk, basis, float(K.region_teile(C[-1:])[0][0]), float(_ri[0])))
+        dreiecke += len(F)
+        if dreiecke > budget: print('  Budget erreicht nach %d Ansätzen' % (i + 1)); break
+    print('  %d Büschel, %d Dreiecke (%d verworfen)' % (len(aus), dreiecke, verworfen))
+    return aus, spitzen
+
+
+def feine_haare(K, spitzen, anzahl, seed=93):
+    """Einzelhaare am Umriss: kommen unter einem Randbüschel hervor und stehen 6–16 mm über, Farbe wie die Umgebung."""
+    haut = K.haut; rr = np.random.default_rng(seed)
+    rand = [s for s in spitzen if s[6] < 0.006]                            # Außenrand
+    rr.shuffle(rand); gew = []; aus = []
+    for (p, C, Tg, hh, Lk, basis, m, mi) in rand:
+        if len(aus) >= anzahl: break
+        if gew and np.min(np.linalg.norm(np.array(gew) - C[-1], axis=1)) < 0.005: continue
+        n0 = haut.naechst(C[-1])[1]
+        start = C[len(C) // 2] - n0 * 0.0004
+        d0 = drehe(norm(C[-1] - C[len(C) // 2]), n0, np.radians(rr.uniform(-25, 25)))
+        L = np.linalg.norm(C[-1] - start) + rr.uniform(0.006, 0.016)
+        k = 5; t = np.linspace(0, 1, k)
+        P = []; NR = []
+        for tt in t:
+            q = start + d0 * L * tt
+            h, n, _ = haut.naechst(q); q = q - h * n
+            hoehe = hh[len(hh) // 2] - 0.0004 + (rr.uniform(0.0005, 0.0025) + 0.0) * tt ** 2 + max(0.0, h) * 0.0
+            P.append(q + n * max(hoehe, 0.0012)); NR.append(n)
+        P = np.array(P); NR = np.array(NR)
+        W = 0.00055 * (1 - 0.6 * t); TH = 0.00040 * (1 - 0.6 * t)
+        V, F = straehne_netz(P, NR, W, TH)
+        d = haut.naechst(V)[0]
+        if (K.schnitt_g(V[:, 0], V[:, 1], V[:, 2], d) + 0.0004 >= 0).any() or (d < 0.0002).any(): continue
+        a, v, i = K.region_teile(V)
+        if (v < 0).any() or (i < 0).any() or a[-1] < -0.012: continue
+        f = 0.55 + 0.38 * t
+        col = np.r_[np.repeat(f[:-1], 3), f[-1:]][:, None] * basis[None, :]
+        aus.append((V, F, np.clip(col, 0, 1), 'h')); gew.append(C[-1])
+    print('  %d feine Einzelhaare am Umriss' % len(aus))
+    return aus
+
+
+def schalen_konflikte(netze, eps=0.02, block=4000):
+    """Paare von Schalen, deren Dreiecke sich schneiden oder fast berühren (exakter Kanten-Dreieck-Test, mit Toleranz)."""
+    from scipy.spatial import cKDTree
+    lo = np.array([V.min(0) for V, F, c, k in netze]) - 0.0002; hi = np.array([V.max(0) for V, F, c, k in netze]) + 0.0002
+    mid = (lo + hi) / 2; r = np.linalg.norm(hi - lo, axis=1) / 2
+    pr = cKDTree(mid).query_pairs(2 * r.max(), output_type='ndarray')
+    if not len(pr): return []
+    i, j = pr[:, 0], pr[:, 1]
+    k = np.all((lo[i] <= hi[j]) & (lo[j] <= hi[i]), axis=1); i, j = i[k], j[k]
+    TR = [V[F] for V, F, c, k in netze]
+    def seg_tri(P0, P1, A, B, C):
+        d = P1 - P0; e1 = B - A; e2 = C - A
+        h = np.cross(d, e2); det = (e1 * h).sum(-1)
+        par = np.abs(det) < 1e-20; f = 1.0 / np.where(par, 1.0, det)
+        s = P0 - A; u = f * (s * h).sum(-1)
+        q = np.cross(s, e1); v = f * (d * q).sum(-1); t = f * (e2 * q).sum(-1)
+        return ~par & (u >= -eps) & (v >= -eps) & (u + v <= 1 + eps) & (t >= -eps) & (t <= 1 + eps)
+    konf = []
+    for b0 in range(0, len(i), block):
+        ii, jj = i[b0:b0 + block], j[b0:b0 + block]
+        A = []; B = []; wer = []
+        for x, (a, b) in enumerate(zip(ii, jj)):
+            ta, tb = TR[a], TR[b]
+            A.append(np.repeat(ta, len(tb), axis=0)); B.append(np.tile(tb, (len(ta), 1, 1))); wer.append(np.full(len(ta) * len(tb), x))
+        A = np.concatenate(A); B = np.concatenate(B); wer = np.concatenate(wer)
+        k = np.all((A.min(1) <= B.max(1) + 1e-4) & (B.min(1) <= A.max(1) + 1e-4), axis=1)
+        A, B, wer = A[k], B[k], wer[k]
+        hit = np.zeros(len(A), bool)
+        for e in range(3):
+            hit |= seg_tri(A[:, e], A[:, (e + 1) % 3], B[:, 0], B[:, 1], B[:, 2])
+            hit |= seg_tri(B[:, e], B[:, (e + 1) % 3], A[:, 0], A[:, 1], A[:, 2])
+        for x in np.unique(wer[hit]): konf.append((int(ii[x]), int(jj[x])))
+    return konf
+
+
+def schalen_teile(netze, max_teile=MAX_TEILE):
+    """Schalen, die sich schneiden, kommen in verschiedene Teile (Sculta lässt in einem Teil keine überlappenden Schalen zu)."""
+    konf = schalen_konflikte(netze)
+    nachbarn = [set() for _ in netze]
+    for a, b in konf: nachbarn[a].add(b); nachbarn[b].add(a)
+    farbe = -np.ones(len(netze), int)
+    for i in sorted(range(len(netze)), key=lambda i: -len(nachbarn[i])):
+        belegt = {farbe[j] for j in nachbarn[i]}
+        c = 0
+        while c in belegt: c += 1
+        farbe[i] = c
+    weg = farbe >= max_teile
+    print('  %d Überschneidungen, Schalen auf %d Teile verteilt (%d ohne Platz weggelassen)' % (len(konf), min(farbe.max() + 1, max_teile), weg.sum()))
+    return farbe
 
 
 def kragen():
     print('Fellkragen …')
-    K = Kragen(); haut = K.haut; rr = np.random.default_rng(91)
-    h = 0.0012
-    FB = Feld(*KRAGEN_BOX, h); FD = Feld(*KRAGEN_BOX, h); FH = Feld(*KRAGEN_BOX, h)
-    # Abstand zur Haut auf dem Raster
-    D = np.zeros(FB.F.shape, np.float32)
-    for z0 in range(0, FB.n[2], 16):
-        i0 = np.array([0, 0, z0]); i1 = np.array([FB.n[0], FB.n[1], min(FB.n[2], z0 + 16)])
-        X, Y, Z = FB.koord(i0, i1)
-        P = np.stack([X, Y, Z], -1).reshape(-1, 3)
-        D[:, :, z0:i1[2]] = haut.naechst(P, bis=0.025)[0].reshape(X.shape)
-    # Unterfell (dunkel, am Rand auslaufend): Schultern dicker, am Rücken unter dem Schild flach, am Hals dünn
-    for z0 in range(0, FB.n[2], 16):
-        i0 = np.array([0, 0, z0]); i1 = np.array([FB.n[0], FB.n[1], min(FB.n[2], z0 + 16)])
-        X, Y, Z = FB.koord(i0, i1); P = np.stack([X, Y, Z], -1)
-        d = D[:, :, z0:i1[2]]
-        rho, phi = kragen_polar(X, Y, Z)
-        # Strich: Rillen entlang der Wuchsrichtung (vom Hals weg), Abstand etwa 3,2° um die Halsachse, verrauscht
-        rid = 0.5 + 0.5 * np.cos(np.radians(phi) / np.radians(3.2) * 2 * np.pi + 2.4 * rauschen3(P, 11, 0.022))
-        rid = rid ** 1.5
-        m = K.region(P, rau=0.0025) + 0.007 * (rid - 0.45)                 # Rand in Zotteln ausgefranst
-        nah = 1 - smoothstep(0.015, 0.045, rho - K.rho_neck(phi))
-        dicke = np.where(K.ruecken(P), 0.0035, 0.0068 - 0.0026 * nah)
-        dicke = dicke * (0.52 + 0.48 * rid) * (0.85 + 0.3 * rauschen3(P, 12, 0.012))
-        t = np.where(m > 0, np.maximum(dicke * smoothstep(0.0, 0.010, m), 0.0018), -0.004)   # stumpfer Rand (keine Schneide)
-        sd = smax(d - t, -(d + 0.002), 0.001)
-        FD.smin(i0, i1, sd.astype(np.float32), 0.001)
-    # Büschel
-    S = haut.P
-    kand = np.nonzero((K.region(S) > 0.0005) & (riemen_abstand(S) > RIEMEN_HALB + 0.003))[0]
-    rr.shuffle(kand)
+    K = Kragen()
+    cache = os.path.join(TMP, 'unterfell.npz')
+    if os.environ.get('UNTERFELL_NEU') != '1' and os.path.exists(cache) and str(np.load(cache)['kenn']) == kenn_koerper() + UNTERFELL_VERSION:
+        z = np.load(cache); VD, TD = z['V'], z['T']; print('  Unterfell aus dem Zwischenspeicher')
+    else:
+        VD, TD = unterfell(K)
+    teile = frei_schieben([('rumpf_fell_dunkel', VD, TD, material('fell_unterfell', UNTERFELL_FARBE, 0.88))], K)
+    n0, VD, TD, m0 = teile[0]
+    probe = os.environ.get('KRAGEN_PROBE')
+    nur = (lambda S: S[:, 0] > 0.05) if probe == 'links' else None
+    bue, spitzen = kragen_bueschel(K, KRAGEN_BUDGET - len(TD) - HAAR_ANZAHL * 16 - 200, nur=nur, unterfell_netz=(VD, TD))
+    haare = feine_haare(K, spitzen, HAAR_ANZAHL if probe is None else HAAR_ANZAHL // 3)
+    netze = bue + haare
+    farbe = schalen_teile(netze)
+    mat = material('fell_haar', BUESCHEL_FARBE, 0.8)
+    aus = [(n0, VD, TD, m0)]; PUNKTFARBEN.clear()
+    hv = K.haut.naechst(VD, bis=0.02)[0]                                    # Kämme heller, Rillen dunkler
+    PUNKTFARBEN[n0] = np.clip(((0.55 + 0.45 * np.clip(hv / 0.004, 0, 1)) * (0.9 + 0.1 * rauschen3(VD, 31, 0.03)))[:, None] * np.ones(3), 0, 1)
+    for c in range(min(farbe.max() + 1, MAX_TEILE)):
+        Vs, Ts, Cs, off = [], [], [], 0
+        for i in np.nonzero(farbe == c)[0]:
+            V, T, col, _k = netze[i]
+            Vs.append(V); Ts.append(T + off); Cs.append(col); off += len(V)
+        name = 'rumpf_fell' if c == 0 else 'rumpf_fell_%d' % (c + 1)
+        aus.append((name, np.vstack(Vs), np.vstack(Ts), mat))
+        PUNKTFARBEN[name] = np.vstack(Cs)
+    np.savez(os.path.join(TMP, 'punktfarben_kragen.npz'), **PUNKTFARBEN)
+    print('  Kragen gesamt: %d Dreiecke' % sum(len(t[2]) for t in aus))
+    return aus
+
+
+PUNKTFARBEN = {}
+
+
+def punktfarben_setzen(glb, farben, teile):
+    """COLOR_0 (linear, FLOAT VEC3) in die GLB schreiben: je Teil über den nächsten Eingabepunkt (Sculta-Koordinaten)."""
+    import json, struct
     from scipy.spatial import cKDTree
-    abst = 0.0105; gewaehlt = []
-    baum = None; neu_seit = []
-    for j in kand:
-        p = S[j]
-        if neu_seit and np.min(np.linalg.norm(np.array(neu_seit) - p, axis=1)) < abst: continue
-        if baum is not None and baum.query(p)[0] < abst: continue
-        gewaehlt.append(p); neu_seit.append(p)
-        if len(neu_seit) >= 150: baum = cKDTree(np.array(gewaehlt)); neu_seit = []
-    wurzeln = gewaehlt
-    print('  %d Büschel' % len(wurzeln))
-    def richtung_fn(st, schwer):
-        def f(p, n, s):
-            rad = norm(np.array([p[0], p[1] - hals_achse_y(p[2]), 0.0]))
-            v = rad * 1.0 + np.array([0, 0, -1.0]) * (0.8 + schwer * s * 30)
-            vt = v - n * (v @ n) * (1 if s < 0.012 else 0.6); quer = np.cross(n, norm(vt))
-            return norm(vt) + quer * 0.5 * rauschen(st, s * 40)
-        return f
-    def vor_riemen(pp, s):
-        return riemen_abstand(pp) < RIEMEN_HALB + 0.004 and haut.naechst(pp)[0] < RIEMEN_FREI + 0.003
-    zahl = [0, 0, 0]
-    for i, p in enumerate(wurzeln):
-        hh, n, q = haut.naechst(p)
-        rho, phi = kragen_polar(p[0], p[1], p[2])
-        ruecken = bool(K.ruecken(p[None])[0]); nah = rho - float(K.rho_neck(phi)) < 0.035
-        if ruecken:
-            L, lift, nsub, b, dk, sp = rr.uniform(0.018, 0.028), 0.05, rr.integers(2, 4), 0.0032, 0.0018, 0.0042
-        elif nah:
-            L, lift, nsub, b, dk, sp = rr.uniform(0.022, 0.034), rr.uniform(0.07, 0.12), rr.integers(2, 4), 0.0030, 0.0022, 0.0040
-        else:
-            L, lift, nsub, b, dk, sp = rr.uniform(0.036, 0.064), rr.uniform(0.20, 0.36), rr.integers(3, 5), 0.0031, 0.0028, 0.0055
-        r = rr.uniform(); ziel = FB if r < 0.66 else FD
-        zahl[0 if ziel is FB else 1] += 1
-        seite = norm(np.cross(n, [0, 0, 1])) if abs(n[2]) < 0.9 else np.array([1.0, 0, 0])
-        # Leitlinie des Büschels, die Strähnen laufen von gespreizten Wurzeln zur gemeinsamen Spitze
-        lead = wachse_f(haut, q, richtung_fn(1000 + i * 7, 0.0 if ruecken else 0.6), L, lambda pp, s, lift=lift: 0.0018 + s * lift,
-                        vor_riemen, ds=0.0016, wurzeltiefe=-0.0008, max_frei=lambda s: 0.002 + s * 0.2)
-        if len(lead) < 5: continue
-        lead = np.array(lead); nl = len(lead)
-        for k in range(nsub):
-            st = 1000 + i * 7 + k
-            u = (k - (nsub - 1) / 2) / max(1, (nsub - 1) / 2) * sp * rr.uniform(0.7, 1.1) + rr.uniform(-0.0008, 0.0008)
-            off0 = seite * u + np.cross(n, seite) * rr.uniform(-0.0016, 0.0016)
-            ende = int(nl * rr.uniform(0.72, 1.0)) if k != nsub // 2 else nl          # manche Strähnen enden früher: ausgefranste Spitze
-            pts = []
-            for j in range(max(5, ende)):
-                w = (1 - j / (nl - 1)) ** 0.85
-                pp = lead[j] + off0 * w + seite * 0.0012 * rauschen(st, j * 0.35) * (1 - w)
-                hh2, n2, _ = haut.naechst(pp)
-                if hh2 < 0.0010 and j > 1: pp = pp + n2 * (0.0010 - hh2)
-                pts.append(pp)
-            bk = b * rr.uniform(0.8, 1.2); dkk = dk * rr.uniform(0.85, 1.15)
-            strang_sdf(ziel, pts, bk, dkk, k=0.0010, abst=0.0016, wurzel=0.85, spitze=0.06, spitz_aus=0.35, fl=haut,
-                       dicke_spitze=0.5)
-            if k == 0 and not ruecken and rr.uniform() < 0.45 and len(pts) > 8:      # helle Grannen obenauf
-                j0 = len(pts) // 3; P2 = [pp + haut.naechst(pp)[1] * dkk * 0.75 for pp in pts[j0:]]
-                strang_sdf(FH, P2, bk * 0.38, dkk * 0.5, k=0.0003, abst=0.0016, wurzel=0.6, spitze=0.08, spitz_aus=0.4, fl=haut)
-                zahl[2] += 1
-    print('  Büschel (mittel/dunkel) und Grannen: %s' % zahl)
-    # gemeinsamer Schnitt
-    for FF in (FB, FD, FH):
-        for z0 in range(0, FF.n[2], 16):
-            i0 = np.array([0, 0, z0]); i1 = np.array([FF.n[0], FF.n[1], min(FF.n[2], z0 + 16)])
-            X, Y, Z = FF.koord(i0, i1)
-            sl = tuple(slice(i0[q], i1[q]) for q in range(3))
-            FF.F[sl] = smax(FF.F[sl], K.schnitt_g(X, Y, Z, D[sl]).astype(np.float32), 0.0008).astype(np.float32)
-    FB.blur = FH.blur = 0.7; FD.blur = 0.9
-    VB, TB = masse(FB, 'fell', 5000, min_dreiecke=150)
-    VD, TD = masse(FD, 'fell_d', 4600, min_dreiecke=300)
-    VH, TH = masse(FH, 'fell_h', 2200, min_dreiecke=60)
-    return [('rumpf_fell', VB, TB, material('fell_haar_mittel', (0.150, 0.100, 0.062), 0.85)),
-            ('rumpf_fell_dunkel', VD, TD, material('fell_haar_dunkel', (0.085, 0.058, 0.038), 0.85)),
-            ('rumpf_fell_hell', VH, TH, material('fell_haar_hell', (0.255, 0.185, 0.118), 0.85))]
+    b = open(glb, 'rb').read()
+    ln = struct.unpack_from('<I', b, 12)[0]; js = json.loads(b[20:20 + ln])
+    off = 20 + ln; ln2 = struct.unpack_from('<I', b, off)[0]; binb = bytearray(b[off + 8: off + 8 + ln2])
+    eingabe = {n: V for n, V, T, m in teile}
+    for node in js['nodes']:
+        n = node.get('name')
+        if 'mesh' not in node or n not in farben: continue
+        tr = np.array(node.get('translation', [0, 0, 0]))
+        baum = cKDTree(np.c_[eingabe[n][:, 0], eingabe[n][:, 2], -eingabe[n][:, 1]])   # Sculta -> GLB
+        for prim in js['meshes'][node['mesh']]['primitives']:
+            acc = js['accessors'][prim['attributes']['POSITION']]; bv = js['bufferViews'][acc['bufferView']]
+            st = bv.get('byteOffset', 0) + acc.get('byteOffset', 0)
+            P = np.frombuffer(bytes(binb[st: st + acc['count'] * 12]), np.float32).reshape(-1, 3).astype(float) + tr
+            d, j = baum.query(P)
+            if d.max() > 1e-4: print('  Warnung: Punktfarben %s, Abstand bis %.2g' % (n, d.max()))
+            C = np.asarray(farben[n], np.float32)[j]
+            while len(binb) % 4: binb.append(0)
+            js['bufferViews'].append({'buffer': 0, 'byteOffset': len(binb), 'byteLength': C.nbytes})
+            binb += C.tobytes()
+            js['accessors'].append({'bufferView': len(js['bufferViews']) - 1, 'componentType': 5126, 'count': len(C), 'type': 'VEC3',
+                                    'min': C.min(0).tolist(), 'max': C.max(0).tolist()})
+            prim['attributes']['COLOR_0'] = len(js['accessors']) - 1
+    while len(binb) % 4: binb.append(0)
+    js['buffers'][0]['byteLength'] = len(binb)
+    jb = json.dumps(js, separators=(',', ':')).encode()
+    while len(jb) % 4: jb += b' '
+    aus = struct.pack('<III', 0x46546C67, 2, 12 + 8 + len(jb) + 8 + len(binb)) + struct.pack('<II', len(jb), 0x4E4F534A) + jb \
+          + struct.pack('<II', len(binb), 0x004E4942) + bytes(binb)
+    tmp = glb + '.tmp'; open(tmp, 'wb').write(aus); os.replace(tmp, glb)
 
 
 # ================================================================== Farben (werden beim Schreiben gesetzt, ohne Neuberechnung)
@@ -1030,9 +1394,6 @@ FARBEN = {
     'kopf_haar_stoppeln': material('haar_stoppeln', (0.03, 0.028, 0.026), 0.6),
     'kopf_brauen': material('borsten', (0.035, 0.031, 0.028), 0.6),
     'kiefer_borsten': material('borsten', (0.035, 0.031, 0.028), 0.6),
-    'rumpf_fell': material('fell_haar_mittel', (0.20, 0.135, 0.082), 0.85),
-    'rumpf_fell_dunkel': material('fell_haar_dunkel', (0.105, 0.072, 0.047), 0.88),
-    'rumpf_fell_hell': material('fell_haar_hell', (0.33, 0.245, 0.16), 0.82),
 }
 
 
@@ -1051,11 +1412,25 @@ def zwischen_laden(name):
 
 if __name__ == '__main__':
     wahl = sys.argv[1:] or ['haar', 'borsten', 'kragen']
+    if wahl[0] == 'neu_reduzieren':              # z. B. neu_reduzieren kragen rumpf_fell fell 5000 (aus __pycache__/<roh>_roh.obj)
+        _, gruppe, teil, roh, f = wahl
+        V, T = obj_lesen(os.path.join(TMP, roh + '_roh.obj')); V, T = dezimieren(roh, V, T, int(f))
+        zwischen_speichern(gruppe, [(n, V, T, m) if n == teil else (n, V0, T0, m) for n, V0, T0, m in zwischen_laden(gruppe)])
+        wahl = []
+    elif wahl[0] == 'schreiben':
+        wahl = []
+    elif wahl[0] == 'frei_schieben':             # Kragen nachträglich von Riemen/Schild lösen (ohne Neubau)
+        zwischen_speichern('kragen', frei_schieben(zwischen_laden('kragen'))); wahl = []
     for w in wahl:
         teile = globals()[w]()
         zwischen_speichern(w, teile)
     alle = zwischen_laden('haar') + zwischen_laden('borsten') + zwischen_laden('kragen')
     alle = [(n, V, T, FARBEN.get(n, m)) for n, V, T, m in alle]
     schreiben('haare1', ['Grenzwacht – Ork-Späher: Kopfhaar (spärlich, schwarz, kurzer Zopf mit Schnur, Stoppeln),',
-                         'Borsten an Brauen und Kinn, zottiger Fellkragen (rumpf_fell*). Agent HAAR. Erzeugt mit haare_gen.py.',
+                         'Borsten an Brauen und Kinn, Fellkragen (rumpf_fell*: Unterfell, Deckhaarbüschel, Einzelhaare). Agent HAAR. Erzeugt mit haare_gen.py.',
+                         'Punktfarben (COLOR_0, dunkler Ansatz -> helle Spitze) setzt haare_gen.py nach dem Export in die GLB.',
                          'Körper: ' + os.path.basename(KOERPER) + ' (' + kenn_koerper() + ')'], alle)
+    pf = os.path.join(TMP, 'punktfarben_kragen.npz')
+    if os.path.exists(pf):
+        z = np.load(pf); punktfarben_setzen(os.path.join(HIER, 'haare1.glb'), {k: z[k] for k in z.files}, alle)
+        print('Punktfarben gesetzt:', ', '.join(z.files))
