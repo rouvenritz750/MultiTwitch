@@ -526,7 +526,9 @@ void main() {
 
 class Ring {
   // fest = Plätze am Anfang, die nicht umlaufen (Luftspuren im Sofortmodus)
-  constructor({ geo, max, felder, material, name, ordnung, fest = 0 }) {
+  // lebt = Feld mit der Lebensdauer: erloschene Plätze werden zuerst wieder benutzt, leere am Ende nicht gezeichnet (0 = strenger Umlauf)
+  constructor({ geo, max, felder, material, name, ordnung, fest = 0, lebt = 0 }) {
+    this.lebt = lebt; this.jetzt = 0; this.festEnde = -1;
     this.max = max + fest; this.fest = fest; this.festZahl = 0; this.breite = felder * 4; this.daten = new Float32Array(this.max * this.breite);
     this.puffer = new THREE.InstancedInterleavedBuffer(this.daten, this.breite, 1).setUsage(THREE.DynamicDrawUsage);
     const g = new THREE.InstancedBufferGeometry(); g.setIndex(geo.index); for (const k in geo.attributes) if (k !== 'uv') g.setAttribute(k, geo.attributes[k]);
@@ -539,11 +541,18 @@ class Ring {
   zurueck() { this.naechst = this.hoch = this.fest; this.ende = -1; this.gen++; this.von = 1e9; this.bis = -1; }
   // nächster Platz (überschreibt den ältesten); liefert den Index in `daten`
   platz(stirbt) {
-    const i = this.naechst; this.naechst = i + 1 === this.max ? (this.gen++, this.fest) : i + 1;
+    const i = this.lebt ? this.sucheFrei() : this.naechst; this.naechst = i + 1 === this.max ? (this.gen++, this.fest) : i + 1;
     if (i >= this.hoch) this.hoch = i + 1;
     if (stirbt > this.ende) this.ende = stirbt;
     this.netz.visible = true; this.geo.instanceCount = this.hoch;
     this.schmutzig(i); return i * this.breite;
+  }
+  tot(i) { const a = this.daten, o = i * this.breite; return a[o + 3] + a[o + this.lebt] <= this.jetzt; }
+  sucheFrei() { // erst erloschene Plätze, dann neue am Ende; ist alles voll, wie bisher der nächste im Umlauf
+    let i = this.naechst; if (i >= this.hoch && this.hoch > this.fest && this.tot(this.fest)) i = this.fest;
+    let j = i; const grenze = Math.min(this.hoch, i + 200); while (j < grenze && !this.tot(j)) j++;
+    if (j === grenze) j = this.hoch;
+    return j < this.max ? j : i;
   }
   schmutzig(i) { // nur der geänderte Bereich geht zur Grafikkarte
     if (i < this.von) this.von = i; if (i > this.bis) this.bis = i;
@@ -551,22 +560,24 @@ class Ring {
     if (l.length === 0) l.push(b); this.puffer.needsUpdate = true;
   }
   schluss(zeit) {
-    const an = this.ende > zeit;
+    const an = this.ende > zeit; this.jetzt = zeit;
     if (!an && this.hoch > this.fest) this.zurueck();
+    if (this.lebt) { while (this.hoch > this.fest && this.tot(this.hoch - 1)) this.hoch--; if (this.naechst > this.hoch) this.naechst = this.hoch; }
+    if (this.festZahl && this.festEnde >= 0 && this.festEnde <= zeit) { this.festZahl = 0; this.festEnde = -1; }
     // Bis zum ersten Zeichnen einmal leer mitlaufen lassen: Shader und Texturen sind dann schon beim Laden fertig, nicht beim ersten Treffer
     this.netz.visible = an || this.festZahl > 0 || !this.warm; this.geo.instanceCount = an ? this.hoch : Math.max(this.festZahl, this.warm ? 0 : 1);
   }
-  verschiebe(d) { const a = this.daten, n = this.hoch * this.breite; for (let i = 3; i < n; i += this.breite) a[i] -= d; this.ende -= d; if (this.hoch) { this.schmutzig(0); this.schmutzig(this.hoch - 1); } }
+  verschiebe(d) { const a = this.daten, n = this.hoch * this.breite; for (let i = 3; i < n; i += this.breite) a[i] -= d; this.ende -= d; this.jetzt -= d; if (this.festEnde >= 0) this.festEnde = Math.max(0, this.festEnde - d); if (this.hoch) { this.schmutzig(0); this.schmutzig(this.hoch - 1); } }
   lebend(zeit, l) { let n = 0; const a = this.daten; for (let i = 0; i < this.hoch * this.breite; i += this.breite) if (a[i + l] > 0 && zeit - a[i + 3] < a[i + l] && zeit >= a[i + 3]) n++; return n; }
-  leeren() { this.daten.fill(0); this.festZahl = 0; this.zurueck(); this.schluss(0); }
+  leeren() { this.daten.fill(0); this.festZahl = 0; this.festEnde = -1; this.zurueck(); this.schluss(0); }
 }
 
 /* ================= Hauptfunktion ================= */
 
 const STUFEN = {
-  niedrig: { menge: 0.45, weich: 500, glut: 400, brocken: 160, spur: 96, sofort: 120, boden: 10, scheine: 6, lichter: 0, kachel: 64, raster: 14 },
-  mittel: { menge: 0.75, weich: 1000, glut: 850, brocken: 350, spur: 192, sofort: 200, boden: 20, scheine: 12, lichter: 1, kachel: 128, raster: 20 },
-  hoch: { menge: 1, weich: 1500, glut: 1000, brocken: 500, spur: 256, sofort: 256, boden: 24, scheine: 16, lichter: 2, kachel: 128, raster: 24 },
+  niedrig: { menge: 0.45, weich: 500, glut: 400, brocken: 160, spur: 96, sofort: 120, boden: 10, scheine: 6, lichter: 0, kachel: 64, raster: 14, fein: 6 },
+  mittel: { menge: 0.75, weich: 1000, glut: 850, brocken: 350, spur: 192, sofort: 200, boden: 20, scheine: 12, lichter: 1, kachel: 128, raster: 20, fein: 8 },
+  hoch: { menge: 1, weich: 1500, glut: 1000, brocken: 500, spur: 256, sofort: 256, boden: 24, scheine: 16, lichter: 2, kachel: 128, raster: 24, fein: 8 },
 };
 const G = 4.9;               // Erdbeschleunigung in Einheiten/s² (1 Einheit = 2 m)
 const FEUER_MAX = 40, HAGEL_PLAETZE = 3;
@@ -610,18 +621,21 @@ export function erzeugeEffekte(szene, opt = {}) {
   const material = (vertexShader, fragmentShader, extra = {}) => new THREE.ShaderMaterial({
     uniforms: { ...THREE.UniformsUtils.clone(extra.lights ? THREE.UniformsUtils.merge([THREE.UniformsLib.lights, THREE.UniformsLib.fog]) : THREE.UniformsLib.fog), ...U },
     vertexShader, fragmentShader, fog: true, transparent: true, depthWrite: false, premultipliedAlpha: true, ...extra });
-  const quad = new THREE.PlaneGeometry(2, 2), band = new THREE.PlaneGeometry(1, 1, 8, 1), gitter = new THREE.PlaneGeometry(1, 1, Q.raster, Q.raster), kugel = new THREE.IcosahedronGeometry(1, stufeName === 'niedrig' ? 0 : 1);
+  const quad = new THREE.PlaneGeometry(2, 2), band = new THREE.PlaneGeometry(1, 1, 8, 1), gitter = new THREE.PlaneGeometry(1, 1, Q.raster, Q.raster), gitterKlein = new THREE.PlaneGeometry(1, 1, Q.fein, Q.fein), kugel = new THREE.IcosahedronGeometry(1, stufeName === 'niedrig' ? 0 : 1);
   { // Kugel mit weichen Normalen und gemeinsamen Punkten
     const p = kugel.attributes.position, karte = new Map(), pos = [], idx = [];
     for (let i = 0; i < p.count; i++) { const s = [p.getX(i), p.getY(i), p.getZ(i)].map(v => v.toFixed(4)).join(); let k = karte.get(s); if (k === undefined) { k = pos.length / 3; karte.set(s, k); pos.push(p.getX(i), p.getY(i), p.getZ(i)); } idx.push(k); }
     kugel.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); kugel.setAttribute('normal', new THREE.Float32BufferAttribute(pos, 3)); kugel.setIndex(idx);
   }
-  const boden = new Ring({ geo: gitter, max: Q.boden, fest: HAGEL_PLAETZE + Q.scheine, felder: 3, name: 'boden', ordnung: 20, material: material(V_BODEN, F_BODEN, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, side: THREE.DoubleSide }) });
-  const brocken = new Ring({ geo: kugel, max: Q.brocken, felder: 6, name: 'brocken', ordnung: 0, material: material(V_BROCKEN, F_BROCKEN, { lights: true, transparent: false, depthWrite: true, side: THREE.DoubleSide }) });
-  const weich = new Ring({ geo: quad, max: Q.weich, felder: 7, name: 'weich', ordnung: 21, material: material(V_PARTIKEL, F_WEICH, { lights: true, defines: { WEICH: 1, GROESSER: '0.25' } }) });
+  // Bodenzeichnung: große Zielkreise mit feinem Gitter, kleine Flecken (Lichtschein, Brandflecken, Staubschatten) mit grobem
+  const bodenMat = material(V_BODEN, F_BODEN, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, side: THREE.DoubleSide });
+  const boden = new Ring({ geo: gitter, max: 0, fest: HAGEL_PLAETZE, felder: 3, name: 'boden', ordnung: 20, material: bodenMat });
+  const flecken = new Ring({ geo: gitterKlein, max: Q.boden, fest: Q.scheine, felder: 3, lebt: 4, name: 'flecken', ordnung: 20, material: bodenMat });
+  const brocken = new Ring({ geo: kugel, max: Q.brocken, felder: 6, lebt: 7, name: 'brocken', ordnung: 0, material: material(V_BROCKEN, F_BROCKEN, { lights: true, transparent: false, depthWrite: true, side: THREE.DoubleSide }) });
+  const weich = new Ring({ geo: quad, max: Q.weich, felder: 7, lebt: 7, name: 'weich', ordnung: 21, material: material(V_PARTIKEL, F_WEICH, { lights: true, defines: { WEICH: 1, GROESSER: '0.25' } }) });
   const spuren = new Ring({ geo: band, max: Q.spur, fest: Q.sofort, felder: 5, name: 'spur', ordnung: 22, material: material(V_SPUR, F_SPUR, { side: THREE.DoubleSide }) });
-  const glut = new Ring({ geo: quad, max: Q.glut, felder: 7, name: 'glut', ordnung: 23, material: material(V_PARTIKEL, F_GLUT, { lights: true, defines: { GROESSER: '(art > 3.5 ? 0.8 : art > 1.5 && art < 2.5 ? 0.5 : art < 0.5 ? 0.3 : 0.0)' } }) });
-  const ringe = [boden, brocken, weich, spuren, glut], gruppe = new THREE.Group(); gruppe.name = 'effekte'; gruppe.matrixAutoUpdate = false;
+  const glut = new Ring({ geo: quad, max: Q.glut, felder: 7, lebt: 7, name: 'glut', ordnung: 23, material: material(V_PARTIKEL, F_GLUT, { lights: true, defines: { GROESSER: '(art > 3.5 ? 0.8 : art > 1.5 && art < 2.5 ? 0.5 : art < 0.5 ? 0.3 : 0.0)' } }) });
+  const ringe = [boden, flecken, brocken, weich, spuren, glut], gruppe = new THREE.Group(); gruppe.name = 'effekte'; gruppe.matrixAutoUpdate = false;
   const puffergroesse = new THREE.Vector2();
   for (const r of ringe) { gruppe.add(r.netz); r.schluss(0); r.netz.onBeforeRender = renderer => { r.warm = true; const z = renderer.getRenderTarget(); U.uHoehePx.value = z ? z.height : renderer.getDrawingBufferSize(puffergroesse).y; }; }
   const lichter = [];
@@ -675,11 +689,11 @@ export function erzeugeEffekte(szene, opt = {}) {
     partikel(glut, 1, x, y, z, vx, vy, vz, leben, 0, -fall, 0, k, dick, dick * 0.6, 0, 0, 1, 1, 1, alpha, strich, 0, auf, 0.45);
   }
   const schein = (x, y, z, leben, s0, s1, r, g, b, alpha, art = 2) => partikel(glut, art, x, y, z, 0, 0, 0, leben, 0, 0, 0, 1, s0, s1, von(0, 6.28), 0, r, g, b, alpha, 0, 0, 1e6, 0);
-  // Feste Bodenplätze: 0 … 2 Zielkreise, danach je Feuer ein Lichtschein; der Rest läuft um (Brandflecken, Staubschatten)
-  let festEnde = -1; const hagelGen = [0, 0, 0], scheinFrei = Array.from({ length: Q.scheine }, () => true);
-  const festPlatz = (nr, stirbt) => { if (stirbt > festEnde) festEnde = stirbt; boden.festZahl = boden.fest; boden.netz.visible = true; boden.geo.instanceCount = Math.max(boden.geo.instanceCount, boden.fest); boden.schmutzig(nr); return nr * boden.breite; };
+  // Feste Bodenplätze: in `boden` die Zielkreise, in `flecken` je Feuer ein Lichtschein; der Rest läuft um (Brandflecken, Staubschatten)
+  const hagelGen = [0, 0, 0], scheinFrei = Array.from({ length: Q.scheine }, () => true);
+  const festPlatz = (ring, nr, stirbt) => { if (stirbt > ring.festEnde) ring.festEnde = stirbt; ring.festZahl = Math.max(ring.festZahl, nr + 1); ring.netz.visible = true; ring.geo.instanceCount = Math.max(ring.geo.instanceCount, ring.festZahl); ring.schmutzig(nr); return nr * ring.breite; };
   function fleck(typ, x, z, radius, leben, wert, r, g, b, w = 0, nr = -1) {
-    const i = nr < 0 ? boden.platz(zeit + leben) : festPlatz(nr, zeit + leben), a = boden.daten;
+    const ring = nr < 0 || nr >= HAGEL_PLAETZE ? flecken : boden, i = nr < 0 ? ring.platz(zeit + leben) : festPlatz(ring, ring === boden ? nr : nr - HAGEL_PLAETZE, zeit + leben), a = ring.daten;
     a[i] = x; a[i + 1] = z; a[i + 2] = radius; a[i + 3] = zeit; a[i + 4] = leben; a[i + 5] = typ; a[i + 6] = zufall(); a[i + 7] = wert; a[i + 8] = r; a[i + 9] = g; a[i + 10] = b; a[i + 11] = w;
     return i;
   }
@@ -884,7 +898,7 @@ export function erzeugeEffekte(szene, opt = {}) {
     const m0 = performance.now();
     if (!(dt > 0)) dt = 0;
     zeit += dt; gedraengt = 0;
-    if (zeit > 1200) { for (const r of ringe) r.verschiebe(zeit); festEnde -= zeit; for (const e of feuer) { e.bis -= zeit; e.start -= zeit; } zeit = 0; } // Rechengenauigkeit im Shader halten
+    if (zeit > 1200) { for (const r of ringe) r.verschiebe(zeit); for (const e of feuer) { e.bis -= zeit; e.start -= zeit; } zeit = 0; } // Rechengenauigkeit im Shader halten
     U.uZeit.value = zeit;
     if (feuerZahl) {
       const spar = Math.min(1, 14 / feuerZahl + 0.12);
@@ -898,7 +912,7 @@ export function erzeugeEffekte(szene, opt = {}) {
         // vorgetäuschter Lichtschein auf dem Boden
         if (e.schein < 0) continue;
         const y = e.ort.y + (e.art === 1 ? 0.3 : 0) - hoeheBei(e.ort.x, e.ort.z), nah = klemme(1 - y / 1.6, 0, 1), rad = (e.art ? 1.15 : 0.7) * Math.sqrt(e.groesse), stark = nah * nah * (e.art ? 0.29 : 0.13) * feuerschein * Math.min(1, (zeit - e.start) * 4);
-        const i = fleck(1, e.ort.x, e.ort.z, rad, 0.35, stark, 0.62, 0.17, 0.03, 0, HAGEL_PLAETZE + e.schein); boden.daten[i + 6] = e.saat * 0.01;
+        const i = fleck(1, e.ort.x, e.ort.z, rad, 0.35, stark, 0.62, 0.17, 0.03, 0, HAGEL_PLAETZE + e.schein); flecken.daten[i + 6] = e.saat * 0.01;
       }
     }
     if (lichter.length) { // echte Lichter für die größten Feuer
@@ -910,22 +924,21 @@ export function erzeugeEffekte(szene, opt = {}) {
         else l.intensity = l.intensity < 0.004 ? 0 : l.intensity * (1 - k);
       }
     }
-    if (boden.festZahl && festEnde <= zeit) boden.festZahl = 0;
     for (const r of ringe) r.schluss(zeit);
     messung += (performance.now() - m0 - messung) * 0.05;
   }
 
   function leeren() {
     for (const r of ringe) r.leeren();
-    for (const e of feuer) { loesche(e); e.gen++; } festEnde = -1; for (let i = 0; i < HAGEL_PLAETZE; i++) hagelGen[i]++;
+    for (const e of feuer) { loesche(e); e.gen++; } for (let i = 0; i < HAGEL_PLAETZE; i++) hagelGen[i]++;
     for (const l of lichter) l.intensity = 0;
   }
   function statistik() {
     let speicher = halb.byteLength + hoehen.byteLength + atlas.image.data.byteLength * 4 / 3 + rauschTex.image.data.byteLength * 4 / 3; for (const r of ringe) speicher += r.daten.byteLength;
     return { qualitaet: stufeName, drawCalls: ringe.filter(r => r.netz.visible).length, partikel: weich.lebend(zeit, 7) + glut.lebend(zeit, 7) + brocken.lebend(zeit, 7), hoechstzahl: Q.weich + Q.glut + Q.brocken,
-      staub: weich.lebend(zeit, 7), glut: glut.lebend(zeit, 7), brocken: brocken.lebend(zeit, 7), spur: spuren.lebend(zeit, 16), boden: boden.lebend(zeit, 4), feuer: feuerZahl, lichter: Q.lichter, speicherKB: Math.round(speicher / 1024), updateMs: messung, texturMs: texMs, gelaendeMs };
+      staub: weich.lebend(zeit, 7), glut: glut.lebend(zeit, 7), brocken: brocken.lebend(zeit, 7), spur: spuren.lebend(zeit, 16), boden: boden.lebend(zeit, 4) + flecken.lebend(zeit, 4), dreiecke: ringe.reduce((n, r) => n + (r.netz.visible ? r.geo.instanceCount * r.geo.index.count / 3 : 0), 0), feuer: feuerZahl, lichter: Q.lichter, speicherKB: Math.round(speicher / 1024), updateMs: messung, texturMs: texMs, gelaendeMs };
   }
-  function entsorgen() { szene.remove(gruppe); for (const r of ringe) { r.geo.dispose(); r.netz.material.dispose(); } gelaendeTex.dispose(); for (const g of [quad, band, gitter, kugel]) g.dispose(); }
+  function entsorgen() { szene.remove(gruppe); for (const r of ringe) { r.geo.dispose(); r.netz.material.dispose(); } gelaendeTex.dispose(); for (const g of [quad, band, gitter, gitterKlein, kugel]) g.dispose(); }
   const WERKSTOFF = { boden: staub, koerper: spritzer, holz: splitter, metall: funken };
   const einschlag = (werkstoff, ort, richtung, o) => (WERKSTOFF[werkstoff] || staub)(ort, richtung, o);
 
