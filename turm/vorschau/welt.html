@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grenzwacht – Welt</title>
+<!-- Vorschau der Welt allein. URL: ?ansicht=spiel|quer|tor|weganfang|boden|schraeg|oben  &qualitaet=niedrig|mittel|hoch  &puppen=1 (orkdunkle Platzhalter auf dem Weg)
+     &tor=1..0 (Zustand)  &bild=1 (ohne Bedienung)  &hand=1 (läuft nur über WELT.schritt / WELT.zeichne) -->
+<style>
+  html, body { margin: 0; height: 100%; background: #23272c; color: #f2ecdd; font: 13px/1.35 system-ui, sans-serif; overflow: hidden; }
+  canvas { position: fixed; inset: 0; touch-action: none; display: block; }
+  #leiste { position: fixed; left: 8px; right: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  button { min-height: 44px; min-width: 44px; padding: 0 12px; background: #1c1a16b8; color: inherit; border: 1px solid #ffffff2e; border-radius: 10px; font: inherit; }
+  #werte { position: fixed; left: 8px; top: 8px; background: #1c1a16b8; border-radius: 8px; padding: 5px 9px; font: 11px/1.4 ui-monospace, monospace; white-space: pre; pointer-events: none; }
+  #laden { position: fixed; inset: 0; display: grid; place-items: center; background: #23272c; font-size: 16px; }
+  body.bild #leiste, body.bild #werte { display: none; }
+</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js" } }</script>
+</head>
+<body>
+<div id="werte"></div><div id="leiste"></div><div id="laden">Welt lädt …</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from '../../vendor/three/addons/controls/OrbitControls.js';
+import { erzeugeWelt } from '../spiel/welt.js';
+import { TOR, WEG_LAENGE, wegPunkt } from '../spiel/karte.js';
+
+const P = new URLSearchParams(location.search), el = id => document.getElementById(id), V = THREE.Vector3, hand = P.get('hand') === '1';
+if (P.get('bild') === '1') document.body.classList.add('bild');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: hand });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.shadowMap.enabled = P.get('schatten') !== '0'; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.info.autoReset = false;
+document.body.prepend(renderer.domElement);
+const szene = new THREE.Scene(), kamera = new THREE.PerspectiveCamera(46, innerWidth / innerHeight, 0.05, 160), steuerung = new OrbitControls(kamera, renderer.domElement);
+const W = await erzeugeWelt(renderer, { qualitaet: P.get('qualitaet') || 'hoch', sonnenstand: P.get('sonne')?.split(',').map(Number), fortschritt: a => { el('laden').textContent = `Welt lädt … ${Math.round(a * 100)} %`; } });
+szene.add(W.gruppe);
+
+/* Kamera: „spiel“ genau wie die Spielkamera in kampf.js */
+const hoch = () => innerWidth / innerHeight < 0.8, _a = new V();
+function passend(richtung, ziel, punkte, fov, rand) {
+  const r = richtung.clone().normalize(), c = kamera.clone(); c.fov = fov; c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); let d = 3;
+  for (; d < 60; d += 0.25) { c.position.copy(ziel).addScaledVector(r, d); c.lookAt(ziel); c.updateMatrixWorld(true); if (punkte.every(p => { _a.copy(p).project(c); return Math.abs(_a.x) < rand && _a.y < rand && _a.y > -rand + 0.12 && _a.z < 1; })) break; }
+  return [c.position.toArray(), ziel.toArray(), fov];
+}
+const h = W.bodenHoehe, ANSICHTEN = {
+  spiel: ['Spielkamera', () => passend(hoch() ? new V(0.08, 1.05, 1) : new V(0.22, 0.92, 1), hoch() ? new V(0.2, 0.4, 0.6) : new V(0.4, 0.3, 1.9), (hoch() ? [[-4.5, 0.3, -1.5], [4.6, 0.5, 5.6], [TOR.x + 1.3, 0, TOR.z], [2.6, 0.9, -7]] : [[-4.9, 0.3, -1.5], [4.7, 0.5, 6.4], [TOR.x + 1.3, 0, TOR.z], [4.8, 0.9, -7.2]]).map(p => new V(...p)), hoch() ? 46 : 34, 0.98)],
+  hinten: ['Weit hinten', () => [[0.6, 13.5, 2.5], [-0.4, 0.6, -11], 46]],
+  tor: ['Tor', () => [[1.1, 3.2, 11.6], [3.4, 0.4, 7.4], 44]],
+  weganfang: ['Weganfang', () => [[-1.5, 6, -9], [-5.2, 1.6, -20], 44]],
+  boden: ['Boden', () => [[-1.5, 1.6, 3.4], [-4.5, 0.2, -1.5], 50]],
+  schraeg: ['Schräg', () => [[-3, 4.2, 13.5], [0.5, 0.8, -4], 50]],
+  oben: ['Oben', () => [[0.5, 46, -5.9], [0.5, 0, -6], 40]],
+};
+let name = 'spiel';
+function blick(pos, ziel, fov = 45) { kamera.fov = fov; kamera.aspect = innerWidth / innerHeight; kamera.updateProjectionMatrix(); steuerung.target.set(...ziel); kamera.position.set(...pos); kamera.lookAt(...ziel); kamera.updateMatrixWorld(true); }
+function ansicht(n) { name = ANSICHTEN[n] ? n : 'spiel'; blick(...ANSICHTEN[name][1]()); }
+
+/* Orkdunkle Platzhalter, 0,9 Einheiten hoch */
+const puppen = new THREE.Group(); puppen.visible = P.get('puppen') === '1'; szene.add(puppen);
+{ const g = new THREE.CapsuleGeometry(0.17, 0.56, 6, 12).translate(0, 0.45, 0), m = new THREE.MeshStandardMaterial({ color: 0x3b4030, roughness: 0.8 }), o = {}; for (let i = 0; i < 20; i++) { const s = 1 + i / 19 * (WEG_LAENGE - 1.6), q = ((i * 7) % 5 - 2) * 0.22, p = wegPunkt(s, q, o), k = new THREE.Mesh(g, m); k.position.set(p.x, h(p.x, p.z), p.z); k.castShadow = k.receiveShadow = true; puppen.add(k); } }
+
+const knopf = (t, f) => { const b = document.createElement('button'); b.textContent = t; b.onclick = f; el('leiste').append(b); return b; };
+for (const [n, [t]] of Object.entries(ANSICHTEN)) knopf(t, () => ansicht(n));
+let leben = 1; knopf('Schlag', () => W.tor.schlag()); knopf('Tor −25 %', () => { leben = Math.max(0, leben - 0.25); W.tor.setzeZustand(leben); }); knopf('Tor neu', () => { leben = 1; W.tor.zuruecksetzen(); }); knopf('Orks', () => { puppen.visible = !puppen.visible; });
+const qs = ['niedrig', 'mittel', 'hoch'], bq = knopf(W.qualitaet, () => { W.setzeQualitaet(qs[(qs.indexOf(W.qualitaet) + 1) % 3]); bq.textContent = W.qualitaet; });
+if (P.has('tor')) { W.tor.setzeZustand(+P.get('tor')); }
+
+// Dreiecke je Netz, getrennt nach Bild und Schattenkarte
+function posten() { const l = {}; szene.traverseVisible(o => { if (!o.isMesh) return; const d = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position?.count || 0) / 3, n = o.name || o.type; l[n] = [Math.round(d * (o.isInstancedMesh ? o.count : o.geometry.instanceCount < 1e9 ? o.geometry.instanceCount : 1)), o.castShadow ? Math.round(d * (o.anzahl ?? (o.isInstancedMesh ? o.count : 1))) : 0, Math.round(d)]; }); return l; }
+const schritt = dt => W.update(dt, kamera);
+function zeichne() { renderer.info.reset(); renderer.render(szene, kamera); return { ...renderer.info.render }; }
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ansicht(name); });
+ansicht(P.get('ansicht') || 'spiel'); schritt(0); zeichne(); el('laden').remove();
+window.WELT = { THREE, W, szene, kamera, renderer, schritt, zeichne, ansicht, blick, puppen, posten, ANSICHTEN, fertig: true };
+let vor = performance.now(), n = 0, t0 = vor;
+function lauf(t) { const dt = Math.min(0.05, (t - vor) / 1000); vor = t; steuerung.update(); schritt(dt); const i = zeichne(); if (++n >= 20) { el('werte').textContent = `${(n * 1000 / (t - t0)).toFixed(0)} Bilder/s  ${i.triangles.toLocaleString('de')} Dreiecke  ${i.calls} Aufrufe  ${W.qualitaet}`; n = 0; t0 = t; } requestAnimationFrame(lauf); }
+if (!hand) requestAnimationFrame(lauf);
+</script>
+</body>
+</html>
