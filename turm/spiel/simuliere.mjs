@@ -13,7 +13,7 @@ import { erzeugeLogik } from './logik.js';
 import { WEG_LAENGE, TOR, PLAETZE, wegPunkt, wegHoehe } from './karte.js';
 
 // Zwei Werte sind am echten Kern geeicht (27.12., 44 ganze Partien in kern.js): Drehen, Zielwechsel und Halten verlängern den Takt um etwa 9 %, ein Hagel landet rund 11 Treffer
-const VERZUG = 1.09, HAGEL_JE = 5.6, HAGEL_ALLE = 34;
+const VERZUG = 1.06, HAGEL_JE = 5.6, HAGEL_ALLE = 34;
 const START = 0.6, SICHTBAR = 2, BRUELLORT = [17, 20], PFEIL = 17, LOS = 1.22 / 2.8, AUFLEGEN = 2.58 / 2.8, SCHLAG = 1.32, SCHLAG_TREFFER = 0.7, BRUELL = 1.9, HAGEL_VORLAUF = 0.7, DT = 0.05;
 const BOGEN = 0.76, BRUST = 0.5, winkel = a => Math.atan2(Math.sin(a), Math.cos(a)), klemme = (v, a, b) => v < a ? a : v > b ? b : v;
 const TORPLAETZE = [-0.72, -0.24, 0.24, 0.72].map(q => ({ quer: q, zurueck: 0 })).concat([0, 1, 2, 3, 4, 5, 6, 7, 8].flatMap(r => [-0.6, 0, 0.6].map(q => ({ quer: q + (r % 2 ? 0.28 : -0.1), zurueck: 0.85 + r * 0.72 }))));

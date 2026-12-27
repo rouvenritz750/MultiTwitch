@@ -46,7 +46,7 @@ export const WERTE = {
   // ---------- Gegner ----------
   // leben = Vielfaches von basisLeben · tor = Schaden je Schlag am Tor (ein Schlag dauert etwa 1,3 s) · gold = Vielfaches von basisGold
   basisLeben: 40,                     // Leben eines Spähers in Welle 1 (ein Schütze Grad 1 braucht zwei Treffer)
-  lebenWachstum: 1.2,                 // je Welle. Empfindlichster Regler: 0,01 mehr oder weniger verschiebt die Siege um rund 20 Prozentpunkte
+  lebenWachstum: 1.205,                 // je Welle. Empfindlichster Regler: 0,01 mehr oder weniger verschiebt die Siege um rund 30 Prozentpunkte
   basisGold: 4,
   goldWachstum: 1.1,                  // je Welle. So erreicht bis Welle 10 mindestens ein Schütze Grad 7 (Stufe III)
   hoechstensGleichzeitig: 20,
