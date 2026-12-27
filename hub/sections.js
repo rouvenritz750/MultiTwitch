@@ -28,6 +28,8 @@ export const SECTIONS = [
         info: 'Klassisches Schlangenspiel fürs Handy: durch Wischen lenken, Kristalle und Sterne fressen, Rekorde je Tempo.' },
       { id: 'schach', title: 'Schach', icon: 'chess', color: '#e8d9b5', href: 'schach/index.html', open: 'page',
         info: 'Schach gegen drei Computergegner mit ca. 800, 1000 und 1200 Elo – mit Statistik und eigener Elo-Zahl.' },
+      { id: 'turm', title: 'Grenzwacht', icon: 'tower', color: '#f3a63b', href: 'turm/index.html', open: 'page',
+        info: 'Turmverteidigung in 3D (Demo): Bogenschützen halten einen Gebirgspass gegen zehn Wellen Orks – anwerben, ausbauen, Pfeilhagel rufen.' },
     ],
   },
   {

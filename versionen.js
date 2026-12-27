@@ -8,6 +8,7 @@ export const MODULE = {
   zentrale: {
     name: 'Kommandozentrale', pfade: ['index.html', 'hub/', 'versionen.js', 'shared/agent.js', 'agenten/'],
     verlauf: [
+      { v: '1.14', datum: '2026-12-27', text: 'Neues Spiel „Grenzwacht“ (Demo) unter Spiele' },
       { v: '1.13', commit: 'cc83ac8', datum: '2026-12-21', text: 'Agents legen sofort los: neuer Auftrag weckt Claude automatisch, Fortschritt in der App, fertig = direkt auf TEST, „Go – live stellen“ per Knopf; Rückfragen mit Antwort-Knöpfen statt Tippen' },
       { v: '1.12', commit: 'd35876a', datum: '2026-12-21', text: 'Freundlicher Hintergrund: heller Pastell-Himmel mit Wolken und Hügeln statt Radar, neues Farbschema „Pastell“, dazu „Abendhimmel“ zur Auswahl' },
       { v: '1.11', commit: 'c3e8ae9', datum: '2026-12-18', text: 'Agents zeigen, woran Claude gerade arbeitet und wie weit er ist (Fortschrittsbalken, drehender Ring am ✦)' },
@@ -22,6 +23,12 @@ export const MODULE = {
       { v: '1.2', commit: '043a90c', datum: '2026-12-15', text: 'Versionsnummern für alle Bereiche, Versionsübersicht in den Einstellungen' },
       { v: '1.1', commit: 'aaa2755', datum: '2026-12-15', text: 'Einstellungen (Farben, Hintergrund, Größen), Fenster an allen Kanten verstellbar, Handy und Tablet' },
       { v: '1.0', commit: '7536ae5', datum: '2026-12-15', text: 'Kommandozentrale als Startseite: Desktop, Startmenü, Fenster, Taskleiste' },
+    ],
+  },
+  turm: {
+    name: 'Grenzwacht', pfade: ['turm/'],
+    verlauf: [
+      { v: '0.1', commit: '9372f0b', datum: '2026-12-27', text: 'Erste spielbare Demo: Gebirgspass mit vier Schützenständen, menschliche Bogenschützen in drei Stufen, Ork-Späher, zehn Wellen, Pfeilhagel, Ausbau, danach endlos' },
     ],
   },
   schach: {

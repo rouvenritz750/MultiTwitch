@@ -27,6 +27,7 @@ const ICONS = {
   terminal: `<rect class="f" x="5" y="8" width="38" height="32" rx="4"/><path d="M12 18l6 6-6 6M22 31h12"/>`,
   star: `<path class="f" d="M24 5l5.6 11.6 12.7 1.8-9.2 8.9 2.2 12.6L24 34l-11.3 5.9 2.2-12.6-9.2-8.9 12.7-1.8z"/>`,
   snake: `<path class="f" d="M10 38c0-6 5-9 11-9h8c4 0 6-2 6-5s-2-5-6-5H17c-5 0-8-3-8-7s3-7 8-7h17"/><path d="M10 38c0-6 5-9 11-9h8c4 0 6-2 6-5s-2-5-6-5H17c-5 0-8-3-8-7s3-7 8-7h17"/><circle cx="38" cy="8" r="3.5"/><path d="M41.5 8h3"/><circle cx="30" cy="39" r="3"/>`,
+  tower: `<path class="f" d="M13 42 16 20h16l3 22z"/><path class="f" d="M11 8h6v4h4V8h6v4h4V8h6v12H11z"/><path d="M21 42v-7a3 3 0 0 1 6 0v7M24 25v4M7 42h34"/>`,
   chess: `<path class="f" d="M15 42h18l-2-6H17z"/><path d="M15 42h18M17 36h14"/><path class="f" d="M18 36c0-6 3-9 3-13l-5 2-3-4 8-10c3-3 9-3 12 2 3 5 2 14 0 23"/><circle cx="25" cy="16" r="1.2"/>`,
   pot: `<path class="f" d="M9 22h30v12a8 8 0 0 1-8 8H17a8 8 0 0 1-8-8z"/><path d="M6 22h36M4 26h5M39 26h5"/><path d="M20 22v-3a4 4 0 0 1 8 0v3"/><path d="M17 15c0-3 2-3 2-6M24 14c0-3 2-3 2-6M31 15c0-3 2-3 2-6"/>`,
   spark: `<path class="f" d="M21 5l3.6 11.4L36 20l-11.4 3.6L21 35l-3.6-11.4L6 20l11.4-3.6z"/><path d="M36 30l1.4 4.6L42 36l-4.6 1.4L36 42l-1.4-4.6L30 36l4.6-1.4z"/>`,
