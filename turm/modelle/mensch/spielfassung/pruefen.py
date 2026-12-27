@@ -3,18 +3,19 @@
 import os, sys
 import numpy as np
 from netz import *
-from sicht import Stufe, QUELLE, MENSCH
+from sicht import Stufe, QUELLE, MENSCH, NAME
 import re
 
 
 def haufen(prims, offen=False):
-    p = [q for q in prims if not re.match(r'^hand_l(_naegel|_handschuh)?$', q['teil'])]; o = np.cumsum([0] + [len(q['V']) for q in p]); namen = list(dict.fromkeys(q['teil'] for q in p))
+    p = [q for q in prims if not re.match(OFFEN, q['teil'])]; o = np.cumsum([0] + [len(q['V']) for q in p]); namen = list(dict.fromkeys(q['teil'] for q in p))
     return np.concatenate([q['V'] for q in p]), np.concatenate([q['F'] + k for q, k in zip(p, o)]), np.concatenate([np.full(len(q['F']), namen.index(q['teil'])) for q in p]), namen
 
 
 def pruefe(nr, art='spiel', lang=False, raster=0.004):
-    S = Stufe(nr); k = ~np.isin(S.ft, S.nummern(r'^hand_l(_naegel|_handschuh)?$')); hV, hF, ht, hn = S.V, S.F[k], S.ft[k], S.teile
-    gV, gF, gt, gn = haufen(glb_lesen(f'{os.environ.get("ZIELORDNER", MENSCH)}/mensch{nr}_{art}.glb'))
+    global OFFEN
+    S = Stufe(nr); OFFEN = S.offen; k = ~np.isin(S.ft, S.nummern(OFFEN)); hV, hF, ht, hn = S.V, S.F[k], S.ft[k], S.teile
+    gV, gF, gt, gn = haufen(glb_lesen(f'{os.environ.get("ZIELORDNER", MENSCH)}/{NAME}{nr}_{art}.glb'))
     H, G = Strahlen(hV, hF), Strahlen(gV, gF); W = [(0, 0, 1), (0, 0, -1), (1, 0, 0), (-1, 0, 0), (.7, .3, .7), (-.7, .3, .7), (.7, .3, -.7), (-.7, .3, -.7), (.3, .7, .7), (-.4, .8, -.3), (0, 1, .01), (.5, -.2, .8)]
     um = loch = zuviel = ges = 0; orte = []; wechsel = {}; tief = []
     for w in W:

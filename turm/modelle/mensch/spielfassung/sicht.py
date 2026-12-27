@@ -7,6 +7,8 @@ from netz import *
 
 HIER = os.path.dirname(os.path.abspath(__file__)); MENSCH = os.path.dirname(HIER); QUELLE = os.environ.get('QUELLE', MENSCH)
 NODE = os.environ.get('NODE', 'node')
+# andere Figuren als die Menschen: Name der Ausgabedateien und Eingaben ({} = Stufe)
+NAME = os.environ.get('NAME', 'mensch'); DATEIEN = os.environ.get('DATEIEN', 'koerper.glb haare{}.glb kleidung{}.glb waffe{}.glb').split()
 # gleiche Regel wie verdeckt() in animation/skelett.js: diese Haut wird im Spiel nie gezeichnet
 DECKT = {'becken': r'^becken_(wams|gambeson|kette_vorn)$', 'rumpf': r'^rumpf_(wams|gambeson|aketon)$', 'oberarm': r'_aermel$', 'unterarm': r'_aermel$',
          'oberschenkel': r'_hose$', 'unterschenkel': r'_(hose|stiefel)$', 'fuss': r'_(schuh|stiefel)$', 'hand': r'_handschuh$'}
@@ -22,7 +24,7 @@ def verdeckt(name, alle):
 class Stufe:
     """alle Teile einer Stufe als ein Dreieckshaufen: V[pose][punkt], N, F, ft (Teil je Dreieck), fm (Material je Dreieck)"""
     def __init__(self, nr, ordner=QUELLE):
-        dateien = ['koerper.glb', f'haare{nr}.glb', f'kleidung{nr}.glb', f'waffe{nr}.glb']
+        dateien = [d.replace('{}', str(nr)) for d in DATEIEN]
         tmp = tempfile.mkdtemp()
         prims = [];
         for d in dateien:
@@ -41,6 +43,8 @@ class Stufe:
             for p in prims: p['P'] = np.zeros((0, len(p['V']), 3))
         namen = list(dict.fromkeys(p['teil'] for p in prims))
         weg = [n for n in namen if verdeckt(n, namen)]
+        # Waffenhand: links der Bogen (Menschen), rechts das Schwert (Ork); die offene Fassung dieser Hand wird nur ohne Waffe gezeichnet
+        h = 'hand_r' if 'hand_r_griff' in namen else 'hand_l'; self.offen = rf'^{h}(_naegel|_handschuh)?$'; self.griff = rf'^{h}_griff'
         self.alle = {p['teil']: p for p in reversed(prims)}
         prims = [p for p in prims if p['teil'] not in weg]
         self.nr = nr; self.posen = posen; self.weg = weg
@@ -53,6 +57,11 @@ class Stufe:
         self.ft = np.concatenate([np.full(len(p['F']), ti[p['teil']]) for p in prims]); self.fm = np.concatenate([np.full(len(p['F']), mi[p['mat']]) for p in prims])
         self.gesamt = sum(len(p['F']) for p in prims)
 
+    def gesicht(self):
+        import regeln
+        if NAME in regeln.GESICHT_ORT or 'kopf_augen' not in self.teile: return regeln.GESICHT_ORT.get(NAME, regeln.GESICHT_ORT['mensch'])
+        a = self.V[self.F[self.ft == self.teile.index('kopf_augen')]].reshape(-1, 3); return (a[:, 1].min() + a[:, 1].max()) / 2 - 0.035, a[:, 2].max() - 0.074
+
     def nummern(self, muster):
         return [i for i, t in enumerate(self.teile) if re.search(muster, t)]
 
@@ -64,7 +73,7 @@ def sichtbarkeit(S, n_richt=100, ohne=None):
     """Zahl der freien Blickrichtungen je Dreieck (alle Posen zusammen; von oben und waagerecht getrennt gezählt).
     ohne: Dreiecke, die nichts verdecken (Kleinteile, deren Geometrie entfällt)"""
     R = kugelrichtungen(n_richt); frei = np.zeros(len(S.F), int); oben = np.zeros(len(S.F), int)
-    ohne = np.zeros(len(S.F), bool) if ohne is None else ohne; offen = S.maske(r'^hand_l(_naegel|_handschuh)?$'); griff = S.maske(r'^hand_l_griff'); waffe = S.maske(r'^(bogen|pfeil)'); pfeil = S.maske(r'^pfeil')
+    ohne = np.zeros(len(S.F), bool) if ohne is None else ohne; offen = S.maske(S.offen); griff = S.maske(S.griff); waffe = S.maske(r'^(bogen|pfeil|schwert)'); pfeil = S.maske(r'^pfeil')
     beid = np.array([re_doppelt(m[0].lower()) for m in S.mats])[S.fm]
     lagen = [S.V, *S.P]
     for nl, V in enumerate(lagen):            # jede Pose bekommt ihren eigenen Satz Richtungen

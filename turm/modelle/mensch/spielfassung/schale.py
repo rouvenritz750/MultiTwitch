@@ -36,7 +36,7 @@ def schnittebenen(V, F, ft, teile):
     """Paare von Teilen, die an einer gemeinsamen Ebene geschnitten sind → [(a, b, n, d, Kappen a, Kappen b)]"""
     n = fnormalen(V, F); A = np.linalg.norm(n, axis=1) / 2; n = einheit(n); d = (n * V[F].mean(1)).sum(1); eb = {}
     for t in range(len(teile)):
-        if re.search(R.NUR_BACKEN + r'|_inschrift$|_nieten$', teile[t]): continue
+        if re.search(R.ENTFAELLT + r'|_inschrift$|_nieten$', teile[t]): continue
         k = np.where(ft == t)[0]; q = np.c_[np.round(n[k] * 60), np.round(d[k] / 0.0015)]
         u, inv = np.unique(q, axis=0, return_inverse=True); inv = inv.reshape(-1); s = np.bincount(inv, A[k])
         for i in np.where(s > 1.5e-4)[0]:

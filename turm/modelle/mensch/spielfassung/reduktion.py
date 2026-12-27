@@ -81,7 +81,10 @@ def normalen(V, F, teil, HP, HN, Hw, Ht, winkel, glatt=0.08):
     n0 = einheit(n0); d, b, r = Naechster(V, F, teil)(HP, HN, Ht); k = (r < 0.03) & ((einheit(f)[d] * HN).sum(1) > 0.1)
     A = coo_matrix((b[k].reshape(-1), (np.repeat(np.arange(k.sum()), 3), g[d[k]].reshape(-1))), shape=(k.sum(), n)).tocsr(); W = diags(Hw[k]); AA = (A.T @ W @ A).tocsc(); m = AA.diagonal().sum() / n
     N = einheit(splu((AA + glatt * m * identity(n)).tocsc()).solve(A.T @ (W @ HN[k]) + glatt * m * n0))
-    N = np.where(((N * n0).sum(1) < 0.2)[:, None], n0, N)
+    N = np.where(((N * n0).sum(1) < 0.5)[:, None], n0, N)
+    # Ecken, deren Normale quer zu ihrem Dreieck steht, zeigen einen dunklen Schlitz: sie bekommen eine eigene Normale
+    fn = einheit(f); i, j = np.where((N[g] * fn[:, None]).sum(2) < 0.4)
+    if len(i): neu = einheit(einheit(n0[g[i, j]] + 1e-9) * 0.8 + fn[i]); punkt = np.r_[punkt, F[i, j]]; g = g.copy(); g[i, j] = n + np.arange(len(i)); N = np.vstack([N, neu])
     # deckungsgleiche Gruppen mit ähnlicher Richtung vereinen (gleiche Schwelle wie naehteGlaetten in skelett.js)
     for _ in range(2):
         o = np.argsort(punkt, kind='stable'); start = np.searchsorted(punkt[o], np.arange(len(V) + 1)); M = N.copy()
@@ -110,6 +113,13 @@ def stifte(V, F, sichtbar, seiten):
         rn = einheit(einheit(ring - m - np.outer((ring - m) @ n, n)) * 0.75 + n)
         aus.append((np.vstack([ring, sp]), np.array([[i, (i + 1) % seiten, seiten] for i in range(seiten)]), np.vstack([rn, n])))
     return aus
+
+
+def band(V, F, abschnitte, vor):
+    """flacher Streifen über die sichtbaren Dreiecke eines Auges oder einer Braue (blickt nach +z) → V, F, N"""
+    X = V[np.unique(F)]; g = np.linspace(X[:, 0].min(), X[:, 0].max(), abschnitte + 1); b = (g[1] - g[0]) * 0.55; p = []
+    for x in g: Y = X[abs(X[:, 0] - x) < b]; p += [[x, Y[:, 1].min(), Y[:, 2].max() + vor], [x, Y[:, 1].max(), Y[:, 2].max() + vor]]
+    return np.array(p), np.array([d for i in range(abschnitte) for d in ([2 * i, 2 * i + 2, 2 * i + 3], [2 * i, 2 * i + 3, 2 * i + 1])]), np.tile(einheit(np.array([0, 0.1, 1.0])), (len(p), 1))
 
 
 def zeichenfelder(V, F, sichtbar, unter, versatz=0.0006):

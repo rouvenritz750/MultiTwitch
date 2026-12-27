@@ -35,15 +35,14 @@ import { OrbitControls } from '../../vendor/three/addons/controls/OrbitControls.
 import { ladeBausatz, neueFigur } from '../animation/skelett.js';
 import { extremposen } from '../modelle/mensch/spielfassung/posen.js';
 let CLIPS = {}; try { CLIPS = (await import('../animation/clips-mensch.js')).CLIPS || {}; } catch (e) { console.warn('clips-mensch.js:', e.message); }
-let textur = null; try { textur = await import('../modelle/mensch/spielfassung/textur.js'); } catch (e) { console.warn('textur.js:', e.message); }
 
-// URL: ?stufe=1|2|3 &pose=<Extrempose|clip:phase> &ansicht=<name> &abstand=<Meter> &nur=hoch,spiel,textur,fern &bild=1 (ohne Bedienung)
+// URL: ?stufe=1|2|3 &pose=<Extrempose|clip:phase> &ansicht=<name> &abstand=<Meter> &nur=hoch,spiel,fern &bild=1 (ohne Bedienung)
 //      &draht=1 &waffe=0 (offene linke Hand) &schatten=0 &quelle=<Ordner-URL der hohen Fassung>
 const params = new URLSearchParams(location.search), bildmodus = params.get('bild') === '1';
 if (bildmodus) document.body.classList.add('bild');
 let stufe = Math.min(3, Math.max(1, +(params.get('stufe') || 1))), pose = params.get('pose') || 'ruhe', draht = params.get('draht') === '1', waffe = params.get('waffe') !== '0';
-const FASSUNGEN = { hoch: 'hohe Fassung', spiel: 'Spielfassung', textur: 'Spielfassung + Textur', fern: 'Fernfassung' };
-const nur = (params.get('nur') || 'hoch,spiel,textur,fern').split(',').filter(n => FASSUNGEN[n] && (n !== 'textur' || textur));
+const FASSUNGEN = { hoch: 'hohe Fassung', spiel: 'Spielfassung', fern: 'Fernfassung' };
+const nur = (params.get('nur') || 'hoch,spiel,fern').split(',').filter(n => FASSUNGEN[n]);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight);
@@ -84,7 +83,6 @@ async function lade(art, s) {
   const einzeln = art === 'hoch' ? null : `mensch${s}_${art === 'fern' ? 'fern' : 'spiel'}.glb`;
   const satz = await ladeBausatz(einzeln ? { basis: M, koerper: einzeln, gelenke, waffe: waffe ? einzeln : null } : { basis: HOCH, koerper: 'koerper.glb', gelenke, teile: [`haare${s}.glb`, `kleidung${s}.glb`], waffe: waffe ? `waffe${s}.glb` : null });
   groesse[art] = 0; for (const d of einzeln ? [einzeln] : ['koerper.glb', `haare${s}.glb`, `kleidung${s}.glb`, `waffe${s}.glb`]) groesse[art] += +((await fetch((einzeln ? M : HOCH) + d, { method: 'HEAD' })).headers.get('content-length') || 0);
-  if (art === 'textur') groesse[art] += await textur.texturiere(satz, M + einzeln, renderer);
   return satz;
 }
 async function ladeStufe(s) {
