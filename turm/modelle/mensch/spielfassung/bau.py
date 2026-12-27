@@ -5,6 +5,7 @@ from netz import *
 from sicht import Stufe, sichtbarkeit, ausdehnen, MENSCH, HIER, NAME
 from schale import einwandig, schnittebenen, reissverschluss, glaetten, nachbarn
 from reduktion import *
+from ersatz import *
 from messpunkte import messpunkte
 import regeln as R
 
@@ -25,11 +26,14 @@ def merken(S, ohne):
 def schale_bauen(S, fern):
     """sichtbare Haut der Stufe als verschweißtes Netz"""
     nurb = S.maske(R.ENTFAELLT_FERN if fern else R.ENTFAELLT); klein = S.maske('|'.join(m for m, _ in R.STIFT) + '|' + R.INSCHRIFT) & ~nurb
+    for mu, *_ in R.ZOTTELN + R.RIEMEN: klein |= S.maske(mu) & ~nurb
     frei, oben = merken(S, nurb | klein); H = Schale(); H.S = S; H.frei = frei; H.nurb = nurb; H.klein = klein
     H.anteil = (0.3 * frei + 0.7 * oben) / 50.0; sicht = (frei >= 2) | (S.maske(R.GANZ) if R.GANZ else False); behalt = np.zeros(len(S.F), bool)
     pfeil = S.maske(r'^pfeil')
     for t in range(len(S.teile)):
         k = np.where(S.ft == t)[0]; behalt[k] = not (pfeil[k[0]] or nurb[k[0]] or klein[k[0]] or not sicht[k].any())
+    H.zopf = [abstehend(S.V, S.F, np.where(S.maske(mu) & ~nurb)[0], cKDTree(S.V[np.unique(S.F[S.maske(unter)])]), ab) for mu, unter, ab, *_ in R.ZOPF]
+    for k in H.zopf: behalt[k] = False
     for unter, tuch, y in R.UNTERTUCH:
         k = np.where(S.maske(unter) & (S.V[S.F].mean(1)[:, 1] > y))[0]; d = np.where(S.maske(tuch))[0]
         if len(k) and len(d):
@@ -142,7 +146,7 @@ def reduzieren(H, ziel, fern, mehr=0, nach=None, versuch=0):
     wn = np.array([R.wert(R.NORMAL, x, R.NORMAL_STD) for x in name])[qt]; wp = (R.GELENK * hell(teilant) / mi)[qt]
     lage = [P[q] for P in H.P]
     if 'maul' in S.posen:                        # Lippen und Mundwände liegen im geschlossenen Mund aufeinander: jedes Teil bekommt seine eigene Lage im offenen
-        for t in S.nummern(r'^(kopf|kiefer)(_mund)?$'): i = np.unique(S.F[S.ft == t]); k = qt == t; j = i[cKDTree(S.V[i]).query(H.V[q[k]])[1]]; [np.put_along_axis(a, np.where(k)[0][:, None], P[j], 0) for a, P in zip(lage, S.P)]
+        for t in S.nummern(r'^(kopf|kiefer)(_mund(wand)?)?$'): i = np.unique(S.F[S.ft == t]); k = qt == t; j = i[cKDTree(S.V[i]).query(H.V[q[k]])[1]]; [np.put_along_axis(a, np.where(k)[0][:, None], P[j], 0) for a, P in zip(lage, S.P)]
     attr = np.hstack([(H.Vg[q] - H.V.mean(0)) * np.sqrt(np.maximum(imp * imp - 1, 0))[:, None], H.Ng[q] * (wn * imp)[:, None]] + [(a - P.mean(0)) * wp[:, None] for a, P in zip(lage, H.P)])
     if S.fc:                                     # Punktfarben lenken leicht mit, gerechnet mit der hellen, sichtbaren Farbe (Wurzel = etwa Helligkeitsempfinden)
         fa = np.sqrt(farben(S, H.V[q], u[:, 1] % 1000)); attr = np.hstack([attr, fa * (R.FARBE * imp)[:, None]])
@@ -213,12 +217,24 @@ def bauen(nr, fern=False):
     w = {}
     for t, n in enumerate(S.teile):
         k = np.where(S.ft == t)[0]
-        if not H.klein[k[0]] or H.nurb[k[0]] or n.startswith('pfeil'): continue
+        if not H.klein[k[0]] or H.nurb[k[0]] or n.startswith('pfeil') or any(re.search(z[0], n) for z in R.ZOTTELN + R.RIEMEN): continue
         m = S.fm[k[0]]; si = H.frei[k] >= 2
         if re.search(R.INSCHRIFT, n):
             basis = n.replace('_inschrift', ''); kb = S.ft == S.teile.index(basis); st = zeichenfelder(S.V, S.F[k], si, Strahlen(S.V, S.F[kb]))
         else: st = stifte(S.V, S.F[k], si, next(z for mu, z in R.STIFT if re.search(mu, n)))
         for v, f, nn in st: extra.append((t, m, v, f, nn))
+    for mu, *z in R.ZOTTELN:
+        k = np.where(S.maske(mu))[0]
+        if len(k): i, f = np.unique(S.F[k], return_inverse=True); extra += [(S.ft[k[0]], S.fm[k[0]], *x) for x in zotteln(S.V[i], f.reshape(-1, 3), S.C[i].mean(1), H.frei[k] >= 2, z[fern], not fern)]
+    for (_, _, _, *z), k in zip(R.ZOPF, H.zopf):
+        if len(k): extra.append((S.ft[k[0]], S.fm[k[0]], *strang(S.V, S.F[k], *z[fern])))
+    for mu, mat, *z in R.PLATTE:
+        k = np.where(S.maske(mu))[0]; m = [i for i, x in enumerate(S.mats) if x[0] == mat]
+        if len(k) and m: extra.append((S.ft[k[0]], m[0], *platte(S.V, S.F[k], z[fern])))
+    riemen = []
+    for mu, *z in R.RIEMEN:
+        k = np.where(S.maske(mu))[0]
+        if len(k): riemen.append((k, Riemen(S.V, S.F[k], H.frei[k] >= 2, *z[fern]), mu))
     if fern:
         for n, mat, z, vor in R.BAENDER_FERN:
             for seite in (-1, 1):
@@ -226,7 +242,7 @@ def bauen(nr, fern=False):
                 if len(k): extra.append((S.teile.index(n), S.fm[k[0]], *band(S.V, S.F[k], z, vor)))
         for n, z in R.STAB_FERN:
             if n in S.teile: extra += [(S.teile.index(n), m, *x) for m, *x in stab(S, S.teile.index(n), z)]
-    pfeil = pfeil_holen(nr, fern) + messpunkte(S, R.VERSCHIEBEN if fern else []); ne = sum(len(e[3]) for e in extra) + sum(len(p['F']) for p in pfeil)
+    pfeil = pfeil_holen(nr, fern) + messpunkte(S, R.VERSCHIEBEN if fern else []); ne = sum(len(e[3]) for e in extra) + sum(x[1].zahl for x in riemen) + sum(len(p['F']) for p in pfeil)
     V, F, ft, fm, tief = nachbessern(H, R.ZIEL['fern' if fern else 'spiel'] - ne, fern)
     # Anpassung an die hohe Schale
     hp, hn, hw, ht = H.V, H.N, None, None; A = np.linalg.norm(fnormalen(H.V, H.F), axis=1) / 2
@@ -235,10 +251,15 @@ def bauen(nr, fern=False):
     if R.FEST:                                   # Mundhöhle und Mundspalt: im geschlossenen Mund entscheiden Millimeter, ob ein Punkt am Kiefer oder am Kopf hängt
         a, b = (F[np.isin(ft, S.nummern(x))] for x in (r'^kopf$', r'^kiefer$')); rand[np.intersect1d(a, b)] = 1; rand[F[np.isin(ft, S.nummern(R.FEST))]] = 1
     fv, hv = verbund(S, ft), verbund(S, H.teil); V = anpassen(V, F, fv, HP, HN, HW, hv, fest=rand, grenze=R.GRENZE[fern])
+    if R.DREHEN:
+        k = np.isin(ft, S.nummern(R.DREHEN)); h = np.isin(H.teil, S.nummern(R.DREHEN)); F[k], z = kanten_drehen(V, F[k], fv[k] * 1000 + fm[k], HP[h], HN[h], hv[h] * 1000 + H.mat[h]); print(f'    {z} Kanten gedreht')
     for mu, *h in R.AUFLIEGEND:
         k = F[np.isin(ft, S.nummern(mu))]; q = np.unique(k)
         if h[fern] and len(q): n = punktnormalen(V, k)[q]; n[:, 1] = np.maximum(n[:, 1], 0); V[q] += n * h[fern]   # nie nach unten: der Umhangsaum wird vermessen
     for mu, d in R.VERSCHIEBEN if fern else (): V[np.unique(F[np.isin(ft, S.nummern(mu))])] += d
+    for k, rm, mu in riemen:               # Riemen über die fertige Haut legen, Schnalle und Ende gehen mit
+        haut = np.isin(ft, S.nummern(R.HAUT_DARUNTER)); rm.legen(Strahlen(V, F[haut])); q = np.unique(F[np.isin(ft, S.nummern(mu[:-1] + '_'))]); V[q] += rm.mitnehmen(V[q])
+        extra.append((S.ft[k[0]], S.fm[k[0]], *rm.netz())); print(f'    Riemen {S.teile[S.ft[k[0]]]}: {rm.zahl} Dreiecke, angehoben im Mittel {rm.hub.mean() * 1000:.1f} mm, höchstens {rm.hub.max() * 1000:.1f} mm')
     g, N = normalen(V, F, fv, HP, HN, HW, hv, np.array([R.wert(R.KANTE, x, 75) for x in S.teile])[ft])
     print(f'    angepasst [{time.time() - t0:.0f} s]')
     if os.environ.get('TABELLE'):

@@ -62,6 +62,30 @@ def anpassen(V, F, teil, HP, HN, Hw, Ht, runden=3, haften=0.05, steif=0.12, fest
     return V0 + d * f[:, None]
 
 
+def kanten_drehen(V, F, art, HP, HN, Ha, runden=6):
+    """Dreiecke, die quer zur hohen Fläche stehen (Falten nach dem Zusammenziehen, als heller Strich zu sehen): die Kante zum Nachbarn
+    andersherum legen, wo beide neuen Dreiecke besser zur hohen Fassung passen. art: nur Nachbarn gleicher Art"""
+    F = F.copy(); baum = {a: (cKDTree(HP[Ha == a]), HN[Ha == a]) for a in np.unique(art)}; z = 0
+    def guete(f, a):
+        p = V[f]; n = np.cross(p[1] - p[0], p[2] - p[0]); l = np.linalg.norm(n); t, h = baum[a]; m = p.mean(0); _, i = t.query(np.vstack([m, 0.7 * p[:, None].mean(1) + 0.3 * m]), k=4); h = einheit(h[i.reshape(-1)].sum(0))
+        lang = np.linalg.norm(p - np.roll(p, 1, 0), axis=1).max(); return -1 if l < 1e-12 or l / lang < 1.5e-3 else n @ h / l
+    for _ in range(runden):
+        g = np.array([guete(f, a) for f, a in zip(F, art)]); u, fk, zk = kanten(F); da = {tuple(k) for k in u}; zu = [[] for _ in u]; [zu[k].append(i) for i, r in enumerate(fk) for k in r]; frei = np.ones(len(F), bool); n0 = z
+        for i in np.argsort(g):
+            if g[i] > 0.6: break
+            best = None
+            for k in fk[i]:
+                if len(zu[k]) != 2 or not frei[zu[k]].all(): continue
+                j = zu[k][0] if zu[k][1] == i else zu[k][1]; a, b = u[k]; c = F[i].sum() - a - b; d = F[j].sum() - a - b
+                if art[i] != art[j] or c == d or (min(c, d), max(c, d)) in da: continue
+                if F[i][(np.where(F[i] == a)[0][0] + 1) % 3] != b: a, b = b, a       # Umlauf in i: a → b → c
+                f1, f2 = np.array([c, a, d]), np.array([d, b, c]); w = min(guete(f1, art[i]), guete(f2, art[i]))
+                if w > min(g[i], g[j]) + 0.15 and (best is None or w > best[0]): best = (w, j, f1, f2, (min(c, d), max(c, d)))
+            if best: _, j, F[i], F[j], k = best; frei[[i, j]] = False; da.add(k); z += 1
+        if z == n0: break
+    return F, z
+
+
 def eckengruppen(V, F, winkel):
     """Ecken eines Punktes zu Glättungsgruppen zusammenfassen (winkel je Dreieck in Grad) → Gruppennummer je Ecke (m×3), Punkt je Gruppe"""
     n = einheit(fnormalen(V, F)); m = len(F); u, fk, z = kanten(F); c = np.cos(np.radians(winkel))
@@ -120,6 +144,34 @@ def stifte(V, F, sichtbar, seiten):
         ring = m + rr * (np.cos(w0)[:, None] * a + np.sin(w0)[:, None] * b); ring += np.outer(np.percentile(h, 35) - ring @ n, n); sp = m + n * (h.max() - m @ n)
         rn = einheit(einheit(ring - m - np.outer((ring - m) @ n, n)) * 0.75 + n)
         aus.append((np.vstack([ring, sp]), np.array([[i, (i + 1) % seiten, seiten] for i in range(seiten)]), np.vstack([rn, n])))
+    return aus
+
+
+def zotteln(V, F, C, sichtbar, anzahl, zinken):
+    """Fell aus vielen Büscheln: benachbarte Büschel zu breiten Zotteln zusammenfassen (Ansatz, Mitte mit Grat, Spitzen).
+    C = Helligkeit je Punkt (Ansatz dunkel, Spitze hell: daran wird die Wuchsrichtung erkannt) → V, F, N je Zottel"""
+    from scipy.cluster.vq import kmeans2
+    w, _ = verschweissen(V); st = stuecke(w[F], w.max() + 1); fn = fnormalen(V, F); B = []
+    for i in np.split(np.argsort(st, kind='stable'), np.cumsum(np.bincount(st))[:-1]):
+        if sichtbar[i].mean() < 0.12: continue
+        q = np.unique(F[i]); X = V[q]; c = C[q]; m = X.mean(0); a = np.linalg.svd(X - m, full_matrices=False)[2][0]; t = (X - m) @ a
+        if np.polyfit(t, c, 1)[0] < 0: a, t = -a, -t
+        if np.ptp(t) > 0.008: B.append(np.r_[m + a * t.min(), m, m + a * t.max(), einheit(fn[i][sichtbar[i]].sum(0))])
+    B = np.array(B); W, M, S, n = B[:, :3], B[:, 3:6], B[:, 6:9], B[:, 9:]
+    _, g = kmeans2(np.hstack([W, M, S * 0.6]), anzahl, minit='++', seed=7, iter=60); aus = []
+    for j in range(anzahl):
+        k = g == j
+        if not k.any(): continue
+        w0, m0, s0 = W[k].mean(0), M[k].mean(0), S[k].mean(0); a = einheit(s0 - w0); o = einheit(n[k].sum(0)); o = einheit(o - a * (o @ a)); b = np.cross(o, a)
+        halb = max(0.007, 1.75 * ((M[k] - m0) @ b).std()); lang = lambda P, x: np.percentile((P[k] - m0) @ a, x); h = lambda P: np.percentile((P[k] - m0) @ o, 70)
+        ab, bis, hoch = lang(W, 12) - 0.004, lang(S, 88), h(M)
+        pkt = lambda l, q, z: m0 + a * l + b * q * halb + o * z
+        if zinken:                                # Ansatz links/Grat/rechts, Mitte links/Grat/rechts, zwei Spitzen
+            P = np.array([pkt(ab, -.8, h(W) - .003), pkt(ab, 0, h(W) + .001), pkt(ab, .8, h(W) - .003), pkt(0, -1.05, hoch - .003), pkt(0, 0, hoch + .003), pkt(0, 1.05, hoch - .003),
+                          pkt(bis, -.62, h(S)), pkt(bis * 0.8, .6, h(S))]); f = [[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4], [3, 4, 6], [4, 5, 7]]; u = [-.5, 0, .5, -.6, 0, .6, -.3, .3]
+        else: P = np.array([pkt(ab, -1.1, h(W)), pkt(ab, 1.1, h(W)), pkt(bis, 0, h(S) + .003)]); f = [[0, 1, 2]]; u = [-.4, .4, 0]
+        f = np.array(f); f = f if (np.cross(P[f[0][1]] - P[f[0][0]], P[f[0][2]] - P[f[0][0]]) @ o) > 0 else f[:, ::-1]
+        aus.append((P, f, einheit(o + b * np.array(u)[:, None] + a * 0.15)))
     return aus
 
 

@@ -67,8 +67,8 @@ Hat ein Modell weich verlaufende Punktfarben (`COLOR_0`, linear, malgenommen mit
 
     NAME=ork QUELLE=../../ork ZIELORDNER=../../ork DATEIEN='koerper.glb haare{}.glb kleidung{}.glb waffe{}.glb' ./bau.sh 1
 
-(`QUELLE` und `ZIELORDNER` am besten als ganze Pfade.) Ergebnis: `ork1_spiel.glb` mit höchstens 6 000 und `ork1_fern.glb` mit
-höchstens 1 500 Dreiecken, etwa 230 und 95 KB, gut eine Minute.
+(`QUELLE` und `ZIELORDNER` am besten als ganze Pfade.) Ergebnis: `ork1_spiel.glb` mit höchstens 7 500 und `ork1_fern.glb` mit
+höchstens 1 800 Dreiecken, etwa 280 und 110 KB, gut eine Minute.
 
 - `NAME`: Anfang der Ausgabedateien und Schalter für eigene Regeln. `DATEIEN`: Eingaben aus `QUELLE`, `{}` ist die Stufe,
   Körper zuerst, Waffe zuletzt.
@@ -76,13 +76,22 @@ höchstens 1 500 Dreiecken, etwa 230 und 95 KB, gut eine Minute.
 - Waffenhand: gibt es `hand_r_griff`, gilt rechts, sonst links. Das Gesicht wird über `kopf_augen` gefunden.
 - Alle Ork-Werte (Ziele, Teile, Vorräte) stehen im letzten Block von `regeln.py`; die Werte der Menschen bleiben davon unberührt.
   Neue Teile dort eintragen: `klein` (entfällt), `EINWANDIG`, `WICHTIG`, `EIGEN` (fester Dreiecksvorrat, damit ein Teil nicht dem Budget
-  zum Opfer fällt: Hauer, Zähne, Mund, Krallen, Fellbüschel).
+  zum Opfer fällt: Hauer, Zähne, Mund, Krallen, Schild, Schulterstück, Schurze).
 - `VERBUND`: Hautteile mit gleichem Material werden als eine Fläche reduziert und danach wieder den Teilen zugeordnet. Das setzt
   voraus, dass Rumpf, Arme und Beine wirklich **ein** Hautmaterial haben (Farbe über `COLOR_0`); viele einzelne Hautmaterialien
   verbrauchen das ganze Budget an ihren Grenzen.
 - `FLECK`: kleine Rost-, Kerben- und Maserungsflecken an Schild und Schwert nehmen das Material ringsum an.
-- Mit Kieferknochen kommt die Pose `maul` dazu (`posen.js`). Die Mundhöhle (`*_mund`) wird in dieser Pose reduziert und beim Anpassen
-  nicht verschoben: bei geschlossenem Mund liegen ihre Wände aufeinander, da entscheiden Millimeter.
+- `GANZ`: Teile, die nicht an der Sichtbarkeit beschnitten werden. Geschlossene Körper (Schild, Schulterstück) bekommen beim Reduzieren
+  sonst Zacken und Löcher an den Schnittkanten.
+- `DREHEN`: Bei großen Flächen (Haut, Schurze) wird nach dem Anpassen eine Kante umgelegt, wo ein Dreieck quer zur hohen Fläche steht.
+- Neu aufgebaut statt reduziert (`ersatz.py`, `zotteln` in `reduktion.py`), Maße kommen immer aus der hohen Fassung:
+  - `ZOTTELN`: Das Fell aus rund 1 500 Büscheln wird zu breiten Zotteln zusammengefasst (80 zu je 6 Dreiecken, fern 44 zu je 1).
+  - `RIEMEN`: Der Brustriemen wird aus Querschnitten gebaut und erst über die fertige grobe Haut gelegt, mit festem Mindestabstand.
+    Schnalle und Riemenende gehen mit. Reduziert man Riemen und Haut einzeln, verschwindet der Riemen stückweise in der Haut.
+  - `ZOPF`: Was weiter als 8 mm vom Kopf absteht, wird ein Schlauch mit aufgefächerten Spitzen.
+  - `PLATTE`: dunkle Scheibe im Inneren des Schildes, damit man durch vergröberte Fugen nicht hindurchsieht.
+- Mit Kieferknochen kommt die Pose `maul` dazu (`posen.js`). Mundhöhle und Mundwände (`*_mund`, `*_mundwand`) werden in dieser Pose reduziert und beim
+  Anpassen nicht verschoben: bei geschlossenem Mund liegen ihre Wände aufeinander, da entscheiden Millimeter.
 - Haut, die `skelett.js` unter Kleidung weglässt, erkennt das Werkzeug an denselben Mustern (`DECKT` in `sicht.py`); wird das dort
   geändert, hier nachziehen.
 - Sichtprüfung: `turm/vorschau/spielfassung.html?figur=ork`.
