@@ -68,8 +68,7 @@ export async function erzeugeKern({ leinwand, L, ton = null, erzeugeWelt, params
   const [m1, m2, m3, ork, welt] = await Promise.all([teil(ladeFigur('mensch/', 'mensch1')), teil(ladeFigur('mensch/', 'mensch2')), teil(ladeFigur('mensch/', 'mensch3')), teil(ladeOrk()), erzeugeWelt(renderer, { qualitaet: Z.qualitaet, fortschritt: a => { weltTeil = a; ladeStand(); } })]);
   const MENSCHEN = [null, m1, m2, m3], { bodenHoehe } = welt;
   szene.add(welt.gruppe); if (welt.umgebung) szene.environment = welt.umgebung; if (welt.umgebungStaerke != null) szene.environmentIntensity = welt.umgebungStaerke; if (welt.nebel) szene.fog = welt.nebel; if (welt.himmel) szene.background = welt.himmel;
-  // Effekte nie in „hoch“: Bodenflecken und Brocken allein kämen dort auf 90.000 Dreiecke, mehr als 20 Orks samt Schatten
-  const FX = erzeugeEffekte(szene, { qualitaet: Z.qualitaet === 'niedrig' ? 'niedrig' : 'mittel', bodenHoehe, bodenFarbe: welt.bodenFarbe, feuerschein: 0.6, feld: { minX: FELD.minX - 2, maxX: FELD.maxX + 2, minZ: FELD.minZ, maxZ: FELD.maxZ } });
+  const FX = erzeugeEffekte(szene, { qualitaet: Z.qualitaet, bodenHoehe, bodenFarbe: welt.bodenFarbe, feuerschein: 0.6, feld: { minX: FELD.minX - 2, maxX: FELD.maxX + 2, minZ: FELD.minZ, maxZ: FELD.maxZ } });
   const P = erzeugeProjektile(szene, { bodenHoehe, qualitaet: Z.qualitaet, effekte: FX, licht: welt.sonne.position.clone().sub(welt.sonne.target.position), arten: [['pfeil', 1], ['pfeil', 2], ['pfeil', 3]] }); await teil(P.bereit);
 
   /* ================= Nah- und Fernfassung an einem Skelett ================= */
@@ -398,7 +397,7 @@ export async function erzeugeKern({ leinwand, L, ton = null, erzeugeWelt, params
   function hagelZielen(b) { b = !!b; if (b === Z.hagelZielen) return; if (b && (L.zustand.hagel.rest > 0 || L.zustand.phase !== 'welle')) return melde('hagelZielen', false); Z.hagelZielen = b; if (!b) hagelKreis.weg(); melde('hagelZielen', b); }
 
   /* ================= Kamera ================= */
-  const K = { ziel: new V(0.2, 0.4, 0.6), soll: new V(0.2, 0.4, 0.6), d: 20, dSoll: 20, dMin: 5, dMax: 40, r: new V(0, 1, 1), schwung: new V(), rand: { oben: 64, unten: 96, links: 0, rechts: 0 }, versatz: new THREE.Vector2(), beruehrt: false, wackel: 0, zeit: 0 };
+  const K = { ziel: new V(0.2, 0.4, 0.6), soll: new V(0.2, 0.4, 0.6), d: 20, dSoll: 20, dMin: 5, dMax: 40, r: new V(0, 1, 1), schwung: new V(), rand: { oben: 64, unten: 96, links: 0, rechts: 0 }, versatz: new THREE.Vector2(), name: null, vorher: null, randNeu: false, sprung: false, wackel: 0, zeit: 0 };
   const hoch = () => breite / hoehe < 0.8, flach = () => !hoch() && hoehe < 520, randOben = () => K.rand.oben * (flach() ? 0.2 : 1), wackeln = s => { if (Z.bewegung) K.wackel = Math.min(0.07, Math.max(K.wackel, s)); };
   // Abstand, bei dem alle Punkte in den freien Teil des Bildes passen
   function passend(ziel, punkte, rand = 0.95) {
@@ -411,16 +410,30 @@ export async function erzeugeKern({ leinwand, L, ton = null, erzeugeWelt, params
     grund: () => flach() ? [new V(0.4, 0.3, 1.6), [[-4.7, 0.3, 0], [4.7, 0.5, 6.4], [TOR.x + 1.3, 0, TOR.z], [2.6, 0.9, -3.4]]] : hoch() ? [new V(0.2, 0.4, 0.6), [[-4.5, 0.3, -1.5], [4.6, 0.5, 5.6], [TOR.x + 1.3, 0, TOR.z], [2.6, 0.9, -7]]] : [new V(0.4, 0.3, 1.2), [[-4.9, 0.3, -1.5], [4.7, 0.5, 6.4], [TOR.x + 1.3, 0, TOR.z], [4.8, 0.9, -7.2]]],
     alles: () => [new V(2.4, 0.4, -2.2), [[-1.9, 1.5, 5], [-0.8, 2, -9.8], [2, 2.5, -10.6], [8, 2, -3.4], [TOR.x + 1.3, 0, TOR.z], [TOR.x - 1.3, 0, TOR.z]]],
   };
-  function ansicht(name, sofort = false) { const [ziel, punkte] = ANSICHT[name](); K.soll.copy(ziel); K.dSoll = passend(ziel, punkte); K.name = name; K.schwung.set(0, 0, 0); if (sofort) { K.ziel.copy(K.soll); K.d = K.dSoll; } }
+  Object.defineProperty(Z, 'ansicht', { enumerable: true, get: () => K.name ?? null });       // 'grund' | 'alles' | null (selbst verschoben oder Platz gewählt)
+  const RAND = { oben: 64, unten: 96, links: 0, rechts: 0 }, weitester = () => Math.min(42, passend(...ANSICHT.alles())) * 1.04;      // weiter weg verschwindet das Feld im Dunst
+  // Gewählten Platz in den freien Teil des Bildes holen, dabei nicht näher heran als vorher
+  function zeigePlatz(sofort = false) {
+    const p = welt.plaetze[Z.gewaehlt]; K.schwung.set(0, 0, 0); K.soll.set(p.x, 0.4, p.z); K.dSoll = clamp(Math.max(K.vorher?.d ?? 0, passend(K.soll, [-1, 1].map(a => [p.x + a * 5.4, 0.3, p.z]))), K.dMin, K.dMax); begrenze(K.soll, 0);
+    if (sofort) { K.ziel.copy(K.soll); K.d = K.dSoll; }
+  }
+  // Ränder haben sich geändert: Ausschnitt neu rechnen, außer der Nutzer hat ihn selbst eingestellt. Läuft erst beim nächsten Bild, wenn Ränder, Wahl und Format zusammenpassen.
+  function randAnwenden() { const s = !!K.sprung; K.randNeu = K.sprung = false; K.dMax = weitester(); if (Z.gewaehlt != null) { if (K.vorher) zeigePlatz(s); } else if (K.name) ansicht(K.name, s); if (s) K.neuerRand = true; }
+  function ansicht(name, sofort = false) { const [ziel, punkte] = ANSICHT[name](); K.soll.copy(ziel); K.dSoll = Math.min(passend(ziel, punkte), K.dMax); K.name = name; K.schwung.set(0, 0, 0); if (sofort) { K.ziel.copy(K.soll); K.d = K.dSoll; } }
   function begrenze(p, d) { const f = clamp((d - 8) / 20, 0, 1); p.x = clamp(p.x, lerp(-6.5, -3, f), lerp(9, 6, f)); p.z = clamp(p.z, lerp(-17, -9, f), lerp(7.5, 3, f)); return p; }
   function groesse() {
     breite = Math.max(1, leinwand.clientWidth || innerWidth); hoehe = Math.max(1, leinwand.clientHeight || innerHeight); renderer.setPixelRatio(Math.min(GRAFIK[Z.qualitaet].pixel, devicePixelRatio || 1)); renderer.setSize(breite, hoehe, false);
     kamera.aspect = breite / hoehe; kamera.fov = hoch() ? 46 : 34; K.r.set(...(hoch() ? [0.08, 1.05, 1] : [0.22, 0.92, 1])).normalize(); kamera.updateProjectionMatrix();
-    K.dMin = hoch() ? 6 : 7; K.dMax = passend(...ANSICHT.alles()) * 1.04;
+    K.dMin = hoch() ? 6 : 7; K.dMax = weitester();
   }
-  let format = '';
-  function anpassen() { groesse(); const f = hoch() ? 'h' : 'q'; if (f !== format || !K.beruehrt) { format = f; ansicht(K.name === 'alles' ? 'alles' : 'grund', true); } kameraStellen(0); welt.update(0, kamera); zeichne(); }
+  const formatJetzt = () => innerWidth / innerHeight < 0.8 ? 'h' : 'q'; let format = formatJetzt();
+  function anpassen() {
+    const f = formatJetzt(), neu = f !== format; if (neu) { format = f; Object.assign(K.rand, RAND); }      // die alten Ränder gehören zum alten Format, die Oberfläche meldet gleich neue
+    groesse();
+    if (neu) { K.sprung = true; if (Z.gewaehlt != null) { K.vorher = { soll: ANSICHT.grund()[0], d: 0, name: 'grund' }; zeigePlatz(true); } else ansicht(K.name === 'alles' ? 'alles' : 'grund', true); } else K.randNeu = true;
+    kameraStellen(0); welt.update(0, kamera); zeichne(); }
   function kameraStellen(dt) {
+    if (K.randNeu) randAnwenden();
     K.zeit += dt; const f = 1 - Math.exp(-dt * 7);
     if (K.schwung.lengthSq() > 1e-4 && !finger.size) { K.soll.addScaledVector(K.schwung, dt); K.schwung.multiplyScalar(Math.exp(-dt * 6)); begrenze(K.soll, K.dSoll); K.ziel.copy(K.soll); }
     K.ziel.lerp(K.soll, f); K.d += (K.dSoll - K.d) * f; const vx = (K.rand.rechts - K.rand.links) / 2, vy = (K.rand.unten - randOben()) / 2, n = K.neuerRand ? 1 : f; K.neuerRand = false; K.versatz.x += (vx - K.versatz.x) * n; K.versatz.y += (vy - K.versatz.y) * n;
@@ -452,8 +465,8 @@ export async function erzeugeKern({ leinwand, L, ton = null, erzeugeWelt, params
     const f = finger.get(e.pointerId); if (!f) { if (Z.hagelZielen && e.pointerType === 'mouse') hagelZeigen(e.clientX, e.clientY); return; } f.x = e.clientX; f.y = e.clientY; if (!geste) return;
     if (geste.art === 'hagel') hagelZeigen(f.x, f.y);
     else if (geste.art === 'tippen' && Math.hypot(f.x - geste.x, f.y - geste.y) > 10) { geste.art = 'ziehen'; geste.anker = aufEbene(f.x, f.y, geste.anker || new V()); }
-    if (geste.art === 'ziehen') { K.beruehrt = true; K.name = K.vorher = null; const jetzt = e.timeStamp, vx = K.soll.x, vz = K.soll.z; nachziehen(f.x, f.y); kameraStellen(0); const dt = Math.max(0.008, (jetzt - geste.zuletzt) / 1000); geste.zuletzt = jetzt; K.schwung.lerp(_b.set((K.soll.x - vx) / dt, 0, (K.soll.z - vz) / dt), 0.4); }
-    else if (geste.art === 'zoom' && finger.size === 2) { K.beruehrt = true; K.name = K.vorher = null; const [a, b] = [...finger.values()]; K.d = K.dSoll = clamp(geste.d * geste.weit / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), K.dMin, K.dMax); kameraStellen(0); nachziehen((a.x + b.x) / 2, (a.y + b.y) / 2); kameraStellen(0); }
+    if (geste.art === 'ziehen') { K.name = K.vorher = null; const jetzt = e.timeStamp, vx = K.soll.x, vz = K.soll.z; nachziehen(f.x, f.y); kameraStellen(0); const dt = Math.max(0.008, (jetzt - geste.zuletzt) / 1000); geste.zuletzt = jetzt; K.schwung.lerp(_b.set((K.soll.x - vx) / dt, 0, (K.soll.z - vz) / dt), 0.4); }
+    else if (geste.art === 'zoom' && finger.size === 2) { K.name = K.vorher = null; const [a, b] = [...finger.values()]; K.d = K.dSoll = clamp(geste.d * geste.weit / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), K.dMin, K.dMax); kameraStellen(0); nachziehen((a.x + b.x) / 2, (a.y + b.y) / 2); kameraStellen(0); }
   });
   const loslassen = (e, abbruch) => {
     if (!finger.delete(e.pointerId)) return; const g = geste;
@@ -464,7 +477,7 @@ export async function erzeugeKern({ leinwand, L, ton = null, erzeugeWelt, params
     else if (e.timeStamp - (g.zuletzt || 0) > 90) K.schwung.set(0, 0, 0);
   };
   leinwand.addEventListener('pointerup', e => loslassen(e, false)); leinwand.addEventListener('pointercancel', e => loslassen(e, true)); leinwand.addEventListener('contextmenu', e => e.preventDefault());
-  leinwand.addEventListener('wheel', e => { e.preventDefault(); K.beruehrt = true; K.name = K.vorher = null; const a = aufEbene(e.clientX, e.clientY, new V()), d = K.d; K.d = K.dSoll = clamp(d * Math.exp(clamp(e.deltaY, -120, 120) * 0.0014), K.dMin, K.dMax); K.soll.copy(K.ziel); kameraStellen(0); geste = { anker: a }; nachziehen(e.clientX, e.clientY); geste = null; kameraStellen(0); }, { passive: false });
+  leinwand.addEventListener('wheel', e => { e.preventDefault(); K.name = K.vorher = null; const a = aufEbene(e.clientX, e.clientY, new V()), d = K.d; K.d = K.dSoll = clamp(d * Math.exp(clamp(e.deltaY, -120, 120) * 0.0014), K.dMin, K.dMax); K.soll.copy(K.ziel); kameraStellen(0); geste = { anker: a }; nachziehen(e.clientX, e.clientY); geste = null; kameraStellen(0); }, { passive: false });
 
   /* ================= Ereignisse der LOGIK ================= */
   let phase = L.zustand.phase;
@@ -531,12 +544,12 @@ export async function erzeugeKern({ leinwand, L, ton = null, erzeugeWelt, params
     qualitaet(q) { if (q === undefined) return Z.auto ? 'auto' : Z.qualitaet; if (q === 'auto') { Z.auto = true; mess.wechsel = 0; mess.warten = 2; mess.war = null; mess.l = []; merke(SPEICHER_GRAFIK, null); if (Z.qualitaet === 'hoch') return; grafik('mittel'); } else if (GRAFIK[q]) { Z.auto = false; merke(SPEICHER_GRAFIK, q); grafik(q); } },
     bewegung(b) { if (b === undefined) return Z.bewegung; Z.bewegung = !!b; if (!b) K.wackel = 0; merke(SPEICHER_BEWEGUNG, b ? '1' : '0'); },
     waehle(i) { Z.gewaehlt = i ?? null; reichweiteZeigen(); K.schwung.set(0, 0, 0);
-      if (i == null) { const v = K.vorher; K.vorher = null; if (!v) return; K.beruehrt = v.beruehrt; if (v.name && !v.beruehrt) return ansicht(v.name); K.name = v.name; K.soll.copy(v.soll); K.dSoll = v.d; return; }      // zurück zur Ansicht von vorher, falls niemand die Kamera bewegt hat
-      K.vorher ||= { soll: K.soll.clone(), d: K.dSoll, name: K.name, beruehrt: K.beruehrt }; K.beruehrt = true; K.name = null; const p = welt.plaetze[i]; K.soll.set(p.x, 0.4, p.z);
-      K.dSoll = clamp(Math.max(K.vorher.d, passend(K.soll, [-1, 1].map(a => [p.x + a * 5.4, 0.3, p.z]))), K.dMin, K.dMax); begrenze(K.soll, 0);
+      if (i == null) { const v = K.vorher; K.vorher = null; if (!v) return; if (v.name) return ansicht(v.name); K.soll.copy(v.soll); K.dSoll = Math.min(v.d, K.dMax); return; }      // zurück zur Ansicht von vorher, falls niemand die Kamera bewegt hat
+      K.vorher ||= { soll: K.soll.clone(), d: K.dSoll, name: K.name }; K.name = null; zeigePlatz(); K.randNeu = true;
     },
-    uebersicht() { K.vorher = null; K.beruehrt = true; ansicht('alles'); }, grundansicht() { K.vorher = null; ansicht('grund'); K.beruehrt = false; },
-    freiraum(r) { for (const [k, v] of Object.entries(r || {})) if (k in K.rand && Number.isFinite(v)) K.rand[k] = clamp(v, 0, (k === 'oben' || k === 'unten' ? hoehe : breite) * (k === 'unten' ? 0.6 : 0.3)); if (!K.beruehrt && K.name) ansicht(K.name); K.dMax = passend(...ANSICHT.alles()) * 1.04; },
+    uebersicht() { K.vorher = null; ansicht('alles'); }, grundansicht() { K.vorher = null; ansicht('grund'); },
+    // Verdeckte Ränder in CSS-Pixeln; links und rechts höchstens 45 % der Breite, unten 60 %, oben 30 % der Höhe
+    freiraum(r) { for (const [k, v] of Object.entries(r || {})) if (k in K.rand && Number.isFinite(v)) K.rand[k] = clamp(v, 0, k === 'oben' ? hoehe * 0.3 : k === 'unten' ? hoehe * 0.6 : breite * 0.45); K.randNeu = true; },
     reichweiteZeigen, schritt, zeichne, welt, L,
     los() { if (laeuft) return; laeuft = true; letzt = performance.now(); if (!hand) requestAnimationFrame(schleife); },
     // Für Prüfskripte
