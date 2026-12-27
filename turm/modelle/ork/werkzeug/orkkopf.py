@@ -66,37 +66,53 @@ def rbox(P, c, b, r, rot=(0, 0, 0), sym=False):
 
 
 EX, EY, EZ = EYE
-BRAUE = [(-0.066, -0.272, 1.672, 0.0110), (-0.040, -0.298, 1.678, 0.0130), (-0.013, -0.305, 1.673, 0.0120),
-         (0.013, -0.305, 1.673, 0.0120), (0.040, -0.298, 1.678, 0.0130), (0.066, -0.272, 1.672, 0.0110)]
-NASE = [(0, -0.296, 1.662, 0.0105), (0, -0.306, 1.646, 0.0125), (0, -0.316, 1.632, 0.0140)]
-KIEFERAST = [(0.058, -0.196, 1.610, 0.0140), (0.064, -0.206, 1.574, 0.0160), (0.062, -0.220, 1.550, 0.0160)]
-HALS = [(0, -0.055, 1.430, 0.068), (0, -0.098, 1.500, 0.064), (0, -0.150, 1.580, 0.058)]
+# Brauenwulst: weit vor, über den Augen tief, innen tiefer gezogen (grimmig)
+BRAUE = [(-0.068, -0.276, 1.669, 0.0110), (-0.041, -0.304, 1.674, 0.0135), (-0.014, -0.312, 1.667, 0.0120),
+         (0.014, -0.312, 1.667, 0.0120), (0.041, -0.304, 1.674, 0.0135), (0.068, -0.276, 1.669, 0.0110)]
+NASE = [(0, -0.301, 1.660, 0.0095), (0, -0.313, 1.645, 0.0120), (0, -0.327, 1.630, 0.0135)]
+# Unterkiefer: Ast vom Gelenk zum Kieferwinkel, Körper vom Winkel bis zum Kinn (gerundeter Unterrand)
+KIEFERAST = [(0.058, -0.192, 1.612, 0.0130), (0.064, -0.199, 1.582, 0.0150), (0.064, -0.207, 1.562, 0.0160)]
+KIEFERKOERPER = [(0.064, -0.207, 1.562, 0.0160), (0.060, -0.244, 1.556, 0.0165), (0.047, -0.280, 1.551, 0.0165),
+                 (0.021, -0.309, 1.548, 0.0162)]
+KINNSTEG = [(-0.021, -0.311, 1.5485, 0.0165), (0.021, -0.311, 1.5485, 0.0165)]     # breites Kinn ohne Mittelkante
+HALS = [(0, -0.055, 1.430, 0.070), (0, -0.098, 1.500, 0.066), (0, -0.150, 1.580, 0.058)]
+# Kopfnicker (hinter dem Ohr zur Drosselgrube) und Nackenmasse: im Feld, damit Kopf- und Halsregion dieselbe Form haben
+KOPFNICKER = [(0.056, -0.172, 1.605, 0.0100), (0.040, -0.152, 1.545, 0.0105), (0.016, -0.133, 1.448, 0.0090)]
+NACKEN = [(0, -0.010, 1.440, 0.050), (0, -0.040, 1.505, 0.050), (0, -0.075, 1.565, 0.044)]
 
 
 def schaedel(P):
-    # Hirnschädel: flaches, schräges Ei (Längsachse 15° nach vorn unten) + Hinterhaupt + Schläfenmuskel
-    d = ell(P, (0, -0.166, 1.712), (0.080, 0.118, 0.081), (22, 0, 0))
-    d = smin(d, ell(P, (0, -0.090, 1.668), (0.058, 0.044, 0.052)), 0.03)
-    d = smin(d, ell(P, (0.058, -0.205, 1.664), (0.020, 0.052, 0.036), (0, 0, 8), sym=True), 0.025)
+    # Hirnschädel: niedriges, breites, schräges Ei (Stirn flieht gleich hinter dem Brauenwulst), kurzes Hinterhaupt,
+    # Schläfenmuskel
+    d = ell(P, (0, -0.174, 1.700), (0.085, 0.100, 0.068), (13, 0, 0))
+    d = smin(d, ell(P, (0, -0.108, 1.662), (0.056, 0.034, 0.044)), 0.03)
+    d = smin(d, ell(P, (0.058, -0.205, 1.664), (0.021, 0.050, 0.034), (0, 0, 8), sym=True), 0.025)
     return d
 
 
 def gesicht(P):
     d = rbox(P, (0, -0.250, 1.636), (0.040, 0.026, 0.024), 0.026)                         # Mittelgesicht
-    d = smin(d, rbox(P, (0, -0.276, 1.588), (0.022, 0.026, 0.012), 0.028, (-8, 0, 0)), 0.022)  # Schnauze (Ober-/Unterkiefer vorn)
-    d = smin(d, rbox(P, (0, -0.254, 1.560), (0.034, 0.044, 0.004), 0.026, (-6, 0, 0)), 0.026)
-    d = smin(d, ell(P, (0, -0.215, 1.548), (0.044, 0.040, 0.022)), 0.03)                   # Mundboden bis zum Hals  # Unterkiefer, breit
-    d = smin(d, kette(P, KIEFERAST, sym=True), 0.022)                                      # Kieferast bis zum Gelenk
-    d = smin(d, kette(P, BRAUE), 0.014)                                                    # Brauenwulst
-    d = smin(d, ell(P, (0.054, -0.268, 1.630), (0.022, 0.024, 0.014), (0, 0, 28), sym=True), 0.014)   # Jochbein
-    d = smin(d, kette(P, [(0.062, -0.250, 1.632, 0.0085), (0.072, -0.206, 1.627, 0.0075)], sym=True), 0.012)  # Jochbogen
-    d = smin(d, kette(P, NASE), 0.014)                                                     # Nasenrücken (flach, breit)
-    d = smin(d, ell(P, (0, -0.331, 1.620), (0.0225, 0.0100, 0.0110)), 0.008)              # Nasenspitze (breit, flach)
-    d = smin(d, ell(P, (0.0265, -0.317, 1.616), (0.0150, 0.0135, 0.0110), (0, 0, -22), sym=True), 0.009)  # Nasenflügel (weit)
-    d = smin(d, ell(P, (0, -0.328, 1.598), (0.034, 0.0110, 0.0095), (12, 0, 0)), 0.010)   # Oberlippe
-    d = smin(d, ell(P, (0, -0.336, 1.581), (0.034, 0.0125, 0.0100), (-10, 0, 0)), 0.010)  # Unterlippe (vorstehend)
-    d = smin(d, ell(P, (0, -0.318, 1.553), (0.030, 0.016, 0.019)), 0.014)                 # breites Kinn
-    d = smin(d, ell(P, (0.050, -0.222, 1.585), (0.017, 0.032, 0.028), (0, 0, 10), sym=True), 0.024)   # Kaumuskel
+    d = smin(d, rbox(P, (0, -0.272, 1.590), (0.022, 0.022, 0.010), 0.028, (-8, 0, 0)), 0.022)  # Oberkiefer vorn (Schnauze)
+    d = smin(d, kette(P, KIEFERAST, sym=True), 0.020)                                      # Kieferast bis zum Gelenk
+    d = smin(d, kette(P, KIEFERKOERPER, sym=True), 0.024)                                  # Unterkiefer, gerundet
+    d = smin(d, kette(P, KINNSTEG), 0.014)
+    d = smin(d, ell(P, (0, -0.246, 1.548), (0.040, 0.056, 0.020), (-28, 0, 0)), 0.026)    # Mundboden: schräg vom Kinn zur Kehle
+    d = smin(d, ell(P, (0, -0.200, 1.530), (0.030, 0.034, 0.030), (-34, 0, 0)), 0.032)    # Kehle: füllt den Winkel Kinn-Hals
+    d = smin(d, kette(P, BRAUE), 0.013)                                                    # Brauenwulst
+    d = smin(d, ell(P, (0.054, -0.270, 1.630), (0.021, 0.022, 0.013), (0, 0, 28), sym=True), 0.018)   # Jochbein
+    d = smin(d, kette(P, [(0.062, -0.252, 1.632, 0.0085), (0.072, -0.206, 1.627, 0.0075)], sym=True), 0.012)  # Jochbogen
+    d = smin(d, ell(P, (0.057, -0.224, 1.592), (0.015, 0.025, 0.031), (30, 0, 0), sym=True), 0.024)   # Kaumuskel
+    d = smin(d, kette(P, NASE), 0.012)                                                     # Nasenrücken (niedrig, breit)
+    d = smin(d, ell(P, (0, -0.336, 1.621), (0.0170, 0.0100, 0.0105)), 0.009)              # Nasenspitze (breit, platt)
+    d = smin(d, ell(P, (0.0230, -0.325, 1.6155), (0.0120, 0.0110, 0.0095), (0, 0, -25), sym=True), 0.007)  # Nasenflügel
+    d = smin(d, ell(P, (0, -0.326, 1.5985), (0.031, 0.0075, 0.0065), (15, 0, 0)), 0.010)  # Oberlippe
+    d = smin(d, ell(P, (0, -0.332, 1.5805), (0.031, 0.0095, 0.0078), (-12, 0, 0)), 0.010) # Unterlippe (vorstehend)
+    d = smin(d, ell(P, (0.024, -0.338, 1.5840), (0.0070, 0.0050, 0.0045), sym=True), 0.005)   # Wulst um die Hauer
+    d = smin(d, ell(P, (0, -0.324, 1.552), (0.025, 0.013, 0.016)), 0.012)                 # Kinn
+    # Kinn-Lippen-Furche und Nasenflügelfurchen
+    Q = P.copy(); Q[..., 0] = np.abs(Q[..., 0])
+    d = smax(d, -ell(P, (0, -0.342, 1.5675), (0.022, 0.0050, 0.0032)), 0.004)
+    d = smax(d, -ell(Q, (0.0365, -0.322, 1.612), (0.0035, 0.0080, 0.0100), (0, 0, -30)), 0.004)
     return d
 
 
@@ -110,12 +126,14 @@ def kopf_sdf(P):
     d = schaedel(P)
     d = smin(d, gesicht(P), 0.026)
     d = smin(d, kette(P, HALS), 0.034)
-    # Augenhöhle: Mulde unter dem Brauenwulst, dann die Lidschale über dem Augapfel
+    d = smin(d, kette(P, NACKEN), 0.040)
+    d = smin(d, kette(P, KOPFNICKER, sym=True), 0.012)
+    # tief liegende Augen: Mulde unter dem Brauenwulst, Lidschale über dem Augapfel, schweres Oberlid
     de = augenhoehle(P)
-    # tief liegende Augen: Mulde nach oben unter den Brauenwulst verschoben, unten flach in die Wange
     Q = P.copy(); Q[..., 0] = np.abs(Q[..., 0])
-    d = smax(d, -ell(Q, EYE + np.array([0.001, -0.004, 0.0035]), (0.0185, 0.0120, 0.0135), (0, 0, 12)), 0.007)
-    d = smin(d, de - RE, 0.006)
+    d = smax(d, -ell(Q, EYE + np.array([0.001, -0.004, 0.0010]), (0.0170, 0.0110, 0.0120), (0, 0, 12)), 0.006)
+    d = smin(d, de - RE, 0.005)
+    d = smin(d, ell(Q, EYE + np.array([-0.001, -0.0085, 0.0085]), (0.0150, 0.0060, 0.0042), (0, -8, 12)), 0.004)   # Oberlidfalte
     return d
 
 
@@ -123,7 +141,7 @@ def kopf_sdf(P):
 def mitte(z):
     # Mittellinie der Querschnitte (Halsachse unten, Schädelmitte oben)
     return float(np.interp(z, [1.40, 1.46, 1.52, 1.56, 1.60, 1.64, 1.70, 1.76, 1.80],
-                           [-0.040, -0.072, -0.110, -0.150, -0.190, -0.200, -0.185, -0.175, -0.170]))
+                           [-0.040, -0.072, -0.110, -0.150, -0.190, -0.200, -0.190, -0.180, -0.175]))
 
 
 def theta(n, a=0.80):
@@ -177,7 +195,7 @@ def zlist(z0=1.43, ztop=None):
 
 def scheitel():
     # höchster Punkt des Feldes
-    zs = np.arange(1.78, 1.83, 0.0002)
+    zs = np.arange(1.70, 1.85, 0.0002)
     for z in zs[::-1]:
         P = np.array([[0, mitte(z), z]])
         ys = np.linspace(-0.30, -0.05, 400)

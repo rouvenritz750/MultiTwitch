@@ -71,10 +71,11 @@ def rfull(c, t):
 
 ZH = [0.835, 0.925, 0.961, 1.084, 1.235, 1.445, 1.525]
 ZO = [0.790, 0.874, 0.913, 1.046, 1.210, 1.425, 1.505]
-SHIFT = [(0.79, 0.0), (1.10, 0.0), (1.21, -0.010), (1.30, -0.026), (1.38, -0.044), (1.43, -0.058), (1.505, -0.082)]
-SX = [(0.79, 1.05), (0.874, 1.06), (0.95, 1.02), (1.05, 0.93), (1.15, 0.97), (1.25, 1.06), (1.33, 1.12), (1.43, 1.12), (1.505, 1.0)]
-SYF = [(0.79, 1.0), (0.95, 0.97), (1.03, 0.90), (1.12, 0.90), (1.20, 0.97), (1.30, 1.02), (1.505, 1.0)]
-SYB = [(0.79, 1.0), (1.15, 1.0), (1.25, 1.06), (1.33, 1.16), (1.42, 1.16), (1.505, 1.02)]
+SHIFT = [(0.79, 0.0), (1.10, 0.0), (1.21, -0.008), (1.30, -0.022), (1.38, -0.042), (1.43, -0.060), (1.505, -0.088)]
+SX = [(0.79, 0.88), (0.85, 0.91), (0.917, 0.91), (0.95, 0.89), (0.982, 0.88), (1.015, 0.91), (1.047, 0.98), (1.08, 1.08), (1.112, 1.17),
+      (1.15, 1.24), (1.18, 1.28), (1.24, 1.28), (1.27, 1.24), (1.30, 1.18), (1.333, 1.14), (1.364, 1.11), (1.43, 1.11), (1.505, 1.0)]
+SYF = [(0.79, 0.96), (0.95, 0.94), (1.03, 0.90), (1.10, 0.93), (1.18, 1.05), (1.26, 1.10), (1.34, 1.08), (1.42, 1.02), (1.505, 1.0)]
+SYB = [(0.79, 0.97), (1.02, 0.95), (1.10, 0.92), (1.18, 1.02), (1.26, 1.18), (1.33, 1.36), (1.39, 1.46), (1.45, 1.40), (1.505, 1.16)]
 PROT = [(1.28, 0.0), (1.40, 0.022), (1.45, 0.026), (1.505, 0.015)]
 TZ = np.array([s['z'] for s in H['torso']]); TCY = np.array([s['cy'] for s in H['torso']])
 def zmap(z): return float(np.interp(z, ZH, ZO, left=ZO[0] + (z - ZH[0]), right=ZO[-1] + (z - ZH[-1])))
@@ -123,9 +124,9 @@ def limb(name, prox, dist, kfun, ext_lo, ext_hi, step=2):
     LIMB[name] = dict(R=R, dh=dh, Ro=Ro, do=dist, s=s, k=kfun, Lh=Lh, Lo=Lo)
 def bump(u, c, s): return np.exp(-0.5 * ((u - c) / s) ** 2)
 limb('oberarm', SJ, EL, lambda u: 1.12 + 0.06 * bump(u, 0.55, 0.20), [(-0.035, 0.78)], [(0.20, 1.0), (0.225, 0.92), (0.25, 0.70)])
-limb('unterarm', EL, WR, lambda u: 1.22 + 0.12 * bump(u, 0.78, 0.18) - 0.04 * bump(u, 0.05, 0.06), [(-0.012, 0.82)], [(0.268, 0.90), (0.286, 0.81), (0.301, 0.68)])
+limb('unterarm', EL, WR, lambda u: 1.28 + 0.17 * bump(u, 0.74, 0.20) - 0.06 * bump(u, 0.07, 0.07), [(-0.012, 0.82)], [(0.268, 0.90), (0.286, 0.81), (0.301, 0.68)])
 limb('oberschenkel', HP, KN, lambda u: 1.0, [(-0.05, 0.84)], [(0.36, 1.0), (0.42, 0.97), (0.48, 0.86), (0.52, 0.68)])
-limb('unterschenkel', KN, AN, lambda u: 0.98 + 0.05 * bump(u, 0.72, 0.12), [(-0.005, 0.95), (0.0, 0.9)], [(0.455, 0.92), (0.47, 0.80)])
+limb('unterschenkel', KN, AN, lambda u: 1.0 + 0.08 * bump(u, 0.70, 0.13) - 0.03 * bump(u, 0.15, 0.10), [(-0.005, 0.95), (0.0, 0.9)], [(0.455, 0.92), (0.47, 0.80)])
 def lm(name, p):
     """Punkt im Menschen-Weltraum -> Ork über den lokalen Rahmen des Glieds"""
     Lb = LIMB[name]; q = Lb['R'].T @ (np.asarray(p, float) - Lb['dh']); k = Lb['k'](q[2] / Lb['Lh'])
@@ -185,13 +186,11 @@ add('_unterschenkel', '_unterschenkel', limb_bb('unterschenkel', (-0.02, 0.05)),
 
 # ---------------------------------------------- Hals, Nacken, Schulter, Brust
 NOTCH = tw(np.array([0.0, -0.075, 1.458]))                  # Drosselgrube (Ork)
-T('_nacken', [(0, -0.005, 1.450), (0, -0.042, 1.530), (0, -0.086, 1.598)], 0.054, 0.030)
-E('_trapez', (0.085, 0.050, 0.040), (0.095, -0.026, 1.490), 0.030, rot=(0, 26, 0))
-T('_kopfnicker', [(0.052, -0.170, 1.600), (0.036, -0.148, 1.540), NOTCH + np.array([0.016, 0.006, 0.008])], 0.0105, 0.012)
+E('_trapez', (0.090, 0.052, 0.040), (0.092, -0.012, 1.478), 0.040, rot=(0, 24, 0))
 T('_schluesselbein', [NOTCH + np.array([0.018, 0.004, 0.004]), tw((0.075, -0.090, 1.462)), tw((0.135, -0.074, 1.468)), SJ + np.array([-0.010, -0.004, 0.034])], 0.0072, 0.010)
 E('_schulterhoehe', (0.040, 0.036, 0.020), SJ + np.array([0.008, 0.004, 0.022]), 0.024)
 E('_deltamuskel', (0.052, 0.054, 0.095), LIMB['oberarm']['do'] + LIMB['oberarm']['Ro'] @ np.array([0.018, 0.0, 0.74 * LIMB['oberarm']['Lo']]), 0.024, rot=lrot('oberarm'))
-E('_brustmuskel', (0.072, 0.012, 0.050), tw((0.078, -0.124, 1.345)), 0.020, rot=(0, -6, 12))
+E('_brustmuskel', (0.066, 0.010, 0.044), tw((0.078, -0.122, 1.350)), 0.016, rot=(0, -6, 12))
 T('_gesaessfalte', [tw((0, 0.118, 0.985)), tw((0, 0.100, 0.900)), tw((0, 0.072, 0.845))], 0.013, 0.008, op='cut')
 E('_bauchnabel', (0.0065, 0.008, 0.008), tw((0.0, -0.160, 1.062)) + np.array([0, 0.004, 0]), 0.004, op='cut')
 # ---------------------------------------------- Arm und Bein
@@ -216,7 +215,7 @@ EF('_kleinfingerballen', (0.013, 0.015, 0.042), WR + (FG['klein'][0] - WR) * 0.5
 hand_finger = []
 for k in FN:
     p1, p2, p3, p4 = FG[k]; scl = 0.88 if k == 'klein' else 1.0
-    d1 = unit(p2 - p1); rb = 0.0142 * scl
+    d1 = unit(p2 - p1); rb = 0.0128 * scl
     T('_mittelhand_' + k, [WR + (p1 - WR) * 0.35, p1], rb * 0.95, 0.010)
     T('_finger1_' + k, [p1, p2], rb, 0.004)
     T('_finger2_' + k, [p2, p3], rb * 0.92, 0.003)
@@ -224,14 +223,16 @@ for k in FN:
     T('_finger3_' + k, [p3, tip], rb * 0.84, 0.003)
     E('_kuppe_' + k, (rb * 0.86, rb * 0.84, rb * 0.86), tip, 0.002)
     E('_knoechel_' + k, (0.0105 * scl, 0.0095 * scl, 0.0105 * scl), p1 + dors * 0.005, 0.006)
+    EF('_mittelknoechel_' + k, (rb * 0.70, rb * 0.55, rb * 0.62), p2 + dors * rb * 0.62, d1, wid, 0.004)
+    EF('_endknoechel_' + k, (rb * 0.56, rb * 0.45, rb * 0.50), p3 + dors * rb * 0.56, unit(p4 - p3), wid, 0.003)
     hand_finger.append((k, tip, unit(p4 - p3), rb * 0.84))
 T('_daumen1', [TG[0], TG[1]], 0.0160, 0.008)
-T('_daumenhaut', [TG[0] * 0.5 + FG['zeige'][0] * 0.5, TG[1] * 0.45 + (FG['zeige'][0] * 0.75 + FG['zeige'][1] * 0.25) * 0.55], 0.0080, 0.016)
 T('_daumen2', [TG[1], TG[2]], 0.0132, 0.004)
 ttip = TG[3] - unit(TG[3] - TG[2]) * 0.0095
 T('_daumen3', [TG[2], ttip], 0.0116, 0.003)
 E('_daumenkuppe', (0.0112, 0.0112, 0.0112), ttip, 0.002)
-hand_finger.append(('daumen', ttip, unit(TG[3] - TG[2]), 0.0112))
+_tu = unit(dors * 0.4 - quer * 0.9); _td = unit(TG[3] - TG[2])
+hand_finger.append(('daumen', ttip, _td, 0.0112, unit(_tu - (_tu @ _td) * _td)))
 
 # ---------------------------------------------- Fuß (eigenes Menschen-Fußmodell, breiter und länger)
 AN_H = np.array([0.237, 0.001, 0.078]); SF = np.array([1.20, 1.08, 1.08])
@@ -263,6 +264,13 @@ for i, (x, y, r, l) in enumerate(toes):
         pmid = (np.array([_zx[i - 1], mid[1], mid[2]]) + mid) / 2
         E('_zehsteg%d' % i, ((abs(mid[0] - _zx[i - 1]) / 2 + 0.002), abs(base[1] - mid[1]) * 0.45, min(rr, _rr[i - 1]) * 0.55),
           (pmid[0], (base[1] + mid[1]) / 2, min(rr, _rr[i - 1]) * 0.75), 0.004)
+
+# ---------------------------------------------- Nagelwälle (Haut über den Krallenwurzeln), Waden, Unterarm-Muskeln
+def _nw(name, tip, dirn, r, up):
+    up = unit(up - (up @ dirn) * dirn)
+    EF(name, (r * 0.34, r * 0.62, r * 0.26), tip - dirn * r * 1.02 + up * r * 0.92, dirn, up, 0.0025)
+E('_wade_innen', (0.026, 0.027, 0.072), lm('unterschenkel', (0.180, 0.010, 0.355)), 0.022, rot=lrot('unterschenkel'))
+E('_wade_aussen', (0.022, 0.024, 0.062), lm('unterschenkel', (0.213, 0.008, 0.370)), 0.022, rot=lrot('unterschenkel'))
 
 # ---------------------------------------------- Ausgabe der Bausteine (+ Spiegelung)
 w('# ======================================================= Anatomie-Bausteine (linke Seite; _r = gespiegelt)')
@@ -307,13 +315,19 @@ ea = euler(Rear)
 w('_ohr = _ohr0 | decimate(faces=1800) | scale(1.2, -1.2, 1.2) | rot(%s, %s, %s) | move(%s, %s, %s) | haut()' % (f(ea[0]), f(ea[1]), f(ea[2]), f(EAR_ROOT[0]), f(EAR_ROOT[1]), f(EAR_ROOT[2])))
 w('_ohr_r = _ohr | scale(-1, 1, 1)')
 EYE = orkkopf.EYE; RA = orkkopf.RA
-a_, h1, h2 = 0.0108, 0.0040, 0.0032
+a_, h1, h2 = 0.0096, 0.0030, 0.0025
 R1 = (a_ * a_ + h1 * h1) / (2 * h1); R2 = (a_ * a_ + h2 * h2) / (2 * h2)
 w('# --- Lidspalten (exakt ausgestanzt; kleine, leicht schräge Augen unter dem Brauenwulst)')
 w('_lidspalte = circle2d(%s, at=(0, %s), segs=96) | intersect2d(circle2d(%s, at=(0, %s), segs=96)) | fillet2d(0.0008)' % (f(R1), f(h1 - R1), f(R2), f(R2 - h2)))
-w('  | extrude2d(0, 0.030) | rot(90, 0, 0) | rot(0, -9, 0) | rot(0, 0, 14) | intersect(sphere(%s, segs=48, rings=24)) | move(%s, %s, %s)' % (f(orkkopf.RE + 0.0055), f(EYE[0]), f(EYE[1]), f(EYE[2])))
+w('  | extrude2d(0, 0.030) | rot(90, 0, 0) | rot(0, -13, 0) | rot(0, 0, 14) | intersect(sphere(%s, segs=48, rings=24)) | move(%s, %s, %s)' % (f(orkkopf.RE + 0.0055), f(EYE[0]), f(EYE[1]), f(EYE[2])))
 w('_lidspalte_r = _lidspalte | scale(-1, 1, 1)')
-FINE = ['cut(_lidspalte)', 'cut(_lidspalte_r)']
+# --- Nasenlöcher und Mundspalte (ausgestanzt, nicht sternförmig -> nicht im Loft)
+w('_nasenloch = sphere(1, segs=24, rings=14) | scale(0.0048, 0.0068, 0.0040) | rot(0, 0, 20) | move(0.0125, -0.333, 1.6095)')
+w('_nasenloch_r = _nasenloch | scale(-1, 1, 1)')
+_m1, _m2, _ma = 0.0013, 0.0011, 0.0300
+_M1 = (_ma * _ma + _m1 * _m1) / (2 * _m1); _M2 = (_ma * _ma + _m2 * _m2) / (2 * _m2)
+_kw = np.degrees(np.arctan2(orkkopf.KIEFER[2] - orkkopf.MUND_Z, orkkopf.KIEFER[1] + 0.335))     # Neigung der Kieferschnittfläche
+FINE = ['cut(_lidspalte)', 'cut(_lidspalte_r)', 'cut(_nasenloch)', 'cut(_nasenloch_r)']
 w()
 
 
@@ -328,11 +342,11 @@ KNp = plane_through(KN, unit(unit(KN - HP) + unit(AN - KN)))                    
 ANp = plane_through(AN + np.array([0, -0.001, 0.014]), [0.10, 0.0, -1.0])             # unterschenkel-Seite
 WA = (np.array([0, 0, 1.0]), float(J('rumpf')[2] - 0.004))                             # becken-Seite
 HR = plane_through(NOTCH + np.array([0, 0.004, 0.006]), [0, -0.558, 0.830])            # rumpf-Seite (unter der Ebene)
-KH = plane_through((0, -0.190, 1.505), [0, -0.397, 0.918])                             # hals-Seite (unter der Ebene); ganze Kieferunterseite im Kopf
+KH = plane_through((0, -0.170, 1.475), [0, -0.397, 0.918])                             # hals-Seite (unter der Ebene); ganze Kieferunterseite im Kopf
 MID = None
 X0 = lambda v: v
 parts = [
-    ('kopf', ((0.0, -0.37, 1.44), (0.13, 0.02, 1.81)), 0.010, [flip(KH)], True, J('kopf')),
+    ('kopf', ((0.0, -0.37, 1.42), (0.13, 0.02, 1.81)), 0.010, [flip(KH)], True, J('kopf')),
     ('hals', ((0.0, -0.29, 1.40), (0.14, 0.06, 1.66)), 0.018, [KH, flip(HR)], True, J('hals')),
     ('rumpf', ((0.0, -0.21, 1.02), (0.235, 0.15, 1.54)), 0.040, [HR, flip(WA), SH], True, J('rumpf')),
     ('becken', ((0.0, -0.18, 0.75), (0.22, 0.15, 1.07)), 0.040, [WA, GR], True, J('becken')),
@@ -353,9 +367,10 @@ for (pl, s_) in [(SH, -0.010), (GR, 0.035), (KNp, -0.04), (ANp, -0.12), (KH, 0.0
     JOFF[jkey(pl[0], pl[1])] = s_; JOFF[jkey(pl[0] * np.array([-1, 1, 1]), pl[1])] = s_
 # Bausteine, die eine Region nie berühren (Hüllquader überlappen, die Form selbst aber nicht -> leere Vereinigung)
 ARM = ('_oberarm', '_unterarm', '_ellbogen', '_handgelenk', '_handflaeche', '_daumen', '_kleinfingerballen', '_mittelhand',
-       '_finger', '_kuppe', '_knoechel_zeige', '_knoechel_mittel', '_knoechel_ring', '_knoechel_klein', '_deltamuskel')
+       '_finger', '_kuppe', '_knoechel_zeige', '_knoechel_mittel', '_knoechel_ring', '_knoechel_klein', '_deltamuskel',
+       '_mittelknoechel', '_endknoechel', '_nagelwall')
 BEIN = ('_oberschenkel', '_unterschenkel', '_kniescheibe', '_knoechel_innen', '_knoechel_aussen', '_ferse', '_fusswurzel',
-        '_mittelfuss', '_fussballen', '_fussgewoelbe', '_zeh')
+        '_mittelfuss', '_fussballen', '_fussgewoelbe', '_zeh', '_wade')
 EXCL = {'becken': ARM, 'oberschenkel_l': ARM, 'unterschenkel_l': ARM, 'fuss_l': ARM, 'hand_l': BEIN, 'unterarm_l': BEIN,
         'oberarm_l': BEIN, 'hals': ARM + BEIN, 'rumpf': BEIN[1:] + ('_unterarm', '_handgelenk', '_handflaeche', '_daumen', '_kleinfingerballen',
         '_mittelhand', '_finger', '_kuppe', '_knoechel_zeige', '_knoechel_mittel', '_knoechel_ring', '_knoechel_klein')}
@@ -424,30 +439,77 @@ w()
 
 # ======================================================================== Augen, Krallen, Hauer (eigene Teile)
 w('# ======================================================= Augen, Krallen, Hauer (eigene Teile, starr an kopf/hand/fuss/kiefer)')
-w('def augapfel(x) = sphere(%s, segs=24, rings=14) | mat("auge_weiss", color=(0.70, 0.60, 0.32), roughness=0.15) | move(x, %s, %s)' % (f(RA), f(EYE[1]), f(EYE[2])))
-w('def iris(x) = sphere(%s, segs=32, rings=24) | bisect(normal=(0, 1, 0), offset=%s) | mat("iris", color=(0.78, 0.55, 0.08), roughness=0.2) | move(x, %s, %s)' % (f(RA + 0.0001), f(-(RA * 0.80)), f(EYE[1]), f(EYE[2])))
-w('def pupille(x) = sphere(%s, segs=32, rings=40) | bisect(normal=(0, 1, 0), offset=%s) | mat("pupille", color=(0.02, 0.02, 0.01), roughness=0.05) | move(x, %s, %s)' % (f(RA + 0.00016), f(-(RA * 0.975)), f(EYE[1]), f(EYE[2])))
+w('def augapfel(x) = sphere(%s, segs=20, rings=12) | mat("auge_weiss", color=(0.70, 0.60, 0.32), roughness=0.15) | move(x, %s, %s)' % (f(RA), f(EYE[1]), f(EYE[2])))
+w('def iris(x) = sphere(%s, segs=24, rings=18) | bisect(normal=(0, 1, 0), offset=%s) | mat("iris", color=(0.78, 0.55, 0.08), roughness=0.2) | move(x, %s, %s)' % (f(RA + 0.0001), f(-(RA * 0.80)), f(EYE[1]), f(EYE[2])))
+w('def pupille(x) = sphere(%s, segs=24, rings=30) | bisect(normal=(0, 1, 0), offset=%s) | mat("pupille", color=(0.02, 0.02, 0.01), roughness=0.05) | move(x, %s, %s)' % (f(RA + 0.00016), f(-(RA * 0.975)), f(EYE[1]), f(EYE[2])))
 w('kopf_augen = [augapfel(%s), iris(%s), pupille(%s), augapfel(%s), iris(%s), pupille(%s)] | smooth(60) | pivot(%s)' % (
     f(EYE[0]), f(EYE[0]), f(EYE[0]), f(-EYE[0]), f(-EYE[0]), f(-EYE[0]), P(J('kopf'))))
 w('def kralle(m) = mat(m, "krallen", color=(0.16, 0.13, 0.10), roughness=0.35)')
-def klaue(tip, dirn, r, up, lenf=1.0):
-    # stumpfe Kralle: Kegel entlang der Fingerrichtung, leicht nach unten gebogen, sitzt auf dem Endglied
-    d = unit(dirn - 0.22 * up); base = tip - dirn * r * 0.50 + up * r * 0.32
-    Lk = r * 1.45 * lenf
+def klaue(tip, dirn, r, up, lenf=1.0, flach=0.75, breit=1.0, back=0.95):
+    # stumpfe Kralle im Nagelbett: liegt auf der Oberseite des Endglieds (Wurzel eingesenkt, vom Nagelwall bedeckt),
+    # folgt dem Finger und ragt über die Kuppe hinaus; flach wie ein dicker Nagel
+    up = unit(up - (up @ dirn) * dirn)
+    base = tip - dirn * r * back + up * r * 0.90
+    end = tip + dirn * r * 1.30 * lenf + up * r * 0.62
+    d = unit(end - base); Lk = np.linalg.norm(end - base)
     R = frame_from(d, up); e = euler(R)
-    return ('(cone(%s, %s, %s, segs=12) | move(0, 0, %s) | add(sphere(%s, segs=10, rings=6) | move(0, 0, %s)) | rot(%s, %s, %s) | move(%s, %s, %s))' % (
-        f(r * 0.70), f(r * 0.30), f(Lk), f(Lk / 2), f(r * 0.30), f(Lk), f(e[0]), f(e[1]), f(e[2]), f(base[0]), f(base[1]), f(base[2])))
-w('hand_l_naegel = [%s] | kralle() | smooth(50) | pivot(%s)' % (', '.join(klaue(tp, dn, r, dors) for (_, tp, dn, r) in hand_finger), P(WR)))
+    return ('(cone(%s, %s, %s, segs=10) | move(0, 0, %s) | add(sphere(%s, segs=8, rings=5) | move(0, 0, %s)) | scale(%s, %s, 1) | rot(%s, %s, %s) | move(%s, %s, %s))' % (
+        f(r * 0.62), f(r * 0.22), f(Lk), f(Lk / 2), f(r * 0.22), f(Lk), f(flach), f(breit), f(e[0]), f(e[1]), f(e[2]), f(base[0]), f(base[1]), f(base[2])))
+def nagelwall(name, tip, dirn, r, up):
+    """Hautwulst über der Krallenwurzel (Nagelbett)"""
+    up = unit(up - (up @ dirn) * dirn)
+    EF(name, (r * 0.34, r * 0.62, r * 0.26), tip - dirn * r * 1.02 + up * r * 0.92, dirn, up, 0.0025)
+w('hand_l_naegel = [%s] | kralle() | smooth(50) | pivot(%s)' % (', '.join(klaue(h_[1], h_[2], h_[3], h_[4] if len(h_) > 4 else dors) for h_ in hand_finger), P(WR)))
 w('hand_r_naegel = hand_l_naegel | scale(-1, 1, 1) | pivot(%s)' % P(WR * np.array([-1, 1, 1])))
-w('fuss_l_naegel = [%s] | kralle() | smooth(50) | pivot(%s)' % (', '.join(klaue(tp, dn, r, np.array([0, 0, 1.0]), 0.8) for (_, tp, dn, r) in foot_toes), P(AN)))
+w('fuss_l_naegel = [%s] | kralle() | smooth(50) | pivot(%s)' % (', '.join(klaue(tp, dn, r, np.array([0, 0, 1.0]), 0.22, 0.42, 1.30, 1.25) for (_, tp, dn, r) in foot_toes), P(AN)))
 w('fuss_r_naegel = fuss_l_naegel | scale(-1, 1, 1) | pivot(%s)' % P(AN * np.array([-1, 1, 1])))
 # Hauer: aus dem Unterkiefer vor der Oberlippe nach oben, leicht nach außen
-HB = np.array([0.0240, -0.334, 1.574]); HT = np.array([0.0320, -0.348, 1.612])
+HB = np.array([0.0240, -0.335, 1.577]); HT = np.array([0.0310, -0.347, 1.607])
 Rh = frame_from(HT - HB, [0, -1.0, 0]); eh = euler(Rh); Lh_ = np.linalg.norm(HT - HB)
-w('def hauer(x) = cone(0.0082, 0.0022, %s, segs=24) | move(0, 0, %s) | add(sphere(0.0018, segs=16, rings=10) | move(0, 0, %s)) | scale(1, 0.85, 1) | rot(%s, %s, %s) | move(x, %s, %s)' % (
+w('def hauer(x) = cone(0.0068, 0.0020, %s, segs=24) | move(0, 0, %s) | add(sphere(0.0018, segs=16, rings=10) | move(0, 0, %s)) | scale(1, 0.85, 1) | rot(%s, %s, %s) | move(x, %s, %s)' % (
     f(Lh_), f(Lh_ / 2), f(Lh_), f(eh[0]), f(eh[1]), f(eh[2]), f(HB[1]), f(HB[2])))
 w('kiefer_hauer = [hauer(%s), hauer(%s) | scale(-1, 1, 1) | move(%s, 0, 0)] | mat("hauer", color=(0.78, 0.72, 0.58), roughness=0.4) | smooth(50) | pivot(%s)' % (
     f(HB[0]), f(HB[0]), f(0), P(J('kiefer'))))
+# --- Zähne und Zunge (sichtbar nur bei offenem Mund): Zahnreihen entlang eines Bogens in der Kieferschnittebene;
+# obere Reihe am Kopf, untere + Zunge am Kiefer; Kronen ragen 2,5 mm über die Ebene (geschlossen im anderen Teil verborgen)
+_kwr = np.radians(_kw)
+_nm = np.array([0.0, -np.sin(_kwr), np.cos(_kwr)])                       # Normale der Mundebene (oben)
+def _zm(y): return orkkopf.MUND_Z + np.tan(_kwr) * (y + 0.335)
+def zahnreihe(ax, ay, yc, liste, oben, seed):
+    rng = np.random.default_rng(seed)
+    th = np.linspace(0, np.pi / 2, 400); X = ax * np.sin(th); Y = yc - ay * np.cos(th)
+    sl = np.r_[0, np.cumsum(np.hypot(np.diff(X), np.diff(Y)))]
+    out = []; s0 = 0.0004
+    for (wd, dk, hh, art) in liste:
+        sm = s0 + wd / 2; s0 += wd + 0.0004
+        i = min(np.searchsorted(sl, sm), len(th) - 1)
+        p = np.array([X[i], Y[i], _zm(Y[i])])
+        tg = np.array([ax * np.cos(th[i]), ay * np.sin(th[i]), 0.0]); tg[2] = np.tan(_kwr) * tg[1]; tg = unit(tg)
+        rd = unit(np.cross(_nm, tg)); up = _nm if oben else -_nm
+        hh = hh * rng.uniform(0.85, 1.1)
+        c = p + up * (hh / 2 - 0.0040) + rd * 0.0
+        R = np.stack([tg, np.cross(up, tg), up], 1)
+        R = R @ frame_from(unit([rng.uniform(-0.08, 0.08), rng.uniform(-0.06, 0.06), 1]), [1, 0, 0])   # unregelmäßig
+        e = euler(R)
+        if art == 'eck':
+            g = 'cone(%s, %s, %s, segs=8) | scale(1, 0.8, 1)' % (f(wd * 0.12), f(wd / 2), f(hh))      # Spitze an der Krone (lokal -z)
+        else:
+            g = 'box(%s, %s, %s) | bevel(all, %s)' % (f(wd), f(dk), f(hh), f(min(wd, dk) * 0.28))
+        for sgn in (1, -1):
+            out.append('(%s | rot(%s, %s, %s) | move(%s, %s, %s)%s)' % (g, f(e[0]), f(e[1]), f(e[2]), f(c[0]), f(c[1]), f(c[2]),
+                                                                       ' | scale(-1, 1, 1)' if sgn < 0 else ''))
+    return out
+OBEN = [(0.0060, 0.0042, 0.0080, 'b'), (0.0052, 0.0040, 0.0072, 'b'), (0.0060, 0.0060, 0.0095, 'eck'),
+        (0.0058, 0.0062, 0.0062, 'b'), (0.0060, 0.0066, 0.0058, 'b'), (0.0074, 0.0074, 0.0056, 'b')]
+UNTEN = [(0.0050, 0.0038, 0.0070, 'b'), (0.0050, 0.0038, 0.0068, 'b'), (0.0056, 0.0052, 0.0066, 'b'),
+         (0.0058, 0.0060, 0.0058, 'b'), (0.0066, 0.0066, 0.0055, 'b')]
+w('kopf_zaehne = [%s] | mat("zahn", color=(0.74, 0.68, 0.52), roughness=0.45) | smooth(40) | pivot(%s)' % (
+    ', '.join(zahnreihe(0.0300, 0.058, -0.262, OBEN, True, 3)), P(J('kopf'))))
+w('kiefer_zaehne = [%s] | mat("zahn", color=(0.74, 0.68, 0.52), roughness=0.45) | smooth(40) | pivot(%s)' % (
+    ', '.join(zahnreihe(0.0278, 0.054, -0.263, UNTEN, False, 5)), P(J('kiefer'))))
+_zc = np.array([0, -0.283, _zm(-0.283)]) - _nm * 0.0035
+w('kiefer_zunge = sphere(1, segs=16, rings=9) | scale(0.0185, 0.028, 0.0065) | rot(%s, 0, 0) | move(%s, %s, %s) | mat("mund_zunge", color=(0.40, 0.15, 0.14), roughness=0.35) | pivot(%s)' % (
+    f(_kw), f(_zc[0]), f(_zc[1]), f(_zc[2]), P(J('kiefer'))))
 w()
 
 # ======================================================================== Schwerthand rechts (Faust um den Griff)
@@ -564,11 +626,11 @@ w('# --- Schwerthand rechts (eigene Region, Faust um den Schwertgriff, Achse aus
 w('# Griffmitte %s, Klingenrichtung %s, Griffradius %s' % (P(GRIFF), P(KL), f(RG)))
 eK = euler(np.stack([E1, E2, KL], 1))
 GL.append('smooth_cut(cyl(1, 0.30, segs=48) | scale(%s, %s, 1) | rot(%s, %s, %s) | move(%s, %s, %s), 0.002, voxel_size=0.0005)' % (
-    f(GA + 0.0007), f(GB + 0.0007), f(eK[0]), f(eK[1]), f(eK[2]), f(GRIFF[0]), f(GRIFF[1]), f(GRIFF[2])))   # ovaler Griff drückt sich in die Faust
+    f(GA + 0.0011), f(GB + 0.0011), f(eK[0]), f(eK[1]), f(eK[2]), f(GRIFF[0]), f(GRIFF[1]), f(GRIFF[2])))   # ovaler Griff drückt sich in die Faust
 w('_h_griff = ' + GL[0])
 for l in GL[1:]: w('  | ' + l)
 nW, dW = mir(WRp)
-w('hand_r_griff = _h_griff | decimate(faces=2000) | subsurf(levels=1)%s | smooth(50) | pivot(%s)' % (BP(-nW, -dW), P(WRr)))
+w('hand_r_griff = _h_griff | decimate(faces=1050) | subsurf(levels=1)%s | smooth(50) | pivot(%s)' % (BP(-nW, -dW), P(WRr)))
 w('hand_r_griff_naegel = [%s] | kralle() | smooth(50) | pivot(%s)' % (', '.join(klaue(tp, dn, r, up) for (tp, dn, r, up) in griff_tips), P(WRr)))
 _i0 = [i for i, l in enumerate(L) if l.startswith('_unterarm = loft([')][0]; _i1 = next(i for i in range(_i0, len(L)) if L[i].startswith(']) | rot('))
 _ig = [i for i, l in enumerate(L) if l.startswith('# --- Schwerthand rechts')][0]

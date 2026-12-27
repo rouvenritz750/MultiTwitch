@@ -13,10 +13,12 @@ import os, sys, json, struct
 import numpy as np
 from scipy.spatial import cKDTree
 import pyfqmr
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import relief
 
 WERKZEUG = os.path.dirname(os.path.abspath(__file__))
 DATEN = os.path.join(WERKZEUG, 'daten')
-ZIEL_DREIECKE = int(os.environ.get("KOERPER_BASIS", "12000"))   # vor der Unterteilung (danach ×4)
+ZIEL_DREIECKE = int(os.environ.get("KOERPER_BASIS", "11800"))   # vor der Unterteilung (danach ×4)
 
 # ------------------------------------------------------------------ GLB lesen
 def glb_lesen(pfad):
@@ -500,8 +502,8 @@ def schneiden(netz, F, feld, fkey):
         Vv, Nn = netz.V[0], netz.N[0]
         fa, fb = f[lo], f[hi]; t = fa / (fa - fb)
         L = np.linalg.norm(Vv[hi] - Vv[lo])
-        if t * L < 2e-6: netz.reg[key] = lo; return lo          # Schnitt fällt auf eine Ecke: Ecke selbst nehmen
-        if (1 - t) * L < 2e-6: netz.reg[key] = hi; return hi    # (sonst entartete Splitter-Dreiecke)
+        if t * L < 5e-5: netz.reg[key] = lo; return lo          # Schnitt fällt (fast) auf eine Ecke: Ecke selbst nehmen
+        if (1 - t) * L < 5e-5: netz.reg[key] = hi; return hi    # (sonst entartete Splitter-Dreiecke)
         p = Vv[lo] + t * (Vv[hi] - Vv[lo]); nn = Nn[lo] + t * (Nn[hi] - Nn[lo]); nn = nn / (np.linalg.norm(nn) + 1e-20)
         return netz.neu(key, p, nn)
     gemischt = F[(k == 1) | (k == 2)]
@@ -653,18 +655,179 @@ def glb_schreiben(pfad, knoten, materials):
     out += struct.pack('<I', len(jb)) + b'JSON' + jb + struct.pack('<I', len(bin_)) + b'BIN\x00' + bin_
     open(pfad, 'wb').write(out)
 
+def etiketten(V, TEILE):
+    """Teilnummer je Punkt nach den Schnittebenen (wie beim Zerteilen: innen, wo n·P - o < 0)"""
+    lab = -np.ones(len(V), np.int64)
+    for i, t in enumerate(TEILE):
+        if t.get('feld'): continue
+        m = np.ones(len(V), bool)
+        for (n, o) in t['planes']: m &= (V @ np.array(n, float) - o) <= 1e-9
+        lab[(lab < 0) & m] = i
+    return lab
+
+def naht_breit(V, F, TEILE, R=0.034, schritte=30):
+    """Absatz/Rinne zwischen Regionen mit verschiedener Voxelgröße: Rumpf|Oberarm (vorn Achsel bis Schulterkappe) und
+    Becken|Oberschenkel (Hüfte seitlich und hinten). Breit glätten entlang der Trennebene."""
+    w = np.zeros(len(V))
+    for t in TEILE:
+        if t['name'] not in ('oberarm_l', 'oberarm_r', 'oberschenkel_l', 'oberschenkel_r'): continue
+        n, o = t['planes'][0]; d = np.abs(V @ np.array(n, float) - o)
+        if t['name'].startswith('oberarm'): ok = (V[:, 2] > 1.20) & (np.abs(V[:, 0]) < 0.32)
+        else: ok = (V[:, 2] > 0.70) & (V[:, 2] < 1.04)
+        w = np.maximum(w, np.where(ok, np.clip(1 - (d / R) ** 2, 0, 1), 0))
+    print('teile: breite Nahtglättung an %d Punkten' % int((w > 0).sum()))
+    return taubin(V, F, w, schritte=schritte)
+
+
 # ================================================================== Hauptteil
 # ------------------------------------------------------------------ Kiefer: Schnittfläche im Kopf
 _G = json.load(open(os.path.join(WERKZEUG, '..', 'gelenke.json')))
 KG = np.array(_G['kiefer'])                       # Kiefergelenk (Drehachse x)
 MUND = np.array([0.0, -0.335, 1.5885])            # Mundspalte vorn (Lippenfuge)
+KIEFER_R0 = 0.075                                 # Abstand von der Gelenkachse, ab dem das Kieferteil beginnt
+# Kehlebene: vom Kinn-Hals-Winkel (y -0,262, z 1,520) schräg nach hinten oben zum Zylinder -> die ganze Kinnunterseite
+# gehört zum Kiefer, der beim Öffnen stehen bleibende Kehlboden ist kurz (rund 4,5 cm)
+KEHLE_A = np.array([0.0, -0.322, 1.484]); KEHLE_B = np.array([0.0, -0.200, 1.5572])
+
 def kiefer_feld(P):
     """< 0 im Unterkiefer: unter der Ebene durch Mundspalte und Kiefergelenk, vor dem hinteren Rand des Kieferasts"""
     d = KG - MUND; n1 = np.array([0.0, -d[2], d[1]]); n1 /= np.linalg.norm(n1)
     f1 = (P - MUND) @ n1
-    n2 = np.array([0.0, 1.0, 0.20]); n2 /= np.linalg.norm(n2)
-    f2 = (P - np.array([0.0, KG[1] + 0.019, KG[2]])) @ n2
-    return np.maximum(f1, f2)
+    # hinten: Zylinder um die Gelenkachse (x) -> beim Öffnen gleitet das Kieferteil an dieser Fläche entlang, statt
+    # eine Lücke aufzureißen; kleines Teil (Unterlippe, Kinn, vorderer Kieferkörper), Kieferwinkel bleibt am Kopf
+    f2 = KIEFER_R0 - np.hypot(P[:, 1] - KG[1], P[:, 2] - KG[2])
+    # unter dem Unterkieferrand (Kinn -> Kieferwinkel) beginnt die Kehle: gehört zum Kopf
+    a3 = KEHLE_A; t3 = KEHLE_B - KEHLE_A
+    n3 = np.array([0.0, t3[2], -t3[1]]); n3 /= np.linalg.norm(n3)                  # zeigt nach unten
+    f3 = (P - a3) @ n3
+    # nur vor der Gelenkachse (sonst fiele ein Band im Nacken mit ins Kieferteil); diese Fläche berührt das
+    # Kieferteil selbst nirgends
+    f4 = P[:, 1] - KG[1]
+    return np.maximum(np.maximum(np.maximum(f1, f2), f3), f4)
+
+
+MUND_A, MUND_B = 0.033, 0.042            # |x| bis Mundinneres dunkel / Mundwinkel dunkelrot, außen Wangenhaut
+
+def _kiefer_proj(P, schritte=12, h=1e-5):
+    for _ in range(schritte):
+        f = kiefer_feld(P)
+        g = np.stack([(kiefer_feld(P + e) - kiefer_feld(P - e)) / (2 * h) for e in np.eye(3) * h], 1)
+        P = P - (f / ((g * g).sum(1) + 1e-12))[:, None] * g
+    return P
+
+def _iso_teilen(V, F, sw, rand):
+    """Dreiecke an der Nulllinie von sw teilen; Randkanten werden nie geteilt (Randpunkt auf 0 gezogen)."""
+    sw = sw.copy()
+    for a_, b_ in rand:
+        if sw[a_] * sw[b_] < 0:
+            k_ = a_ if abs(sw[a_]) < abs(sw[b_]) else b_; sw[k_] = 0.0
+    V = list(V); neu = {}; out = []
+    def pkt(u, v):
+        k_ = (min(u, v), max(u, v))
+        if k_ not in neu:
+            t_ = sw[u] / (sw[u] - sw[v]); V.append(V[u] + (V[v] - V[u]) * t_); neu[k_] = len(V) - 1
+        return neu[k_]
+    for t in F:
+        sv = [sw[i] for i in t]; sg = [np.sign(x) for x in sv]
+        if not any(sg[i] * sg[(i + 1) % 3] < 0 for i in range(3)): out.append(list(t)); continue
+        z = [i for i in range(3) if sg[i] == 0]
+        if z:                                   # Linie durch eine Ecke
+            i = z[0]; a_, b_, c_ = t[i], t[(i + 1) % 3], t[(i + 2) % 3]; m = pkt(b_, c_)
+            out += [[a_, b_, m], [a_, m, c_]]; continue
+        for i in range(3):                      # allein stehende Ecke
+            if sg[i] != sg[(i + 1) % 3] and sg[i] != sg[(i + 2) % 3]:
+                a_, b_, c_ = t[i], t[(i + 1) % 3], t[(i + 2) % 3]; p1 = pkt(a_, b_); p2 = pkt(a_, c_)
+                out += [[a_, p1, p2], [p1, b_, c_], [p1, c_, p2]]; break
+    return np.array(V), np.array(out, np.int64)
+
+def _kiefer_abwicklung():
+    """Kieferfläche (Mundebene vor dem Zylinder, Zylinderbogen, Kehlebene) als abwickelbares Band: (x, s) <-> P"""
+    kg = KG[1:]; u1 = (MUND - KG)[1:]; u1 = u1 / np.linalg.norm(u1)
+    c1 = kg + KIEFER_R0 * u1; th1 = np.arctan2(u1[1], u1[0])
+    a3 = KEHLE_A[1:]; b3 = KEHLE_B[1:]; dr = (b3 - a3) / np.linalg.norm(b3 - a3)
+    w = a3 - kg; bq = 2 * w @ dr; cq = w @ w - KIEFER_R0 ** 2
+    t = (-bq - np.sqrt(bq * bq - 4 * cq)) / 2                      # vordere Schnittstelle Kreis/Kehllinie
+    c3 = a3 + t * dr; th2 = np.arctan2(*(c3 - kg)[::-1])
+    dth = (th2 - th1) % (2 * np.pi); s2 = KIEFER_R0 * dth; u3 = -dr
+    def vor(P):
+        yz = P[:, 1:]
+        d = KG - MUND; nE = np.array([0.0, -d[2], d[1]]); nE /= np.linalg.norm(nE)
+        a3_ = KEHLE_A; t3 = KEHLE_B - KEHLE_A; n3 = np.array([0.0, t3[2], -t3[1]]); n3 /= np.linalg.norm(n3)
+        f1 = (P - MUND) @ nE; f2 = KIEFER_R0 - np.hypot(P[:, 1] - KG[1], P[:, 2] - KG[2]); f3 = (P - a3_) @ n3
+        k = np.argmax(np.stack([f1, f2, f3], 1), 1)
+        th = np.arctan2(yz[:, 1] - kg[1], yz[:, 0] - kg[0])
+        sz = np.where(k == 0, -((yz - c1) @ u1),
+             np.where(k == 1, KIEFER_R0 * (((th - th1 + np.pi) % (2 * np.pi)) - np.pi), s2 + (yz - c3) @ u3))
+        return np.stack([P[:, 0], sz], 1)
+    def rueck(UV):
+        x, sz = UV[:, 0], UV[:, 1]
+        th = th1 + np.clip(sz, 0, s2) / KIEFER_R0
+        yz = np.where((sz < 0)[:, None], c1[None] + (-sz)[:, None] * u1[None],
+             np.where((sz > s2)[:, None], c3[None] + (sz - s2)[:, None] * u3[None],
+                      kg[None] + KIEFER_R0 * np.stack([np.cos(th), np.sin(th)], 1)))
+        return np.stack([x, yz[:, 0], yz[:, 1]], 1)
+    return vor, rueck, s2
+
+def _im_polygon(Q, P):
+    x, y = P[:, 0][:, None], P[:, 1][:, None]
+    x1, y1 = Q[:, 0][None], Q[:, 1][None]; x2, y2 = np.roll(Q[:, 0], -1)[None], np.roll(Q[:, 1], -1)[None]
+    kr = ((y1 > y) != (y2 > y)) & (x < (x2 - x1) * (y - y1) / (y2 - y1 + 1e-30) + x1)
+    return kr.sum(1) % 2 == 1
+
+def _abstand_segmente(Q, P):
+    A = Q[None]; B = np.roll(Q, -1, 0)[None]; Pp = P[:, None]
+    ab = B - A; t = np.clip(((Pp - A) * ab).sum(2) / ((ab * ab).sum(2) + 1e-30), 0, 1)
+    return np.linalg.norm(Pp - (A + t[..., None] * ab), axis=2).min(1)
+
+def mundkappe(Pk, Ti, oben, h=0.010):
+    """Kappe an der Kiefergrenze neu, genau auf der abgewickelten Kieferfläche: Delaunay im (x, s)-Band mit inneren
+    Stützpunkten, Teilung an den Knicklinien und an |x| = MUND_A / MUND_B, Gaumen- (oben) bzw. Zungenmulde (unten).
+    -> ((V, N), F, Materialien); Rand = innerer Kappenring (Punkte unverändert)"""
+    from scipy.spatial import Delaunay
+    n = len(Pk) // 2; Q3 = Pk[n:]; Tf = Ti - n
+    if os.environ.get('KOERPER_MUND_DUMP'): np.save(os.environ['KOERPER_MUND_DUMP'] + ('_oben' if oben else '_unten') + '_%d.npy' % len(Pk), Pk)
+    vor, rueck, s2 = _kiefer_abwicklung()
+    UVq = vor(Q3)
+    gx = np.arange(UVq[:, 0].min(), UVq[:, 0].max(), h); gy = np.arange(UVq[:, 1].min(), UVq[:, 1].max(), h * 0.866)
+    G = np.array([(x + (h / 2 if j % 2 else 0), y) for j, y in enumerate(gy) for x in gx])
+    G = G[_im_polygon(UVq, G)]; G = G[_abstand_segmente(UVq, G) > 0.5 * h]
+    m = (UVq + np.roll(UVq, -1, 0)) / 2; r = np.linalg.norm(UVq - np.roll(UVq, -1, 0), axis=1) / 2
+    if len(G):
+        G = G[(np.linalg.norm(G[:, None] - m[None], axis=2) > 1.08 * r[None]).all(1)]
+    UV = np.vstack([UVq, G])
+    T = Delaunay(UV).simplices
+    T = T[_im_polygon(UVq, UV[T].mean(1))]
+    # Prüfen: Rand genau der Ring, jede Randkante einmal
+    E = np.sort(np.vstack([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1)
+    u, c = np.unique(E, axis=0, return_counts=True)
+    ring = np.sort(np.stack([np.arange(n), (np.arange(n) + 1) % n], 1), 1)
+    rset = set(map(tuple, ring)); bset = set(map(tuple, u[c == 1]))
+    if rset != bset or (c > 2).any():
+        print('teile: Mundkappe fällt auf flache Kappe zurück (%d/%d Randkanten)' % (len(rset & bset), n))
+        return None
+    # Umlauf wie die alte Kappe
+    def richtung(Tx, a_, b_):
+        for t in Tx:
+            for i in range(3):
+                if t[i] == a_ and t[(i + 1) % 3] == b_: return 1
+                if t[i] == b_ and t[(i + 1) % 3] == a_: return -1
+        return 0
+    if richtung(Tf, 0, 1) * richtung(T, 0, 1) < 0: T = T[:, ::-1]
+    rand = np.stack([np.arange(n), (np.arange(n) + 1) % n], 1)
+    for sw in (lambda W: W[:, 1], lambda W: W[:, 1] - s2, lambda W: np.abs(W[:, 0]) - MUND_A, lambda W: np.abs(W[:, 0]) - MUND_B):
+        UV, T = _iso_teilen(UV, T, sw(UV), rand)
+    V = np.vstack([Q3, rueck(UV[n:])])
+    C = UV[T].mean(1); ax = np.abs(C[:, 0])
+    M = np.where((C[:, 1] > s2) | (ax > MUND_B), 'mund_wange', np.where(ax > MUND_A, 'mund_wand', 'mund'))
+    d = KG - MUND; nE = np.array([0.0, -d[2], d[1]]); nE /= np.linalg.norm(nE)
+    q = (V[:, 0] / 0.024) ** 2 + ((V[:, 1] + 0.282) / 0.026) ** 2
+    w = np.clip(1 - q, 0, 1) ** 2; w[:n] = 0
+    V = V + nE[None] * (w * (0.006 if oben else -0.004))[:, None]
+    fn = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])
+    N = np.zeros_like(V)
+    for i in range(3): np.add.at(N, T[:, i], fn)
+    N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-20
+    return (V, N), T, list(M)
 
 
 def main(roh, ziel):
@@ -680,6 +843,7 @@ def main(roh, ziel):
     V, F = verschweissen(V, F)
     V, F = flicken(V, F)
     print('teile: Rohnetz %d Punkte, %d Dreiecke' % (len(V), len(F)))
+    TEILE = teile_laden(); namen = [t['name'] for t in TEILE]
     V, F = reduzieren(V, F, ZIEL_DREIECKE)
     Eu, _, cnt = kanten(F)
     print('teile: reduziert auf %d Dreiecke (offene Kanten %d, nicht-mannigfaltig %d)' % (len(F), (cnt == 1).sum(), (cnt > 2).sum()))
@@ -696,6 +860,7 @@ def main(roh, ziel):
     V = stellen_glaetten(V, F)
     V = falten_reparieren(V, F)
     V = umklapper_weg(V, F)
+    V = naht_breit(V, F, TEILE)
     ohr = ohr_maske(V)
     def normalen_alle(V):
         N = normalen(V, F)
@@ -703,7 +868,15 @@ def main(roh, ziel):
         return normalen_raeumlich(V, F, N, float(os.environ.get('KOERPER_NRAD_KOPF', '0.0022')), nur=(V[:, 2] > 1.53) & ~ohr)
     N = normalen_alle(V)
     print('teile: unterteilt %d Dreiecke' % len(F))
-    TEILE = teile_laden()
+    # Relief (Runde 2b): Muskeln, Sehnen, Rippen, Falten, Narben -- relief.py
+    lab = etiketten(V, TEILE)
+    H = relief.Haut(V, N, lab, namen, _G)
+    hrel, ZON = relief.anwenden(H, F)
+    hrel = hrel * float(os.environ.get('KOERPER_RELIEF', '1.0'))
+    V = V + N * hrel[:, None]
+    print('teile: Relief %.1f..%.1f mm an %d Punkten' % (hrel.min() * 1000, hrel.max() * 1000, int((np.abs(hrel) > 1e-5).sum())))
+    V = umklapper_weg(V, F)
+    N = normalen_alle(V)
     if os.environ.get('KOERPER_EINRASTEN', '1') == '1':
         V = ebenen_einrasten(V, N, F, [t for t in TEILE if t['planes']])
         N = normalen_alle(V)
@@ -718,8 +891,23 @@ def main(roh, ziel):
         teile[t['name']] = Ft
     if 'kopf' in teile:
         teile['kiefer'], teile['kopf'] = schneiden(netz, teile['kopf'], kiefer_feld, ('KIEFER',))
+    # Hautzonen: entlang der Stufengrenzen schneiden (glatte Ränder), Material je Dreieck nach Schwerpunkt
+    ZO = relief.Zonen(V, N, _G, relief.flecken(V, N), ZON, ohr_maske)
+    n0 = sum(len(f_) for f_ in teile.values())
+    if os.environ.get('KOERPER_ZONEN_LOG'): print('  je Teil vorher:', {k: len(v) for k, v in teile.items()})
+    for (fld, key, wo) in ZO.schnitte():
+        m0 = sum(len(f_) for f_ in teile.values())
+        ZO.netz_setzen(*netz.P())
+        for nm_ in [n_ for n_ in teile if wo(n_)]:
+            a_, b_ = schneiden(netz, teile[nm_], fld, key); teile[nm_] = np.vstack([a_, b_])
+        if os.environ.get('KOERPER_ZONEN_LOG'): print('  Schnitt', key, '+%d' % (sum(len(f_) for f_ in teile.values()) - m0))
+    print('teile: Hautzonen geschnitten, %d -> %d Dreiecke' % (n0, sum(len(f_) for f_ in teile.values())))
+    if os.environ.get('KOERPER_ZONEN_LOG'): print('  je Teil:', {k: len(v) for k, v in teile.items()})
     Vg, Ng = netz.P()
-    mat_def = {'haut': ((0.36, 0.41, 0.27), 0.62), 'mund': ((0.22, 0.07, 0.06), 0.55)}
+    ZO.netz_setzen(Vg, Ng)
+    mat_def = {'haut': ((0.270, 0.280, 0.200), 0.62), 'mund': ((0.075, 0.030, 0.025), 0.6),
+               'mund_wand': ((0.200, 0.085, 0.072), 0.5), 'mund_wange': ((0.225, 0.208, 0.152), 0.62)}
+    mat_def.update(relief.palette())
     materials = []; mi = {}
     for nm, (c, r) in mat_def.items():
         mi[nm] = len(materials)
@@ -730,11 +918,41 @@ def main(roh, ziel):
         exakt = lambda W: s2g(W).astype(np.float32).astype(np.float64) - s2g(piv[None])[0]
         Ft = teile[name]
         ids = np.unique(Ft); loc = -np.ones(netz.n, np.int64); loc[ids] = np.arange(len(ids))
-        prims = [(exakt(Vg[ids]), s2g(Ng[ids]), loc[Ft], mi['haut'])]
+        # Hautzonen je Dreieck
+        mats = ZO.material_netz(Vg, Ft)
+        prims = []
+        for mn in sorted(set(mats)):
+            Fm = loc[Ft[mats == mn]]; u, inv = np.unique(Fm, return_inverse=True)
+            prims.append((exakt(Vg[ids][u]), s2g(Ng[ids][u]), inv.reshape(-1, 3), mi[mn]))
         for (Pk, NN, Tk) in kappen(Vg, Ft, Ng):
-            # Kappe an der Mundfläche (Kopf/Kiefer): dunkles Mundinneres, sonst Haut (verdeckt)
-            am_mund = name in ('kopf', 'kiefer') and np.abs(kiefer_feld(Pk[:len(Pk) // 2])).max() < 1e-5
-            prims.append((exakt(Pk), s2g(NN), Tk, mi['mund'] if am_mund else mi['haut']))
+            # Mundfläche (Kiefer ganz, Kopf am Kieferrand): dunkles Mundinneres mit eigener Flächennormale
+            am_mund = name == 'kiefer' or (name == 'kopf' and np.median(np.abs(kiefer_feld(Pk[:len(Pk) // 2]))) < 2e-3)
+            if am_mund:
+                # innere Fläche dunkel mit eigener Normale; der schräge Ring am Hautrand bleibt Haut (sonst dunkle Linie
+                # auf der geschlossenen Haut entlang der ganzen Kiefergrenze)
+                n_ = len(Pk) // 2; ni = len(Tk) - 2 * n_
+                Ti, Tr = Tk[:ni], Tk[ni:]
+                # Mundfläche genau auf der Kieferfläche (Ebene/Zylinder/Kehlebene), mit Gaumen- bzw. Zungenmulde und
+                # Farbbändern: Mitte dunkel, Mundwinkel dunkelrot, außen Hautton (Wangen), Kehlseite Hautton
+                erg = mundkappe(Pk, Ti, name == 'kopf')
+                if erg is None:
+                    fnk = np.cross(Pk[Ti[:, 1]] - Pk[Ti[:, 0]], Pk[Ti[:, 2]] - Pk[Ti[:, 0]]).sum(0); fnk /= np.linalg.norm(fnk) + 1e-20
+                    erg = ((Pk, np.tile(fnk, (len(Pk), 1))), Ti, ['mund'] * len(Ti))
+                Vm, Fm_, Mm = erg
+                for mn in sorted(set(Mm)):
+                    sel = Fm_[np.array(Mm) == mn]; u, inv = np.unique(sel, return_inverse=True)
+                    prims.append((exakt(Vm[0][u]), s2g(Vm[1][u]), inv.reshape(-1, 3), mi[mn]))
+                prims.append((exakt(Pk), s2g(NN), Tr, mi['haut_t1_r0']))
+            else:
+                prims.append((exakt(Pk), s2g(NN), Tk, mi['haut_t1_r0']))
+        # Splitter (zwei Schnitte treffen sich fast in einem Punkt): Dreiecke, deren Ecken in der ausgegebenen
+        # float32-Lage auf 1 µm zusammenfallen, weglassen (Fläche null; nach Lage verschweißt bleibt alles geschlossen)
+        allV = np.vstack([p_[0].astype(np.float32).astype(np.float64) for p_ in prims])
+        _, inv_ = np.unique(np.round(allV / 1e-6).astype(np.int64), axis=0, return_inverse=True); inv_ = inv_.ravel(); o_ = 0; p2 = []
+        for (a, b, c, m) in prims:
+            f_ = inv_[c + o_]; ok_ = (f_[:, 0] != f_[:, 1]) & (f_[:, 1] != f_[:, 2]) & (f_[:, 0] != f_[:, 2]); o_ += len(a)
+            p2.append((a, b, c[ok_], m))
+        prims = p2
         gr = {}
         for (a, b, c, m) in prims: gr.setdefault(m, []).append((a, b, c))
         prims = []
