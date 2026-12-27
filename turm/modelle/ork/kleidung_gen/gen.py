@@ -29,6 +29,20 @@ HB = ['becken', 'oberschenkel_l', 'oberschenkel_r']
 def zb(th): return 0.965 + 0.014 * np.sin(th)          # Gürtelmitte (vorn tiefer)
 GW, GH = 0.046, 0.006                                   # Gürtelbreite, -dicke
 LAGE = {}                                              # Werte für lagen.json
+# ---- Verwitterung als Punktfarben (glTF COLOR_0, wird mit der Materialfarbe multipliziert): weiche Verläufe statt eigener Flächen
+def _vc(achse, stops, mult=True):
+    return "vcolor(ramp=[%s], axis=%s%s)" % (", ".join("(%s, (%s, %s, %s, 1))" % (f4(p), f4(c[0]), f4(c[1]), f4(c[2])) for p, c in stops), achse, ", multiply=true" if mult else "")
+def flecken(achse, lo, hi, n, ton, staerke, seed, mult=True):
+    """weiche, unregelmäßige Flecken entlang einer Achse: zufällige Stärke je Stützstelle (meist schwach, selten kräftig)"""
+    r = np.random.default_rng(seed); ps = np.sort(lo + (hi - lo) * (np.arange(n) + r.uniform(0.15, 0.85, n)) / n)
+    a = staerke * r.uniform(0, 1, n) ** 2.2
+    st = [(lo - 0.01, (1, 1, 1))] + [(p, tuple(1 - k * (1 - np.array(ton)))) for p, k in zip(ps, a)] + [(hi + 0.01, (1, 1, 1))]
+    return _vc(achse, st, mult)
+def verlauf(achse, punkte, mult=True):
+    return _vc(achse, punkte, mult)
+ROST, SCHMUTZ, ERDE = (0.86, 0.56, 0.38), (0.70, 0.66, 0.60), (0.58, 0.52, 0.45)
+VC = {}
+LETZTE = {}
 
 # ================================================================ Lendenschurz unten (zwischen den Beinen)
 def lendenschurz_unten():
@@ -68,40 +82,58 @@ def lendenschurz_unten():
     return P
 
 # ================================================================ Schürzen vorn und hinten
-def schuerze(nm, wolken, sgn, breite_o, breite_u, z_saum, risse, seed):
+def schuerze(nm, wolken, sgn, breite_o, breite_u, z_saum, risse, seed, gurt, spalten=(-1.0, 1.0), teil=None, mat=None):
+    """Schurz, oben über den Gürtel geschlagen (Rolle über der Oberkante), dann vor dem Gürtel und am Körper herabhängend.
+    gurt = (r, th) Mittellinie des Gürtels; spalten = Ausschnitt in u (-1..1) für geteilte Schurze."""
     rg = np.random.default_rng(seed)
+    T_ = 0.0045                                                 # Lederstärke
+    rgu, thg = gurt
     zf = np.arange(1.02, z_saum - 0.06, -0.004)
     R, th = polar_karte(HB, zf, 360, extra=wolken)
-    nc = 44; nr = 64
-    u = np.linspace(-1, 1, nc)
-    # Saum: zerrissen (Kerben), leicht wellig
+    # Gürtel je x auf dieser Seite: Mitte (y), Oberkante (z)
+    seite = (sgn * np.sin(thg)) > 0.15
+    bx = rgu[seite] * np.cos(thg[seite]); o = np.argsort(bx)
+    bx = bx[o]; by = (sgn * rgu[seite] * np.sin(thg[seite]))[o]; bz = zb(thg[seite])[o] + GW / 2
+    nc = max(8, int(round(44 * (spalten[1] - spalten[0]) / 2))); nr = 64; nroll = 6
+    u = np.linspace(spalten[0], spalten[1], nc)
     zh = z_saum + 0.012 * np.sin(u * 3.1 + seed) + 0.006 * np.sin(u * 9.3 + 2 * seed)
     for (uc, tief, w) in risse: zh = zh + tief * np.clip(1 - np.abs(u - uc) / w, 0, 1) ** 1.6
-    zh[0] += 0.02; zh[-1] += 0.015
-    z0 = zb(1.5 * np.pi if sgn < 0 else 0.5 * np.pi) + 0.012
+    zh = zh + 0.020 * np.clip(1 - (u + 1) / 0.16, 0, 1) ** 1.5 + 0.015 * np.clip(1 - (1 - u) / 0.16, 0, 1) ** 1.5   # Ecken hochgezogen
+    RHO = GH / 2 + 0.0026 + T_                                   # Außenradius der Rolle um die Gürtelkante
     Y = np.zeros((nr, nc)); Z = np.zeros((nr, nc)); X = np.zeros((nr, nc))
+    Yr = np.zeros((nroll, nc)); Zr = np.zeros((nroll, nc)); Xr = np.zeros((nroll, nc))
+    al = np.radians(np.linspace(118, 0, nroll))
     for j in range(nc):
-        zr = np.linspace(z0, zh[j], nr)
-        xb = 0.5 * (breite_o + (breite_u - breite_o) * np.clip((z0 - zr) / (z0 - z_saum), 0, 1)) * u[j]
-        # Rand leicht ausgefranst
-        if j in (0, nc - 1): xb = xb * (1 + 0.012 * np.sin(zr * 140 + seed))
+        x0 = 0.5 * breite_o * u[j]
+        ybc = np.interp(x0, bx, by); zt = np.interp(x0, bx, bz)
+        Yr[:, j] = ybc + RHO * np.cos(al); Zr[:, j] = zt - GH / 2 + RHO * np.sin(al); Xr[:, j] = x0
+        zr = np.linspace(zt - GH / 2 - 0.004, zh[j], nr)
+        if sgn < 0: xb = 0.5 * (breite_o + (breite_u - breite_o) * smoothstep(zt - 0.03, zt - 0.15, zr)) * u[j]   # vorn über dem Gürtel gerafft, unten breiter
+        else: xb = 0.5 * (breite_o + (breite_u - breite_o) * np.clip((zt - zr) / (zt - z_saum), 0, 1)) * u[j]
+        if j in (0, nc - 1):                                    # Rand ausgefranst
+            xb = xb * (1 + 0.012 * np.sin(zr * 140 + seed))
+            if abs(u[j]) < 0.5: xb = xb + np.sign(u[j]) * 0.004 * np.sin(zr * 90 + seed)
         yy = []
         for zi, x in zip(zr, xb):
             i = np.argmin(np.abs(zf - zi)); r_ = R[i]
             px = r_ * np.cos(th); py = YC + r_ * np.sin(th)
             m = (np.abs(px - x) < 0.010) & (np.sign(py - YC) == sgn) & (r_ > 0)
             yy.append(np.max(sgn * (py[m] - YC)) if m.any() else 0.06)
-        Y[:, j] = np.array(yy); Z[:, j] = zr; X[:, j] = xb
-    Y = Y + 0.0065
+        ecke = (0.011 if sgn < 0 else 0.0) * smoothstep(0.45, 1.0, abs(u[j])) * smoothstep(zt - 0.005, zt - 0.045, zr)   # vorn: Seiten stehen ab (Platz fürs Bein)
+        Y[:, j] = np.maximum(np.array(yy) + 0.0065 + ecke, ybc + GH / 2 + 0.0025 + T_)
+        Z[:, j] = zr; X[:, j] = xb
+        Y[0, j] = max(Y[0, j], ybc + RHO)
     Yc = np.maximum.accumulate(Y, axis=0)
     Yc = mess.gauss1(mess.gauss1(Yc, 2.5, 0, False), 1.2, 1, False)
     Yc = np.maximum(Yc, Y)
-    # weiche Lederwellen unten, oben glatt
     fr = smoothstep(0.90, 0.72, Z)
     Yc = Yc + fr * (0.004 * np.sin(X / 0.05 * np.pi + 0.8 + seed) + 0.0015 * np.sin(X / 0.021 * np.pi + seed)).clip(-0.0015, None)
+    X = np.vstack([Xr, X]); Z = np.vstack([Zr, Z]); Yc = np.vstack([Yr, Yc])
     P = np.stack([X, YC + sgn * Yc, Z], -1)
-    V, F = platte_aussen(P, 0.0045, np.array([0, YC, 0.85]))
-    emit("becken_lendenschurz_%s = " % nm + fac(V, F) + " | " + MAT['leder_alt' if sgn < 0 else 'leder'] + " | decimate(faces=2900) | smooth(60)")
+    V, F = platte_aussen(P, T_, np.array([0, YC, 0.85]))
+    name = teil or "becken_lendenschurz_%s" % nm
+    LETZTE[name] = V
+    emit(name + " = " + fac(V, F) + " | " + MAT[mat or ('leder_alt' if sgn < 0 else 'leder')] + " | decimate(faces=%d) | smooth(60)" % int(2900 * (spalten[1] - spalten[0]) / 2 + 200))
     return P
 
 def flicken_vorn(P):
@@ -126,15 +158,15 @@ def flicken_vorn(P):
     st = []
     for k_ in range(0, len(ring), 3):
         p = ring[k_]; n = nring[k_]; inw = norm(cc - p)
-        a_ = p + inw * 0.004 + n * 0.0016; b_ = p - inw * 0.004 + n * (-0.0004)
-        st.append("tube(%s, r=0.0009, segs=5)" % pl([a_, (a_ + b_) / 2 + n * 0.0009, b_]))
+        a_ = p + inw * 0.004 + n * 0.0011; m_ = p - inw * 0.0012 + n * 0.0011; b_ = p - inw * 0.0045 - n * 0.0051
+        st.append("tube(%s, r=0.0009, segs=6)" % pl([a_, m_, b_]))
     emit("becken_lendenschurz_vorn_stiche = [%s] | %s | smooth(40)" % (", ".join(st), MAT['kordel']))
 
 def streifen(seite, wolken):
     sg = 1 if seite == 'l' else -1
     zf = np.arange(1.0, 0.70, -0.004)
     R, th = polar_karte(HB, zf, 360, extra=wolken)
-    parts = []
+    parts = []; alle_v = []
     mitten = [-0.18, 0.04, 0.26]; laengen = [0.175, 0.215, 0.160] if seite == 'l' else [0.190, 0.165, 0.205]
     for k, (tc, L) in enumerate(zip(mitten, laengen)):
         tcw = tc if sg > 0 else np.pi - tc
@@ -160,8 +192,9 @@ def streifen(seite, wolken):
             if i == nr - 1: zz = zz + np.array([0.006, 0.001, 0.004, -0.003, 0.002, 0.008, 0.003]) * (1 if k % 2 else -1) ** np.arange(7)
             Pk[i] = np.stack([Rr[i] * np.cos(tt), YC + Rr[i] * np.sin(tt), zz], 1)
         V, F = platte_aussen(Pk, 0.0035, np.array([0, YC, z0]))
-        parts.append(fac(V, F))
+        parts.append(fac(V, F)); alle_v.append(V)
     emit("becken_lendenschurz_streifen_%s = [%s] | %s | decimate(faces=800) | smooth(55)" % (seite, ", ".join(parts), MAT['leder']))
+    return np.vstack(alle_v)
 
 # ================================================================ Gürtel, Schnalle, Zunge, Beutel, Anhänger
 def guertel(wolken):
@@ -173,18 +206,20 @@ def guertel(wolken):
     for j in range(nt):
         m = np.abs(zs - zb(th[j])) < GW / 2 + 0.004
         r[j] = R[m, j].max()
-    r = np.maximum(r, mess.gauss1(r[None], 2.0, 1, True)[0]) + GH / 2 + 0.0012
+    from scipy.ndimage import maximum_filter1d
+    r = maximum_filter1d(r, 9, mode='wrap')
+    r = np.maximum(r, mess.gauss1(r[None], 2.0, 1, True)[0]) + GH / 2 + 0.0022
     path = np.stack([r * np.cos(th), YC + r * np.sin(th), zb(th)], 1)
     nrm = np.stack([np.cos(th), np.sin(th), np.zeros(nt)], 1)
     V, F = riemen(path[::3], nrm[::3], GW, GH, closed=True, prof=6)
-    emit("becken_guertel = " + fac(V, F) + " | " + MAT['leder'] + " | smooth(45)")
+    emit("becken_schurzguertel = " + fac(V, F) + " | " + MAT['leder'] + " | smooth(45)")
     LAGE['guertel'] = dict(z_mitte_vorn=float(zb(1.5 * np.pi)), breite=GW)
-    # Schnalle vorn links der Mitte
-    tb = 1.5 * np.pi + 0.30
+    # Schnalle links vorn an der Hüfte, zwischen Vorderschurz und Seitenstreifen
+    tb = 2 * np.pi - 0.36
     j = int(round(tb / (2 * np.pi) * nt)) % nt
     p0, n0 = path[j], nrm[j]
     T0 = norm(path[(j + 1) % nt] - path[j - 1]); B0 = np.array([0, 0, 1.0])
-    c = p0 + n0 * (GH / 2 + 0.0038)
+    c = p0 + n0 * (GH / 2 + 0.0047)
     hw, hl = GW / 2 + 0.008, 0.024
     ecken = [c + B0 * hw - T0 * hl, c + B0 * hw + T0 * hl, c - B0 * hw + T0 * hl, c - B0 * hw - T0 * hl]
     rahmen = []
@@ -192,26 +227,19 @@ def guertel(wolken):
         for t in np.linspace(0, 1, 5, endpoint=False): rahmen.append(a + (b - a) * t + n0 * 0.0008 * np.sin(7 * t))
     rahmen = glaetten(np.array(rahmen), 1, closed=True)
     dorn = [c + T0 * hl - n0 * 0.0005, c + n0 * 0.0042, c - T0 * (hl - 0.004) + n0 * 0.0022]
-    emit("becken_guertel_schnalle = [tube(%s, r=0.0042, segs=8), tube(%s, r=0.0022, segs=6)] | %s | smooth(40)" % (
+    emit("becken_schurzguertel_schnalle = [tube(%s, r=0.0042, segs=8), tube(%s, r=0.0022, segs=6)] | %s | smooth(40)" % (
         pl(np.vstack([rahmen, rahmen[:1]])), pl(dorn), MAT['eisen']))
     # Zunge: durch die Schnalle, kurzes Stück über dem Gürtel, dann nach unten hängend, schräg abgeschnitten
     pts = []; nr_ = []
-    for k in range(7):
-        jj = (j - k * 2) % nt
-        pts.append(path[jj] + nrm[jj] * (GH + 0.0012)); nr_.append(nrm[jj])
-    a0 = pts[-1]; n_a = nr_[-1]; t_a = norm(pts[-1] - pts[-2])
-    for k in range(1, 9):
-        an = np.pi / 2 * k / 8
-        pts.append(a0 + t_a * 0.028 * np.sin(an) - np.array([0, 0, 1.0]) * 0.028 * (1 - np.cos(an)) + n_a * 0.002 * np.sin(an)); nr_.append(n_a)
-    e = pts[-1]
-    for k in range(1, 9):
-        pts.append(e - np.array([0, 0, 0.0125]) * k + n_a * 0.0008 * k); nr_.append(n_a)
-    V, F = riemen(np.array(pts), np.array(nr_), GW - 0.004, GH * 0.85)
-    emit("becken_guertel_zunge = " + fac(V, F) + " | " + MAT['leder'] + " | smooth(45)")
+    for k in range(6, 16):
+        jj = (j + k) % nt
+        pts.append(path[jj] + nrm[jj] * (GH + 0.0012 + 0.0016 * smoothstep(12, 15, k))); nr_.append(nrm[jj])
+    V, F = riemen(np.array(pts), np.array(nr_), GW - 0.006, GH * 0.85)
+    emit("becken_schurzguertel_zunge = " + fac(V, F) + " | " + MAT['leder'] + " | smooth(45)")
     return r, th
 
 def beutel(rg_, thg):
-    tb = 0.80
+    tb = 0.56
     j = np.argmin(np.abs(np.angle(np.exp(1j * (thg - tb)))))
     n = np.array([np.cos(tb), np.sin(tb), 0]); t = np.array([-np.sin(tb), np.cos(tb), 0])
     ztop = zb(tb) - GW / 2 + 0.006
@@ -219,31 +247,41 @@ def beutel(rg_, thg):
     R, th = polar_karte(HB, zs, 360)
     jj = int(round(tb / (2 * np.pi) * 360)) % 360
     rmax = max(R[:, (jj - 8) % 360:(jj + 8) % 360 + 1].max() if jj + 8 < 360 else R[:, jj - 8:].max(), rg_[j] - GH / 2)
-    d = 0.026
-    c = np.array([0, YC, 0]) + n * (rmax + d + 0.012); c[2] = ztop - 0.050
+    d = 0.021
+    c = np.array([0, YC, 0]) + n * (rmax + d + 0.010); c[2] = ztop - 0.050
     deg = np.degrees(tb) + 90
-    emit("becken_beutel = sphere(1, segs=22, rings=14) | scale(0.036, %s, 0.046) | deform(\"noise\", amount=0.0035, scale=40, octaves=2, seed=5) | rot(0, 0, %s) | move(%s, %s, %s) | %s | smooth(60)" % (
+    emit("becken_beutel = sphere(1, segs=40, rings=26) | deform(\"taper\", axis=z, factor=0.35) | scale(0.034, %s, 0.050) | deform(\"noise\", amount=0.0014, scale=22, octaves=2, seed=5) | decimate(faces=800) | rot(0, 0, %s) | move(%s, %s, %s) | %s | smooth(89)" % (
         f4(d), f4(deg), f4(c[0]), f4(c[1]), f4(c[2]), MAT['leder_alt']))
     # Klappe und Schnur
     top = c + np.array([0, 0, 0.040]); cl = []
     for a in np.linspace(-1, 1, 9):
         cl.append(top + t * 0.030 * a + n * (d * 0.95 * np.sqrt(max(0, 1 - a * a)) + 0.004) - np.array([0, 0, 0.012 * (1 - a * a)]))
-    lasche = [c + np.array([0, 0, 0.046]) - n * 0.006, np.array([0, YC, 0]) + n * (rg_[j] + GH / 2 + 0.003) + np.array([0, 0, ztop + 0.006])]
-    emit("becken_beutel_schnur = [tube(%s, r=0.0022, segs=6), tube(%s, r=0.0030, segs=6)] | %s | smooth(40)" % (pl(cl), pl(lasche), MAT['kordel']))
+    emit("becken_beutel_schnur = tube(%s, r=0.0022, segs=6) | %s | smooth(40)" % (pl(cl), MAT['kordel']))
+    # Lasche: vom Beutelhals außen über den Gürtel, oben umgeschlagen und vernietet
+    rgu = max(rg_[(j + k) % len(rg_)] for k in range(-6, 7)) + GH / 2 + 0.0022
+    pts = [c + np.array([0, 0, 0.0475]), c - n * (d * 0.5) + np.array([0, 0, 0.049])]
+    for zz in np.linspace(zb(tb) - GW / 2 - 0.004, zb(tb) + GW / 2 + 0.002, 6): pts.append(np.array([0, YC, 0]) + n * rgu + np.array([0, 0, zz]))
+    pts = kurve(np.array(pts), 300)
+    T_ = norm(np.gradient(pts, axis=0)); nrm = norm(np.cross(T_, t))
+    nrm = nrm * np.sign((nrm @ (n + np.array([0, 0, 1.0]))))[:, None]
+    V, F = riemen(pts, nrm, 0.018, 0.0028, prof=5)
+    kopf = np.array([0, YC, 0]) + n * (rgu + 0.0016) + np.array([0, 0, zb(tb) + GW / 2 - 0.006])
+    emit("becken_beutel_lasche = [%s, sphere(0.0034, segs=8, rings=4) | scale(1, 1, 0.6) | rot(90, 0, %s) | move(%s, %s, %s)] | %s | smooth(45)" % (
+        fac(V, F), f4(np.degrees(tb) - 90), f4(kopf[0]), f4(kopf[1]), f4(kopf[2]), MAT['leder']))
 
 def anhaenger(rg_, thg):
-    defs = [(np.pi + 0.36, 0.055, 'knochen'), (np.pi + 0.52, 0.075, 'zahn'), (np.pi + 0.68, 0.050, 'wirbel')]
+    defs = [(np.pi - 0.38, 0.055, 'knochen'), (np.pi - 0.49, 0.075, 'zahn'), (np.pi - 0.60, 0.050, 'wirbel')]   # rechts hinten an der Hüfte
     for k, (tb, L, art) in enumerate(defs):
         j = np.argmin(np.abs(np.angle(np.exp(1j * (thg - tb)))))
         n = np.array([np.cos(tb), np.sin(tb), 0])
-        z0 = zb(tb) - GW / 2 + 0.004
+        z0 = zb(tb) - GW / 2 - 0.0035                          # hängt unter der Gürtelunterkante
         zs = np.arange(z0, z0 - L - 0.06, -0.004)
         R, th = polar_karte(HB, zs, 360, extra=[])
         jj = int(round(np.mod(tb, 2 * np.pi) / (2 * np.pi) * 360)) % 360
         rmax = max(R[:, [(jj + d) % 360 for d in range(-6, 7)]].max(), rg_[j] + GH / 2)
-        a = np.array([0, YC, 0]) + n * (rg_[j] + GH / 2 + 0.002); a[2] = z0
+        a = np.array([0, YC, 0]) + n * (rg_[j] + GH / 2 + 0.0025); a[2] = z0               # 2 mm Luft: Gesäß wölbt sich beim Laufen unter dem Gürtel vor
         b = np.array([0, YC, 0]) + n * (rmax + 0.016); b[2] = z0 - L
-        schnur = "tube(%s, r=0.0013, segs=6)" % pl([a, (a + b) / 2 + n * 0.004, b])
+        schnur = "tube(%s, r=0.0013, segs=6)" % pl([a, (a + b) / 2 + n * 0.006, b])
         x, y, z = b
         if art == 'knochen':
             ding = "[cyl(0.0040, 0.034, segs=8, at=(%s,%s,%s)), sphere(0.0068, segs=8, rings=5) | scale(1.25, 0.8, 0.9) | move(%s,%s,%s), sphere(0.0062, segs=8, rings=5) | scale(1.25, 0.8, 0.9) | move(%s,%s,%s)]" % (
@@ -287,20 +325,37 @@ def brustriemen():
     ringe = schildringe(); R1, R2 = ringe[0], ringe[1]
     ax = norm(R1['achse'] if R1['achse'][0] < 0 else -R1['achse'])          # Laufrichtung zwischen den Ringen: nach -x
     haut = Haut(['rumpf', 'hals', 'becken'], 0.0018)
-    W0, WR, H0, HR, GAP = 0.026, 0.014, 0.0036, 0.0030, 0.0026
+    W0, WR, H0, HR, GAP = 0.026, 0.012, 0.0036, 0.0028, 0.0026
+    RV = 0.0040                                               # Versatz in den Ringen zur Haut hin (Lasche des Schilds)
     loch = R1['R'] - R1['r']
     LAGE['schildringe'] = dict(loch_radius=float(loch), riemen_an_ringen=[WR, HR], spiel=float(loch - np.hypot(WR / 2, HR / 2)))
     def strahl(o, d):
         o = np.asarray(o, float); d = norm(np.asarray(d, float))
         q = haut.P - o; t = q @ d; r = np.linalg.norm(q - t[:, None] * d, axis=1)
-        m = (r < 0.004) & (t > 0)
-        return o + d * t[m].max()
-    S = [((-0.080, -0.020, 1.430), (0, 1, 0.25)), ((-0.112, -0.030, 1.420), (0, 0.7, 0.7)), ((-0.128, -0.035, 1.400), (0, 0, 1)),
-         ((-0.126, -0.050, 1.420), (0, -0.7, 0.7)), ((-0.106, -0.050, 1.400), (0, -1, 0.15)), ((-0.040, -0.050, 1.352), (0, -1, 0)),
+        for tol in (0.004, 0.007, 0.011):                        # Haut nur grob abgetastet: Suchradius notfalls erweitern
+            m = (r < tol) & (t > 0)
+            if m.any(): return o + d * t[m].max()
+        raise ValueError('Brustriemen: Strahl ohne Haut bei %s' % o)
+    # Schulter: Bahn wie mit HAAR abgestimmt (RIEMEN in haare_gen.py), je Probe senkrecht auf die Haut gelegt
+    RM = np.array([(-0.078, 0.046, 1.452), (-0.112, 0.020, 1.492), (-0.128, -0.035, 1.508),
+                   (-0.126, -0.100, 1.476), (-0.098, -0.150, 1.420), (-0.040, -0.182, 1.352)])
+    S = []
+    for a_, b_ in zip(RM[:-1], RM[1:]):
+        for u in ([0, 0.5] if np.linalg.norm(b_ - a_) > 0.05 else [0]):
+            p = a_ + (b_ - a_) * u
+            for rad in (0.022, 0.032, 0.045):                   # Bahn liegt vorn an der Schulter tiefer: Umkreis notfalls erweitern
+                ids = haut.kd.query_ball_point(p, rad); nn = haut.N[ids]
+                nn = nn[nn[:, 2] > -0.4]                        # Schulterhaut zeigt nie steil nach unten (Splitter-Dreieck im Körper)
+                if len(nn) > 20: break
+            d = norm(np.median(nn[(nn @ norm(nn.mean(0))) > 0.3], axis=0))
+            S.append((p - d * 0.05, d))
+    S.append((RM[-1] - np.array([0, -1, 0]) * 0.05, (0, -1, 0.1)))
+    S = S + [
          ((0.035, -0.050, 1.290), (0, -1, 0)), ((0.105, -0.050, 1.240), (0.1, -1, 0)), ((0.100, -0.050, 1.205), (0.7, -0.7, 0)),
          ((0.090, -0.030, 1.192), (1, 0, 0)), ((0.090, -0.010, 1.212), (0.7, 0.7, 0)), ((0.110, -0.020, 1.268), (0.5, 1, 0)),
          ((0.130, -0.020, 1.322), (0.3, 1, 0)), ((0.122, -0.020, 1.374), (0.1, 1, 0))]
-    K = np.array([R1['c'], R1['c'] + ax * 0.016] + [strahl(o, d) for o, d in S] + [R2['c'] - ax * 0.016, R2['c']])
+    r1 = R1['c'] - RV * R1['aus']; r2 = R2['c'] - RV * R2['aus']
+    K = np.array([r1, r1 + ax * 0.016] + [strahl(o, d) for o, d in S] + [r2 - ax * 0.016, r2])
     P = kurve(K, 260, closed=True)
     n = len(P)
     # Ringzonen: Abstand zur Ringachse-Strecke
@@ -331,7 +386,7 @@ def brustriemen():
     for _ in range(2): off = np.maximum(off, mess.gauss1(off[None], 2, 1, True)[0])
     Q = P + N * off[:, None]
     # auf der Ringachse festhalten (Mitte des Rings), Übergang weich
-    a = R2['c']; b = R1['c']; ab = b - a
+    a = R2['c'] - RV * R2['aus']; b = R1['c'] - RV * R1['aus']; ab = b - a
     t = np.clip(((Q - a) @ ab) / (ab @ ab), -0.25, 1.25)
     L = a + t[:, None] * ab
     Q = Q * (1 - fest[:, None]) + L * fest[:, None]
@@ -346,7 +401,7 @@ def brustriemen():
             e = haut.heben(Q[i], N[i], T[i], wid[i] + 0.006, 0.006, tief=0.03, hoch=0.03)
             if e is not None: add[i] = max(0, e + GAP + hh[i] / 2)
         add = np.maximum(add, mess.gauss1(add[None], 2, 1, True)[0])
-        Q = Q + N * add[:, None]
+        Q = Q + N * (add * (1 - fest))[:, None]                 # in den Ringen bleibt der Riemen auf der Ringstrecke (sonst an der Schildlasche)
     for it in range(5):                                         # Strahltest der fertigen Riemenpunkte, betroffene Stationen anheben
         V, F = riemen(Q, N, wid, hh, closed=True, prof=5)
         nring = len(V) // n
@@ -357,6 +412,7 @@ def brustriemen():
         Q = Q + Nq * (0.0007 * add * (1 - fest))[:, None]
     LAGE['brustriemen'] = dict(breite=W0, dicke=H0, abstand_innen=GAP, bahn=[[round(float(c), 4) for c in q] for q in Q[::6]])
     V, F = riemen(Q, N, wid, hh, closed=True, prof=5)
+    LETZTE['riemen'] = (V, F, Q)
     emit("rumpf_brustriemen = " + fac(V, F) + " | " + MAT['leder'] + " | decimate(faces=2600) | smooth(50)")
     # Schnalle vorn auf der Brust (links unten), mit überstehendem Ende
     ib = int(np.argmin(np.linalg.norm(Q - np.array([0.085, -0.19, 1.255]), axis=1)))
@@ -373,7 +429,7 @@ def brustriemen():
         pl(np.vstack([rahmen, rahmen[:1]])), pl(dorn), MAT['eisen']))
     # Riemenende: liegt von der Schnalle aus 9 cm auf dem Riemen (Richtung Schulter), Ende schräg abgerissen
     pts = []; nrm = []
-    for k in range(0, 26):
+    for k in range(7, 30):
         j = (ib - k) % n
         pts.append(Q[j] + N[j] * (hh[j] + 0.0010)); nrm.append(N[j])
     V, F = riemen(np.array(pts), np.array(nrm), wid[ib] - 0.003, H0 * 0.85, prof=6)
@@ -388,7 +444,8 @@ def brustriemen():
     return Q, N, wid, hh
 
 # ================================================================ Schulterstück rechts (genietetes Eisen, Lederfutter, Flickblech)
-SCHULTER_NAME = os.environ.get('SCHULTER_NAME', 'oberarm_r_schulter')
+# Name: oberarm_r_eisen* -> Gelenkkette 'arm' (folgt der Haut darunter; starr 'schulterstueck' sticht in Bewegung durch Arm und Rumpf)
+SCHULTER_NAME = os.environ.get('SCHULTER_NAME', 'oberarm_r_eisen')
 def schulterstueck():
     SCH, ELL = G['oberarm_r'], G['unterarm_r']
     C = SCH + np.array([0.004, 0.006, -0.010])                   # Kugelmitte knapp unter dem Schultergelenk
@@ -412,6 +469,8 @@ def schulterstueck():
     r_unten = None
     for k, (p0, p1, bmax, nr_, gap) in enumerate(lagen):
         PH, BE = np.meshgrid(np.linspace(p0, p1, nr_), np.linspace(-bmax, bmax, nb), indexing='ij')
+        if k == 0:                                                # vordere innere Ecke zurücknehmen (Hals und Fell beim Brüllen)
+            BE = np.where(BE < 0, BE * (1 - 0.30 * smoothstep(15, -20, PH)), BE)
         D = richtung(PH, BE)
         R = r_haut(D)
         # Hülle: Mulden überbrücken, glatt
@@ -420,6 +479,10 @@ def schulterstueck():
         if k == 0:
             innen = smoothstep(10, -25, PH)                       # am Hals mehr Luft (Fellkragen darunter)
             R = R + gap + 0.010 * innen + 0.004 * np.cos(np.radians(BE) * 1.3) ** 2
+            xa = np.abs((C + R[..., None] * D)[..., 0])
+            # Wunsch HAAR (+5 mm innen) geprüft: mit Kette 'arm' verschlechtert er die Lage (Brüllen: Nieten 4 mm im Fell), ohne ihn und mit
+            # zurückgenommener Vorderecke keine Berührung in allen Clips -> Standard 0 (HUB=0.005 baut die Variante)
+            R = R + float(os.environ.get("HUB", "0.0")) * smoothstep(0.215, 0.185, xa)
         else:
             # jede Folge liegt 3 mm außerhalb der Unterkante der vorigen und mindestens 14 mm über der Haut
             R = np.maximum(R + 0.014, np.interp(BE[0], r_unten[0], r_unten[1])[None, :] + 0.0030 + 0.0026)
@@ -437,17 +500,7 @@ def schulterstueck():
         V, F = platte_aussen(P, 0.0026, C, relief=rel)
         teile_.append(fac(V, F)); grids.append((P, rel))
     emit("_schulter_eisen = [%s]" % ", ".join(teile_))
-    # Rostflecken als eigene Farbbereiche (geschnitten, keine Überlagerung)
-    flecken = []
-    for k, (P, rel) in enumerate(grids):
-        nr_, nc_ = P.shape[:2]
-        for _ in range(4 if k == 0 else 2):
-            a, b = rg.integers(2, nr_ - 2), rg.integers(3, nc_ - 3)
-            c = P[a, b]; r = rg.uniform(0.008, 0.016)
-            flecken.append("sphere(%s, segs=12, rings=8) | scale(1, %s, %s) | deform(\"noise\", amount=%s, scale=180, octaves=2, seed=%d) | move(%s, %s, %s)" % (
-                f4(r), f4(rg.uniform(0.6, 1.0)), f4(rg.uniform(0.6, 1.0)), f4(r * 0.25), int(rg.integers(1, 99)), f4(c[0]), f4(c[1]), f4(c[2])))
-    emit("_schulter_rost = [%s]" % ", ".join(flecken))
-    emit("%s = [_schulter_eisen | cut(_schulter_rost) | %s, _schulter_eisen | intersect(_schulter_rost) | %s] | decimate(faces=3000) | smooth(40)" % (SCHULTER_NAME, MAT['eisen'], MAT['eisen_rost']))
+    emit("%s = _schulter_eisen | %s | decimate(faces=2600) | smooth(40)" % (SCHULTER_NAME, MAT['eisen']))
     # Nieten: obere Kante der Kappe und je Folge eine Reihe
     nieten = []
     for k, (P, rel) in enumerate(grids):
@@ -564,7 +617,7 @@ def unterarm_wickel(seite, s0, s1, seed):
     k1 = schnur_ring(s1 - 0.020, 2.0, 0.006); k2 = schnur_ring(s0 + 0.014, 1.0, 0.005)
     emit("unterarm_%s_wickel_schnur = [tube(%s, r=0.0012, segs=6), tube(%s, r=0.0012, segs=6)] | %s | smooth(50)" % (seite, pl(k1), pl(k2), MAT['kordel']))
     # loses Bahnende am oberen Rand (liegt außen auf, hängt 3 cm herab)
-    j0 = int(len(th) * (0.62 if seite == 'l' else 0.38)); i0 = 3
+    j0 = int(len(th) * (0.62 if seite == 'l' else 0.38)); i0 = int(np.searchsorted(ss, s0 + 0.026))
     bahn = []; nrm = []
     for k in range(9):
         i = min(i0 + k, len(ss) - 1)
@@ -597,10 +650,11 @@ def fuss_lappen(seite, seed):
         return Pm[i, j % nt_] + Nm[i, j % nt_] * (relm[max(0, i - 2):i + 3, j % nt_].max() + extra)
     # Winkel: up=(±1,0,0) -> theta=0 zeigt zur Außenseite; Oberseite liegt bei theta = 90° oder 270°
     top = int(np.argmax(Pm[len(ssm) // 2, :, 2]))
-    rows = np.linspace(2, len(ssm) - 3, 6).astype(int); off = int(nt_ * 0.16)
+    iend = int(np.searchsorted(ssm, 0.050)); rows = np.linspace(2, iend, 5).astype(int); off = int(nt_ * 0.16)
     ctrl = [Pm[i, (top + (off if k % 2 == 0 else -off)) % nt_] for k, i in enumerate(rows)]
     from scipy.spatial import cKDTree
-    flaeche = (Pm + Nm * (relm[..., None] + 0.0013)).reshape(-1, 3); kdm = cKDTree(Pm.reshape(-1, 3))
+    relmx = np.maximum.reduce([np.roll(relm, k, 1) for k in (-2, -1, 0, 1, 2)])
+    flaeche = (Pm + Nm * (relmx[..., None] + 0.0021)).reshape(-1, 3); kdm = cKDTree(Pm.reshape(-1, 3))
     zig = kurve(np.array(ctrl), 400)
     for _ in range(2):
         zig = flaeche[kdm.query(zig)[1]]
@@ -611,18 +665,20 @@ def fuss_lappen(seite, seed):
     for a in np.linspace(0, 4 * np.pi, 80):
         s_ = 0.030 + 0.020 * a / (4 * np.pi)
         i = int(np.clip(np.searchsorted(ssk, s_), 2, len(ssk) - 3)); j = int(np.mod(a, 2 * np.pi) / (2 * np.pi) * ntk) % ntk
-        ring.append(Pk[i, j] + Nk[i, j] * (relk[i - 2:i + 3, j].max() + 0.0013))
+        ring.append(Pk[i, j] + Nk[i, j] * (relk[i - 2:i + 3, [(j + q) % ntk for q in (-2, -1, 0, 1, 2)]].max() + 0.0021))
     ring = kurve(glaetten(np.array(ring), 2), 110)
     emit("fuss_%s_lappen_schnur = [tube(%s, r=0.0012, segs=6), tube(%s, r=0.0012, segs=6)] | %s | smooth(50)" % (seite, pl(zig), pl(ring), MAT['kordel']))
 
 # ================================================================ Aufbau
 if will('becken'):
     PU = lendenschurz_unten()
-    PV = schuerze('vorn', [PU], -1, 0.265, 0.235, 0.610, [(-0.55, 0.045, 0.10), (0.10, 0.030, 0.07), (0.62, 0.052, 0.09)], 1)
-    PH = schuerze('hinten', [PU], 1, 0.270, 0.250, 0.625, [(-0.30, 0.040, 0.09), (0.45, 0.034, 0.08)], 2)
+    SL = streifen('l', [PU]); SR = streifen('r', [PU])
+    RG, THG = guertel([PU, SL, SR])
+    PV = schuerze('vorn', [PU], -1, 0.150, 0.210, 0.610, [(-0.55, 0.045, 0.10), (0.10, 0.030, 0.07), (0.62, 0.052, 0.09)], 1, (RG, THG))
     flicken_vorn(PV)
-    streifen('l', [PU, PV, PH]); streifen('r', [PU, PV, PH])
-    RG, THG = guertel([PU, PV, PH])
+    # Hinterschurz in zwei Bahnen gerissen; jede folgt ihrem Bein wie die Haut darunter (Kette 'bein' über den Namen oberschenkel_*)
+    PHL = schuerze('hinten', [PU], 1, 0.245, 0.240, 0.625, [(0.45, 0.034, 0.08)], 2, (RG, THG), (0.13, 1.0), 'oberschenkel_l_schurz', 'leder_alt')
+    PHR = schuerze('hinten', [PU], 1, 0.245, 0.240, 0.625, [(-0.30, 0.040, 0.09)], 3, (RG, THG), (-1.0, -0.13), 'oberschenkel_r_schurz', 'leder_alt')
     beutel(RG, THG)
     anhaenger(RG, THG)
 if will('arme'):
@@ -635,6 +691,45 @@ if will('oben'):
     BR = brustriemen()
     schulterstueck()
 
+if will('oben') and 'alle' in TEILE and not os.environ.get('NUR_PYTHON'):
+    json.dump(LAGE, open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lagen.json'), 'w'), indent=1)
+def _m(ton, k): return tuple(1 - k * (1 - np.array(ton)))
+W1 = (1, 1, 1)
+S_ = SCHULTER_NAME
+VC.update({
+    # Eisen: Rost sammelt sich an den unteren Folgen, dazu weiche Flecken
+    S_: [verlauf('z', [(1.345, _m(ROST, 0.65)), (1.37, _m(ROST, 0.22)), (1.41, W1), (1.53, W1)], False),
+         flecken('x', -0.37, -0.14, 8, ROST, 0.42, 11), flecken('y', -0.19, 0.05, 7, ROST, 0.32, 12)],
+    S_ + '_flicken': [flecken('x', -0.28, -0.21, 4, ROST, 0.5, 14, False)],
+    S_ + '_nieten': [verlauf('z', [(1.37, _m(ROST, 0.6)), (1.42, _m(ROST, 0.2)), (1.52, W1)], False)],
+    S_ + '_flicken_nieten': [flecken('x', -0.28, -0.21, 3, ROST, 0.8, 16, False)],
+    'becken_schurzguertel_schnalle': [verlauf('z', [(0.92, _m(ROST, 0.8)), (0.96, _m(ROST, 0.3)), (1.0, _m(ROST, 0.5))], False)],
+    'rumpf_brustriemen_schnalle': [verlauf('z', [(1.23, _m(ROST, 0.8)), (1.26, _m(ROST, 0.25)), (1.29, _m(ROST, 0.55))], False)],
+    # Leder: Saum und untere Enden schmutzig, dazu fleckige Abnutzung
+    'becken_lendenschurz_vorn': [verlauf('z', [(0.59, SCHMUTZ), (0.65, _m(SCHMUTZ, 0.6)), (0.75, _m(SCHMUTZ, 0.12)), (0.99, W1)], False),
+                                 flecken('x', -0.11, 0.11, 6, SCHMUTZ, 0.4, 21), flecken('z', 0.60, 0.98, 5, SCHMUTZ, 0.3, 22)],
+    'oberschenkel_l_schurz': [verlauf('z', [(0.60, SCHMUTZ), (0.67, _m(SCHMUTZ, 0.55)), (0.78, _m(SCHMUTZ, 0.1)), (1.01, W1)], False),
+                              flecken('x', 0.01, 0.13, 4, SCHMUTZ, 0.4, 23), flecken('z', 0.61, 1.0, 5, SCHMUTZ, 0.3, 24)],
+    'oberschenkel_r_schurz': [verlauf('z', [(0.61, SCHMUTZ), (0.68, _m(SCHMUTZ, 0.55)), (0.79, _m(SCHMUTZ, 0.1)), (1.01, W1)], False),
+                              flecken('x', -0.13, -0.01, 4, SCHMUTZ, 0.4, 25), flecken('z', 0.62, 1.0, 5, SCHMUTZ, 0.3, 26)],
+    'becken_lendenschurz_unten': [verlauf('z', [(0.77, _m(ERDE, 0.55)), (0.84, _m(ERDE, 0.15)), (0.95, W1)], False)],
+    'becken_lendenschurz_streifen_l': [verlauf('z', [(0.75, SCHMUTZ), (0.83, _m(SCHMUTZ, 0.4)), (0.92, W1)], False), flecken('y', -0.09, 0.05, 4, SCHMUTZ, 0.35, 27)],
+    'becken_lendenschurz_streifen_r': [verlauf('z', [(0.76, SCHMUTZ), (0.84, _m(SCHMUTZ, 0.4)), (0.92, W1)], False), flecken('y', -0.09, 0.05, 4, SCHMUTZ, 0.35, 28)],
+    'becken_lendenschurz_vorn_flicken': [flecken('z', 0.78, 0.89, 3, SCHMUTZ, 0.45, 29, False)],
+    'becken_schurzguertel': [flecken('x', -0.19, 0.19, 9, SCHMUTZ, 0.4, 31, False)],
+    'becken_beutel': [verlauf('z', [(0.855, _m(ERDE, 0.75)), (0.90, _m(ERDE, 0.3)), (0.95, W1)], False)],
+    'rumpf_brustriemen': [flecken('z', 1.17, 1.52, 8, SCHMUTZ, 0.35, 41, False), flecken('x', -0.15, 0.18, 5, SCHMUTZ, 0.25, 42)],
+    # Wickel: an der Hand (vorn, -y) schmutziger; Fußlappen unten erdig
+    'unterarm_l_wickel': [verlauf('y', [(-0.37, _m(SCHMUTZ, 0.8)), (-0.30, _m(SCHMUTZ, 0.35)), (-0.22, _m(SCHMUTZ, 0.1)), (-0.14, W1)], False), flecken('z', 0.94, 1.14, 5, SCHMUTZ, 0.35, 51)],
+    'unterarm_r_wickel': [verlauf('y', [(-0.37, _m(SCHMUTZ, 0.8)), (-0.30, _m(SCHMUTZ, 0.35)), (-0.22, _m(SCHMUTZ, 0.1)), (-0.12, W1)], False), flecken('z', 0.94, 1.16, 5, SCHMUTZ, 0.35, 52)],
+})
+for sd, sx in (('l', 1), ('r', -1)):
+    for t_ in ('', '_knoechel'):
+        VC['fuss_%s_lappen%s' % (sd, t_)] = [verlauf('z', [(0.0, ERDE), (0.035, _m(ERDE, 0.7)), (0.08, _m(ERDE, 0.3)), (0.17, W1)], False),
+                                            flecken('x', 0.20 * sx if sx > 0 else -0.32, 0.32 if sx > 0 else -0.20, 4, ERDE, 0.35, 60 + len(t_) + (sx > 0))]
+for k_ in (1, 2, 3):
+    VC['becken_anhaenger_%d' % k_] = [verlauf('z', [(0.84, _m(SCHMUTZ, 0.6)), (0.87, _m(SCHMUTZ, 0.2)), (0.90, W1)], False)]
+out[:] = [(z + ' | ' + ' | '.join(VC[z.split(' = ')[0]])) if (' = ' in z and z.split(' = ')[0] in VC) else z for z in out]
 if OHNE_DEZ:
     import re as _re
     out[:] = [_re.sub(r' \| decimate\(faces=\d+\)', '', z) for z in out]

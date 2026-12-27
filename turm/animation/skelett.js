@@ -377,6 +377,7 @@ export function ketteFuer(name) {
   if (/^rumpf_gugel_zipfel/.test(name)) return ['zipfel'];
   if (/^rumpf_umhang(_saum)?$/.test(name)) return ['umhang'];
   if (/^rumpf_koechergurt/.test(name)) return ['gurt'];
+  if (/^becken_lendenschurz_(unten|vorn)(_flicken|_stiche)?$/.test(name)) return ['becken'];   // Ork: folgt den Beinen wie die Haut, sonst sticht der Oberschenkel beim Laufen durch
   if (/^rumpf_wappenrock|^becken_(wams|gambeson|kette|schurz|lendenschurz|guertel_(ende|loecher|zunge))/.test(name)) return ['rock'];
   if (/^becken_(tasche|beutel|anhaenger)/.test(name)) return { block: ['rock'] };
   if (/^becken_/.test(name)) return ['rumpf'];
