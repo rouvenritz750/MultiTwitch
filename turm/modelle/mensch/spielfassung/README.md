@@ -52,16 +52,37 @@ Farb- und Normalentexturen wurden nicht gebacken. `glb.js` liest keine Texturkoo
 Teile nach Materialklasse zusammen und müsste sie mitführen. Gewonnen wären nur Kettenringe, Nähte und Gamaschenwickel aus der
 Nähe; aus Spielentfernung ist kein Unterschied zu sehen. Das Kettengeflecht bekommt stattdessen eine angepasste Rauheit und Farbe.
 
+## Punktfarben
+
+Hat ein Modell weich verlaufende Punktfarben (`COLOR_0`, linear, malgenommen mit der Materialfarbe), bleiben sie erhalten:
+
+- Beim Reduzieren lenken sie leicht mit (`FARBE` in `regeln.py`), sie gelten nie als Naht.
+- Danach bekommt jeder Punkt die Farbe, deren Verlauf der hohen Fassung am nächsten kommt. Es gibt genau eine Farbe je Ort und
+  Material, auch über Teilgrenzen hinweg: am Schnitt zweier Hautteile entsteht kein Farbsprung.
+- Geschrieben wird `COLOR_0` als Uint8-VEC4 (4 Byte je Punkt), nur bei Materialien, die schon vorher Punktfarben hatten.
+  Modelle ohne Punktfarben ergeben Byte für Byte dieselben Dateien wie zuvor.
+- `pruefen.py` meldet die Farbabweichung und den größten Sprung an gemeinsamen Punkten (muss 0 sein).
+
 ## Andere Figuren (Ork)
 
-    NAME=ork QUELLE=../../ork ZIELORDNER=../../ork DATEIEN='koerper.glb waffe{}.glb' ./bau.sh 1
+    NAME=ork QUELLE=../../ork ZIELORDNER=../../ork DATEIEN='koerper.glb haare{}.glb kleidung{}.glb waffe{}.glb' ./bau.sh 1
 
-- `NAME`: Anfang der Ausgabedateien (`ork1_spiel.glb`, `ork1_fern.glb`). `DATEIEN`: Eingaben aus `QUELLE`, `{}` ist die Stufe,
-  Körper zuerst, Waffe zuletzt; Kleidung, sobald vorhanden, dazwischen: `'koerper.glb kleidung{}.glb waffe{}.glb'`.
+(`QUELLE` und `ZIELORDNER` am besten als ganze Pfade.) Ergebnis: `ork1_spiel.glb` mit höchstens 6 000 und `ork1_fern.glb` mit
+höchstens 1 500 Dreiecken, etwa 230 und 95 KB, gut eine Minute.
+
+- `NAME`: Anfang der Ausgabedateien und Schalter für eigene Regeln. `DATEIEN`: Eingaben aus `QUELLE`, `{}` ist die Stufe,
+  Körper zuerst, Waffe zuletzt.
 - In `QUELLE` muss auch `gelenke.json` liegen. Teilnamen müssen `ketteFuer` in `animation/skelett.js` bekannt sein.
 - Waffenhand: gibt es `hand_r_griff`, gilt rechts, sonst links. Das Gesicht wird über `kopf_augen` gefunden.
-- Neue Kleidungsteile bei Bedarf in `regeln.py` eintragen: `ENTFAELLT` (Nähte und Kleinkram), `EINWANDIG` (doppelwandige Tücher),
-  `WICHTIG`, `AUFLIEGEND`. Eigene Regeln je Figur stehen am Ende der Datei.
+- Alle Ork-Werte (Ziele, Teile, Vorräte) stehen im letzten Block von `regeln.py`; die Werte der Menschen bleiben davon unberührt.
+  Neue Teile dort eintragen: `klein` (entfällt), `EINWANDIG`, `WICHTIG`, `EIGEN` (fester Dreiecksvorrat, damit ein Teil nicht dem Budget
+  zum Opfer fällt: Hauer, Zähne, Mund, Krallen, Fellbüschel).
+- `VERBUND`: Hautteile mit gleichem Material werden als eine Fläche reduziert und danach wieder den Teilen zugeordnet. Das setzt
+  voraus, dass Rumpf, Arme und Beine wirklich **ein** Hautmaterial haben (Farbe über `COLOR_0`); viele einzelne Hautmaterialien
+  verbrauchen das ganze Budget an ihren Grenzen.
+- `FLECK`: kleine Rost-, Kerben- und Maserungsflecken an Schild und Schwert nehmen das Material ringsum an.
+- Mit Kieferknochen kommt die Pose `maul` dazu (`posen.js`). Die Mundhöhle (`*_mund`) wird in dieser Pose reduziert und beim Anpassen
+  nicht verschoben: bei geschlossenem Mund liegen ihre Wände aufeinander, da entscheiden Millimeter.
 - Haut, die `skelett.js` unter Kleidung weglässt, erkennt das Werkzeug an denselben Mustern (`DECKT` in `sicht.py`); wird das dort
   geändert, hier nachziehen.
-- Viele Gegner gleichzeitig: kleinere Ziele in `ZIEL` (`regeln.py`) setzen, für Orks eher 6 000 und 1 500.
+- Sichtprüfung: `turm/vorschau/spielfassung.html?figur=ork`.

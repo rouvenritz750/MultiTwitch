@@ -8,7 +8,7 @@ from netz import *
 import regeln as R
 
 
-def meshopt(V, F, attr, ziel, sperre=None, fehler=1e9):
+def meshopt(V, F, attr, ziel, sperre=None, fehler=1e9, kleinteile_weg=True):
     """V in Metern, attr in Metern (n×k). Punkte an gleicher Stelle mit verschiedenen Nummern gelten als Naht und wandern gemeinsam."""
     import ctypes as C
     from meshoptimizer._loader import lib
@@ -18,7 +18,7 @@ def meshopt(V, F, attr, ziel, sperre=None, fehler=1e9):
     f.argtypes = [z, z, g, z, g, g, z, g, z, g, z, g, C.c_float, C.c_uint, z]; f.restype = g
     I = np.ascontiguousarray(F.reshape(-1), np.uint32); P = np.ascontiguousarray(V / E, np.float32); A = np.ascontiguousarray(attr / E, np.float32); W = np.ones(A.shape[1], np.float32)
     aus = np.zeros(F.size, np.uint32); fe = np.zeros(1, np.float32); L = None if sperre is None else np.ascontiguousarray(sperre, np.uint8)
-    n = f(aus.ctypes.data, I.ctypes.data, I.size, P.ctypes.data, len(P), 12, A.ctypes.data, A.shape[1] * 4, W.ctypes.data, len(W), None if L is None else L.ctypes.data, int(ziel) * 3, fehler / E, 1 << 3, fe.ctypes.data)
+    n = f(aus.ctypes.data, I.ctypes.data, I.size, P.ctypes.data, len(P), 12, A.ctypes.data, A.shape[1] * 4, W.ctypes.data, len(W), None if L is None else L.ctypes.data, int(ziel) * 3, fehler / E, 1 << 3 if kleinteile_weg else 0, fe.ctypes.data)
     return be[aus[:n].reshape(-1, 3).astype(np.int64)], float(fe[0]) * E
 
 
@@ -92,6 +92,14 @@ def normalen(V, F, teil, HP, HN, Hw, Ht, winkel, glatt=0.08):
             i = o[start[q]:start[q + 1]]; c = N[i] @ N[i].T > 0.58; M[i] = einheit(c @ N[i])
         N = M
     return g, N
+
+
+def farbverlauf(V, F, art, c, c0, HP, HN, Hw, Ha, HC, haften=0.15):
+    """Punktfarben, deren Verlauf über die flachen Dreiecke der hohen Fassung am nächsten kommt (kleinste Quadrate).
+    c: Farbnummer je Ecke, c0: Farbe der hohen Fassung an diesem Ort, art: Teil und Material je Dreieck"""
+    n = len(c0); d, b, r = Naechster(V, F, art)(HP, HN, Ha); k = r < 0.03
+    A = coo_matrix((b[k].reshape(-1), (np.repeat(np.arange(k.sum()), 3), c[d[k]].reshape(-1))), shape=(k.sum(), n)).tocsr(); W = diags(Hw[k]); AA = (A.T @ W @ A).tocsc(); m = haften * AA.diagonal().sum() / n
+    return np.clip(splu((AA + m * identity(n)).tocsc()).solve(A.T @ (W @ HC[k]) + m * c0), HC.min(0), HC.max(0))
 
 
 # ------------------------------------------------------------------ Kleinteile

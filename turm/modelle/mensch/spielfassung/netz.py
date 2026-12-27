@@ -10,7 +10,8 @@ GR = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}
 
 
 def glb_lesen(pfad):
-    """GLB → Liste je Primitive: dict(teil, mat, V, N, F) in der Reihenfolge, in der auch turm/glb.js liest."""
+    """GLB → Liste je Primitive: dict(teil, mat, V, N, F, C?) in der Reihenfolge, in der auch turm/glb.js liest.
+    C: lineare Punktfarben aus COLOR_0 (n×3, malgenommen mit der Materialfarbe), fehlt bei einfarbigen Primitives"""
     d = open(pfad, 'rb').read()
     n = struct.unpack('<I', d[12:16])[0]
     j = json.loads(d[20:20 + n]); b = d[28 + n:]
@@ -29,16 +30,17 @@ def glb_lesen(pfad):
             F = acc(p['indices']).reshape(-1, 3).astype(np.int64) if 'indices' in p else np.arange(len(V)).reshape(-1, 3)
             N = acc(p['attributes']['NORMAL']).astype(float) if 'NORMAL' in p['attributes'] else punktnormalen(V, F)
             aus.append(dict(teil=nd['name'], prim=i, mat=mat, V=V, N=N, F=F))
+            if 'COLOR_0' in p['attributes']: c = acc(p['attributes']['COLOR_0'])[:, :3]; aus[-1]['C'] = c / {'u1': 255.0, 'u2': 65535.0}.get(c.dtype.str[1:], 1.0)
     return aus
 
 
 def glb_schreiben(pfad, prims, extras=None):
-    """prims: Liste dict(teil, mat, V, N, F, UV?) → GLB, das turm/glb.js unverändert liest."""
+    """prims: Liste dict(teil, mat, V, N, F, UV?, C?) → GLB, das turm/glb.js unverändert liest."""
     buf = bytearray(); bv = []; ac = []; mats = []; mi = {}; nodes = []; meshes = []; idx = {}
 
     def add(a, typ, target, norm=False):
         while len(buf) % 4: buf.append(0)
-        ct = {np.dtype('float32'): 5126, np.dtype('uint16'): 5123, np.dtype('uint32'): 5125}[a.dtype]
+        ct = {np.dtype('float32'): 5126, np.dtype('uint16'): 5123, np.dtype('uint32'): 5125, np.dtype('uint8'): 5121}[a.dtype]
         bv.append(dict(buffer=0, byteOffset=len(buf), byteLength=a.nbytes, target=target)); buf.extend(a.tobytes())
         e = dict(bufferView=len(bv) - 1, componentType=ct, count=len(a) if typ != 'SCALAR' else a.size, type=typ)
         if norm: e['normalized'] = True
@@ -55,6 +57,7 @@ def glb_schreiben(pfad, prims, extras=None):
         ac[-1]['min'] = [float(x) for x in V.min(0)]; ac[-1]['max'] = [float(x) for x in V.max(0)]
         at['NORMAL'] = add(p['N'].astype(np.float32), 'VEC3', 34962)
         if p.get('UV') is not None: at['TEXCOORD_0'] = add(np.round(np.clip(p['UV'], 0, 1) * 65535).astype(np.uint16), 'VEC2', 34962, True)
+        if p.get('C') is not None: at['COLOR_0'] = add(np.c_[np.round(np.clip(p['C'], 0, 1) * 255), np.full(len(V), 255)].astype(np.uint8), 'VEC4', 34962, True)
         F = p['F'].astype(np.uint16 if len(V) < 65536 else np.uint32).reshape(-1)
         pr = dict(attributes=at, indices=add(F, 'SCALAR', 34963), material=mi[p['mat']])
         if p['teil'] not in idx:

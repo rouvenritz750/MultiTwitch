@@ -17,7 +17,7 @@ class Schale:
 
 def merken(S, ohne):
     """Sichtbarkeit ist der langsamste Schritt: Ergebnis im Zwischenordner ablegen (Schlüssel = Inhalt der Eingaben)"""
-    h = hashlib.md5(); [h.update(np.ascontiguousarray(a).tobytes()) for a in (S.V, S.F, np.round(S.P, 4), ohne)]; os.makedirs(TMP, exist_ok=True); d = f'{TMP}/sicht_{h.hexdigest()}.npz'
+    h = hashlib.md5(); [h.update(np.ascontiguousarray(a).tobytes()) for a in (S.V, S.F, np.round(S.P, 4), ohne)]; h.update(b'maul' * ('maul' in S.posen)); os.makedirs(TMP, exist_ok=True); d = f'{TMP}/sicht_{h.hexdigest()}.npz'
     if os.path.exists(d): z = np.load(d); return z['a'], z['b']
     a, b = sichtbarkeit(S, 100, ohne); np.savez(d, a=a, b=b); return a, b
 
@@ -26,7 +26,7 @@ def schale_bauen(S, fern):
     """sichtbare Haut der Stufe als verschweißtes Netz"""
     nurb = S.maske(R.ENTFAELLT_FERN if fern else R.ENTFAELLT); klein = S.maske('|'.join(m for m, _ in R.STIFT) + '|' + R.INSCHRIFT) & ~nurb
     frei, oben = merken(S, nurb | klein); H = Schale(); H.S = S; H.frei = frei; H.nurb = nurb; H.klein = klein
-    H.anteil = (0.3 * frei + 0.7 * oben) / 50.0; sicht = frei >= 2; behalt = np.zeros(len(S.F), bool)
+    H.anteil = (0.3 * frei + 0.7 * oben) / 50.0; sicht = (frei >= 2) | (S.maske(R.GANZ) if R.GANZ else False); behalt = np.zeros(len(S.F), bool)
     pfeil = S.maske(r'^pfeil')
     for t in range(len(S.teile)):
         k = np.where(S.ft == t)[0]; behalt[k] = not (pfeil[k[0]] or nurb[k[0]] or klein[k[0]] or not sicht[k].any())
@@ -51,7 +51,7 @@ def schale_bauen(S, fern):
     ok = gut3(F); F, lab, her = F[ok], lab[ok], her[ok]
     # 2. verdeckte Flächen weg; der Sicherheitsrand läuft über die Schnittringe hinweg weiter
     si = sicht[her]; s = si.copy(); haut = np.isin(lab, S.nummern(r'^(kopf|hals|hand_._griff|hand_.)$'))
-    for q, rand in ((haut, 0.022), (~haut, 0.016)): s[q] = ausdehnen(V, F[q], si[q], rand)
+    for q, rand in zip((haut, ~haut), R.RAND[fern]): s[q] = ausdehnen(V, F[q], si[q], rand)
     A = np.linalg.norm(fnormalen(V, F), axis=1) / 2
     for t, n in enumerate(S.teile):
         k = np.where(lab == t)[0]
@@ -65,9 +65,9 @@ def schale_bauen(S, fern):
     F, lab, her = F[s], lab[s], her[s]
     F, V, rep, _ = kompakt(F, V, erste)
     H.V, H.F, H.teil, H.her, H.rep = V, F, lab, her, rep; H.mat = S.fm[her]; H.P = S.P[:, rep]
-    H.N = punktnormalen(V, F)
+    H.N = punktnormalen(V, F); flecken(H, fern)
     # verdeckte Randstreifen leicht nach innen legen und ihren ausgefransten Rand glätten
-    sp = np.zeros(len(V), bool); sp[F[sicht[her]]] = True
+    sp = np.zeros(len(V), bool); sp[F[sicht[her]]] = True      # (R.GANZ gilt hier als sichtbar)
     u, fk, z = kanten(F); rk = u[z == 1]; ver = ~sp[rk].any(1); ra = rk[ver]; n = len(V)
     vb = coo_matrix((np.ones(len(ra) * 2), (np.r_[ra[:, 0], ra[:, 1]], np.r_[ra[:, 1], ra[:, 0]])), shape=(n, n)).tocsr(); g = np.asarray(vb.sum(1)).ravel(); zw = g == 2
     X = V.copy()
@@ -77,6 +77,7 @@ def schale_bauen(S, fern):
     # feines Relief vor dem Reduzieren glätten
     fest = np.zeros(n, bool); fest[rk] = True; name = [S.teile[t] for t in range(len(S.teile))]; sig = np.array([R.wert(R.GLATT, x, 0.0015) for x in name])[lab]
     for s in np.unique(sig):
+        if s == 0: continue
         k = sig == s; q = np.unique(F[k]); m = np.zeros(n, bool); a = np.zeros(n, bool); a[F[~k]] = True; m[q] = True; inv = np.full(n, -1); inv[q] = np.arange(len(q))
         V[q] = glaetten(V[q], inv[F[k]], s, (fest | a)[q])
     H.Vg = V; H.Ng = punktnormalen(V, F); H.sichtbar = sp
@@ -96,29 +97,67 @@ def feinteilen(V, F, l, tief, teile, laenge):
     return V, F, l, tief
 
 
+def verbund(S, teil):
+    """Hautteile, die beim Reduzieren als eine Fläche gelten (R.VERBUND), auf eine gemeinsame Nummer legen; ohne Regel unverändert"""
+    t = S.nummern(R.VERBUND) if R.VERBUND else []
+    return np.where(np.isin(teil, t), t[0], teil) if t else teil
+
+
+def flecken(H, fern):
+    """kleine Materialflecken (Rost, Scharten, Maserung) bekommen das Material ringsum: jede Farbgrenze kostet beim Reduzieren viele Dreiecke"""
+    for muster, *g in R.FLECK:
+        k = np.where(np.isin(H.teil, H.S.nummern(muster)))[0]
+        if not len(k): continue
+        holz = np.array([bool(re.search(g[2], m[0])) for m in H.S.mats]) if len(g) > 2 else np.ones(len(H.S.mats), bool)
+        a, b = nachbarn(H.F[k]); A = np.linalg.norm(fnormalen(H.V, H.F[k]), axis=1) / 2; m = H.mat[k].copy(); vor = m.copy()
+        for _ in range(8 if len(g) > 2 else 4):
+            g0 = m[a] == m[b]; _, st = connected_components(coo_matrix((np.ones(g0.sum()), (a[g0], b[g0])), shape=(len(k),) * 2), directed=False); fl = np.bincount(st, A); x, y = np.r_[a[~g0], b[~g0]], np.r_[b[~g0], a[~g0]]
+            q = (fl[st[x]] < g[fern] * 1e-4) & (fl[st[y]] > fl[st[x]]) & holz[m[x]] & holz[m[y]]
+            if not q.any(): break
+            z = coo_matrix((np.ones(q.sum()), (st[x[q]], m[y[q]])), shape=(len(fl), len(H.S.mats))).tocsr(); neu = np.asarray(z.argmax(1)).ravel(); hat = np.asarray(z.sum(1)).ravel() > 0; m = np.where(hat[st], neu[st], m)
+        H.mat[k] = m; print(f'    Flecken {muster}: {(m != vor).sum()} Dreiecke umgefärbt')
+
+
+def farben(S, X, mat):
+    """Punktfarbe je Ort und Material (1, wo das Material keine hat)"""
+    c = np.ones((len(X), 3))
+    for m in S.fc:
+        k = mat == m
+        if k.any(): c[k] = S.farbe(X[k], m)
+    return c
+
+
 def reduzieren(H, ziel, fern, mehr=0, nach=None, versuch=0):
     S = H.S; n = len(H.V); name = S.teile; nt = len(name); A = np.linalg.norm(fnormalen(H.V, H.F), axis=1); ant = H.anteil[H.her]
     # Punkte je (Punkt, Teil, Material) vervielfachen: Teil- und Materialgrenzen werden zu Nähten, die gemeinsam wandern
-    u, inv = np.unique(np.c_[H.F.reshape(-1), np.repeat(H.teil * 1000 + H.mat, 3)], axis=0, return_inverse=True); q = u[:, 0]; qt = u[:, 1] // 1000; F = inv.reshape(-1, 3)
+    vt = verbund(S, H.teil); u, erst, inv = np.unique(np.c_[H.F.reshape(-1), np.repeat(vt * 1000 + H.mat, 3)], axis=0, return_index=True, return_inverse=True); q = u[:, 0]; qt = H.teil[erst // 3]; F = inv.reshape(-1, 3)
     # Wichtigkeit: Teilname × Sichtbarkeit (weich über die Fläche) × Gesichtslage
     v = np.zeros(n); g = np.zeros(n)
     for i in range(3): np.add.at(v, H.F[:, i], ant * A); np.add.at(g, H.F[:, i], A)
     v /= np.maximum(g, 1e-20); teilant = np.bincount(H.teil, ant * A, nt) / np.maximum(np.bincount(H.teil, A, nt), 1e-20)
     hell = lambda x: np.clip(R.DUNKEL[fern] + 2.2 * x, 0, 1.0)
     p = H.V[q]; gy, gz = S.gesicht(); ge = np.isin(qt, S.nummern(r'^kopf$')) * np.exp(-((p[:, 0] / 0.062) ** 4 + ((p[:, 1] - gy) / 0.075) ** 4)) * np.clip((p[:, 2] - gz) / 0.03, 0, 1)
-    imp = np.array([R.wert(R.WICHTIG, x, 1.0) for x in name])[qt] * hell(v[q]) * (1 + (R.GESICHT[fern] - 1) * ge); mi = 0.12; imp = np.maximum(imp, mi) / mi
+    imp = np.array([R.wert((R.WICHTIG_FERN if fern else []) + R.WICHTIG, x, 1.0) for x in name])[qt] * hell(v[q]) * (1 + (R.GESICHT[fern] - 1) * ge); mi = 0.12; imp = np.maximum(imp, mi) / mi
     if nach is not None: imp = imp * nach[q]
     wn = np.array([R.wert(R.NORMAL, x, R.NORMAL_STD) for x in name])[qt]; wp = (R.GELENK * hell(teilant) / mi)[qt]
-    attr = np.hstack([(H.Vg[q] - H.V.mean(0)) * np.sqrt(np.maximum(imp * imp - 1, 0))[:, None], H.Ng[q] * (wn * imp)[:, None]] + [(P[q] - P.mean(0)) * wp[:, None] for P in H.P])
+    lage = [P[q] for P in H.P]
+    if 'maul' in S.posen:                        # Lippen und Mundwände liegen im geschlossenen Mund aufeinander: jedes Teil bekommt seine eigene Lage im offenen
+        for t in S.nummern(r'^(kopf|kiefer)(_mund)?$'): i = np.unique(S.F[S.ft == t]); k = qt == t; j = i[cKDTree(S.V[i]).query(H.V[q[k]])[1]]; [np.put_along_axis(a, np.where(k)[0][:, None], P[j], 0) for a, P in zip(lage, S.P)]
+    attr = np.hstack([(H.Vg[q] - H.V.mean(0)) * np.sqrt(np.maximum(imp * imp - 1, 0))[:, None], H.Ng[q] * (wn * imp)[:, None]] + [(a - P.mean(0)) * wp[:, None] for a, P in zip(lage, H.P)])
+    if S.fc:                                     # Punktfarben lenken leicht mit, gerechnet mit der hellen, sichtbaren Farbe (Wurzel = etwa Helligkeitsempfinden)
+        fa = np.sqrt(farben(S, H.V[q], u[:, 1] % 1000)); attr = np.hstack([attr, fa * (R.FARBE * imp)[:, None]])
     offen = np.isin(H.teil, S.nummern(S.offen)); teile = []; offen_oder = offen; ziel0 = ziel
-    for muster, z in ([] if fern else R.EIGEN):
+    for muster, z, *ganz in (R.EIGEN_FERN if fern else R.EIGEN):
         k = np.isin(H.teil, S.nummern(muster))
-        if k.any(): f0, _ = meshopt(H.Vg[q], F[k], attr, z); teile.append(f0); ziel -= len(f0); offen_oder = offen_oder | k
+        if k.any(): f0, _ = meshopt(lage[S.posen.index(ganz[0])], F[k], np.hstack([H.Vg[q] - H.V.mean(0)] + ([fa * R.FARBE] if S.fc else [])), z, kleinteile_weg=False) if ganz else meshopt(H.Vg[q], F[k], attr, z); teile.append(f0); ziel -= len(f0); offen_oder = offen_oder | k
     f1, e1 = meshopt(H.Vg[q], F[~offen_oder], attr, ziel - mehr); teile.append(f1)
     if offen.any():
         gr = np.isin(H.teil, S.nummern(S.griff)); z = int(np.isin(u[f1[:, 0], 1] // 1000, S.nummern(S.griff)).sum())
         f2, _ = meshopt(H.Vg[q], F[offen], attr, z); teile.append(f2)
     f = np.vstack(teile); l = u[f[:, 0], 1]
+    if R.VERBUND:                                # Teilname je Dreieck der gemeinsamen Haut: der des nächsten Dreiecks der hohen Fassung
+        k, h = (np.where(np.isin(x, S.nummern(R.VERBUND)))[0] for x in (l // 1000, H.teil)); p, r = H.Vg[q[f[k]]], H.Vg[H.F[h]]; nn = lambda x: einheit(np.cross(x[:, 1] - x[:, 0], x[:, 2] - x[:, 0])) * 0.02
+        l[k] = H.teil[h[cKDTree(np.c_[r.mean(1), nn(r)]).query(np.c_[p.mean(1), nn(p)])[1]]] * 1000 + l[k] % 1000
     f, _, ecke = (lambda r: (r[0], None, r[1]))(kompakt(q[f]))
     V = H.Vg[ecke]; tief = H.tief[ecke]
     z0 = len(f)
@@ -155,9 +194,11 @@ def nachbessern(H, ziel, fern):
     fein = np.array([R.wert(R.TOL_FEIN, x, 1.0) for x in H.S.teile])[H.teil] * np.where(ge, R.TOL_GESICHT[fern], 1.0)
     u, _, _ = kanten(H.F); n = len(H.V); E = coo_matrix((np.ones(len(u) * 2), (np.r_[u[:, 0], u[:, 1]], np.r_[u[:, 1], u[:, 0]])), shape=(n, n)).tocsr(); g1 = np.maximum(np.asarray(E.sum(1)).ravel(), 1)
     for i in range(R.RUNDEN):
-        M = reduzieren(H, ziel, fern, 0, nach); r = np.zeros(len(H.F)); d, g, _ = Naechster(M[0], M[1], M[2], wn=0.004)(HP[s], HN[s], H.teil[s]); r[s] = np.minimum(np.linalg.norm((M[0][M[1][d]] * g[:, :, None]).sum(1) - HP[s], axis=1), 0.08); r /= fein
+        M = reduzieren(H, ziel, fern, 0, nach); r = np.zeros(len(H.F)); d, g, _ = Naechster(M[0], M[1], verbund(H.S, M[2]), wn=0.004)(HP[s], HN[s], verbund(H.S, H.teil[s])); r[s] = np.minimum(np.linalg.norm((M[0][M[1][d]] * g[:, :, None]).sum(1) - HP[s], axis=1), 0.08); r /= fein
         note = (A * np.clip(r / tol - 0.5, 0, 3) ** 2).sum(); print(f'    Durchgang {i + 1}: {len(M[1])} Dreiecke, {(A * (r > tol)).sum() / A.sum():.2%} der Fläche über {tol * 1000:.0f} mm, größte Abweichung {(r * fein).max() * 1000:.0f} mm')
         if bestes is None or note < bestes[0]: bestes = (note, M)
+        if os.environ.get('TABELLE') and i == R.RUNDEN - 1:
+            z, g0 = np.bincount(H.teil, A * (r > tol)), np.bincount(H.teil, A); print('    zu grob (Anteil am Teil): ' + ' · '.join(f'{H.S.teile[j]} {z[j] / g0[j]:.0%}' for j in np.argsort(-z)[:25] if z[j]))
         b = np.zeros(len(H.V)); np.maximum.at(b, H.F, np.repeat(np.clip(r / tol, 0, 4)[:, None], 3, 1))
         for _ in range(12): b = np.maximum(b * 0.98, (E @ b) / g1)
         nach = np.minimum(nach * np.clip(b, 0.9, 3), 5 if fern else 12)
@@ -191,16 +232,22 @@ def bauen(nr, fern=False):
     hp, hn, hw, ht = H.V, H.N, None, None; A = np.linalg.norm(fnormalen(H.V, H.F), axis=1) / 2
     HP = H.V[H.F].mean(1); HN = einheit(fnormalen(H.V, H.F)); sicht = 1 - np.clip(H.tief[H.F].mean(1) / 0.004, 0, 0.98); HW = A * sicht
     rand = np.zeros(len(V)); u, _, z = kanten(F); rand[u[z == 1]] = 0.02
-    V = anpassen(V, F, ft, HP, HN, HW, H.teil, fest=rand)
+    if R.FEST:                                   # Mundhöhle und Mundspalt: im geschlossenen Mund entscheiden Millimeter, ob ein Punkt am Kiefer oder am Kopf hängt
+        a, b = (F[np.isin(ft, S.nummern(x))] for x in (r'^kopf$', r'^kiefer$')); rand[np.intersect1d(a, b)] = 1; rand[F[np.isin(ft, S.nummern(R.FEST))]] = 1
+    fv, hv = verbund(S, ft), verbund(S, H.teil); V = anpassen(V, F, fv, HP, HN, HW, hv, fest=rand, grenze=R.GRENZE[fern])
     for mu, *h in R.AUFLIEGEND:
         k = F[np.isin(ft, S.nummern(mu))]; q = np.unique(k)
         if h[fern] and len(q): n = punktnormalen(V, k)[q]; n[:, 1] = np.maximum(n[:, 1], 0); V[q] += n * h[fern]   # nie nach unten: der Umhangsaum wird vermessen
     for mu, d in R.VERSCHIEBEN if fern else (): V[np.unique(F[np.isin(ft, S.nummern(mu))])] += d
-    g, N = normalen(V, F, ft, HP, HN, HW, H.teil, np.array([R.wert(R.KANTE, x, 75) for x in S.teile])[ft])
+    g, N = normalen(V, F, fv, HP, HN, HW, hv, np.array([R.wert(R.KANTE, x, 75) for x in S.teile])[ft])
     print(f'    angepasst [{time.time() - t0:.0f} s]')
     if os.environ.get('TABELLE'):
         z = np.bincount(ft, minlength=len(S.teile)); print('    ' + ' · '.join(f'{S.teile[i]} {z[i]}' for i in np.argsort(-z) if z[i]))
     M = dict(V=V, F=F, ft=ft, fm=fm, g=g, N=N, extra=extra, pfeil=pfeil, S=S, H=H)
+    if S.fc:
+        # eine Farbe je Ort und Material, über alle Teile gemeinsam ausgeglichen: am Schnitt zweier Teile kann keine Naht entstehen
+        u, inv = np.unique(np.c_[F.reshape(-1), np.repeat(fm, 3)], axis=0, return_inverse=True); cf = inv.reshape(-1, 3); hc = farben(S, H.V[H.F].reshape(-1, 3), np.repeat(H.mat, 3)).reshape(-1, 3, 3).mean(1)
+        M['c'] = cf; M['C'] = farbverlauf(V, F, fv * 1000 + fm, cf, farben(S, V[u[:, 0]], u[:, 1]), HP, HN, HW, hv * 1000 + H.mat, hc)
     return M
 
 
@@ -228,6 +275,7 @@ def pfeil_holen(nr, fern):
     for i, q in enumerate(p):
         k = f[m[e][f[:, 0]] == i]
         if len(k): g, v, _ = kompakt(k, V[e]); n = np.repeat(einheit(fnormalen(v, g)), 3, 0); aus.append(dict(teil='pfeil', mat=q['mat'], V=v[g].reshape(-1, 3), N=n, F=np.arange(g.size).reshape(-1, 3)))
+        if len(k) and 'C' in q: aus[-1]['C'] = q['C'][cKDTree(q['V']).query(aus[-1]['V'])[1]]
     return aus
 
 
@@ -237,11 +285,13 @@ def prims_bauen(M):
         for m in range(len(S.mats)):
             k = (M['ft'] == t) & (M['fm'] == m)
             if k.any():
-                e = np.c_[M['F'][k].reshape(-1), gn[M['g'][k].reshape(-1)]]; u, inv = np.unique(e, axis=0, return_inverse=True)
+                e = np.c_[M['F'][k].reshape(-1), gn[M['g'][k].reshape(-1)]]; u, erst, inv = np.unique(e, axis=0, return_index=True, return_inverse=True)
                 aus.append(dict(teil=S.teile[t], mat=reliefmaterial(S, t, tuchmaterial(S.teile[t], S.mats[m])), V=M['V'][u[:, 0]], N=M['N'][u[:, 1]], F=inv.reshape(-1, 3)))
+                if m in S.fc: aus[-1]['C'] = M['C'][M['c'][k].reshape(-1)[erst]]
         for m in sorted({e[1] for e in M['extra'] if e[0] == t}):
             ex = [e for e in M['extra'] if e[:2] == (t, m)]
             o = np.cumsum([0] + [len(e[2]) for e in ex]); aus.append(dict(teil=S.teile[t], mat=S.mats[ex[0][1]], V=np.vstack([e[2] for e in ex]), N=np.vstack([e[4] for e in ex]), F=np.vstack([e[3] + k for e, k in zip(ex, o)])))
+            if m in S.fc: aus[-1]['C'] = S.farbe(aus[-1]['V'], m)
     for n in R.MERKER:
         if n not in {q['teil'] for q in aus} and n in S.alle:
             q = S.alle[n]; m = q['V'][q['F']].mean((0, 1)); v = m + np.array([[0, 0, 0], [2e-4, 0, 0], [0, 2e-4, 0]]); aus.append(dict(teil=n, mat=q['mat'], V=v, N=np.tile([0., 0, 1], (3, 1)), F=np.array([[0, 1, 2]])))

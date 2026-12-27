@@ -30,7 +30,7 @@ for (const [n, knochen] of Object.entries(POSEN)) {
 }
 // Gewichte: so, wie der Bausatz sie dem Punkt gegeben hat (über die Lage nachgeschlagen). Zwei Bausätze, weil die offene
 // linke Hand nur ohne Waffe vorkommt.
-const posen = Object.keys(POSEN), pt = new V(), tab = new Map(), schl = (x, y, z) => Math.round(x * 5e4) + ',' + Math.round(y * 5e4) + ',' + Math.round(z * 5e4);
+const MUNDTEIL = /^(kopf|kiefer)/, posen = Object.keys(POSEN), pt = new V(), tab = new Map(), schl = (x, y, z) => Math.round(x * 5e4) + ',' + Math.round(y * 5e4) + ',' + Math.round(z * 5e4);
 const waffe = dateien.find(d => /waffe/.test(d)), rest = dateien.filter(d => d !== 'koerper.glb' && d !== waffe);
 for (const w of waffe ? [waffe, null] : [null]) {
   const sz = await ladeBausatz({ basis: MENSCH.href, koerper: 'koerper.glb', gelenke: 'gelenke.json', teile: rest, waffe: w });
@@ -41,6 +41,11 @@ for (const w of waffe ? [waffe, null] : [null]) {
     const P = geo.attributes.position, I = geo.attributes.skinIndex, G = geo.attributes.skinWeight;
     for (let i = 0; i < P.count; i++) { const k = schl(P.getX(i), P.getY(i), P.getZ(i)); if (!tab.has(k)) tab.set(k, [0, 1, 2, 3].map(j => [nam[I.getComponent(i, j)], G.getComponent(i, j)]).filter(g => g[1] > 1e-4)); }
   }
+  // Ober- und Unterlippe liegen bei geschlossenem Mund aufeinander: dort zählt zusätzlich das Teil
+  for (const [name, b] of Object.entries(satz.rig.p.kiefer && sz.bereiche || {})) if (MUNDTEIL.test(name)) for (const { klasse, von, bis } of b) {
+    const { geo } = sz.netze.find(n => n.klasse === klasse), P = geo.attributes.position, I = geo.attributes.skinIndex, G = geo.attributes.skinWeight;
+    for (let i = von; i < bis; i++) tab.set(name + schl(P.getX(i), P.getY(i), P.getZ(i)), [0, 1, 2, 3].map(j => [nam[I.getComponent(i, j)], G.getComponent(i, j)]).filter(g => g[1] > 1e-4));
+  }
 }
 const stuecke = [], liste = []; let laenge = 0;
 for (const datei of dateien) {
@@ -48,7 +53,7 @@ for (const datei of dateien) {
   for (const [name, prims] of Object.entries(glb.teile)) prims.forEach(({ geo }, i) => {
     const P = geo.attributes.position, n = P.count, o = new Float32Array(posen.length * n * 3); let ohne = 0;
     for (let j = 0; j < n; j++) {
-      pt.fromBufferAttribute(P, j); let g = tab.get(schl(pt.x, pt.y, pt.z)); if (!g) { ohne++; g = [['becken', 1]]; } let s = 0; for (const [, w] of g) s += w;
+      pt.fromBufferAttribute(P, j); let g = MUNDTEIL.test(name) && tab.get(name + schl(pt.x, pt.y, pt.z)) || tab.get(schl(pt.x, pt.y, pt.z)); if (!g) { ohne++; g = [['becken', 1]]; } let s = 0; for (const [, w] of g) s += w;
       posen.forEach((ps, q) => {
         let x = 0, y = 0, z = 0;
         for (const [b, w] of g) { const e = matrizen[ps][b].elements, f = w / s; x += f * (e[0] * pt.x + e[4] * pt.y + e[8] * pt.z + e[12]); y += f * (e[1] * pt.x + e[5] * pt.y + e[9] * pt.z + e[13]); z += f * (e[2] * pt.x + e[6] * pt.y + e[10] * pt.z + e[14]); }

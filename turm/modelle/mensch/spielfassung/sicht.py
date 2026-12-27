@@ -56,11 +56,20 @@ class Stufe:
         self.F = np.concatenate([p['F'] + k for p, k in zip(prims, o)])
         self.ft = np.concatenate([np.full(len(p['F']), ti[p['teil']]) for p in prims]); self.fm = np.concatenate([np.full(len(p['F']), mi[p['mat']]) for p in prims])
         self.gesamt = sum(len(p['F']) for p in prims)
+        # Punktfarben (COLOR_0): fc = Materialien, die sie benutzen; C je Punkt, 1 = reine Materialfarbe
+        self.fc = {mi[p['mat']] for p in prims if 'C' in p}; self.C = np.concatenate([p.get('C', np.ones((len(p['V']), 3))) for p in prims]) if self.fc else None; self._farbe = {}
 
     def gesicht(self):
         import regeln
         if NAME in regeln.GESICHT_ORT or 'kopf_augen' not in self.teile: return regeln.GESICHT_ORT.get(NAME, regeln.GESICHT_ORT['mensch'])
         a = self.V[self.F[self.ft == self.teile.index('kopf_augen')]].reshape(-1, 3); return (a[:, 1].min() + a[:, 1].max()) / 2 - 0.035, a[:, 2].max() - 0.074
+
+    def farbe(self, X, m):
+        """Punktfarbe des Materials m an den Orten X (nächster Punkt der hohen Fassung, deckungsgleiche Punkte gemittelt → keine Naht); None: einfarbig"""
+        if m not in self.fc: return None
+        if m not in self._farbe:
+            i = np.unique(self.F[self.fm == m]); w, e = verschweissen(self.V[i]); c = np.zeros((len(e), 3)); np.add.at(c, w, self.C[i]); self._farbe[m] = cKDTree(self.V[i][e]), c / np.bincount(w)[:, None]
+        t, c = self._farbe[m]; return c[t.query(X)[1]]
 
     def nummern(self, muster):
         return [i for i, t in enumerate(self.teile) if re.search(muster, t)]
@@ -90,6 +99,12 @@ def sichtbarkeit(S, n_richt=100, ohne=None):
                     f = st.frei(m[a] + n[a] * (4e-4 * vz), np.broadcast_to(r, (len(a), 3)))
                     frei[iz[a]] += f
                     if r[1] > -0.35: oben[iz[a]] += f
+    if 'maul' in S.posen:
+        # offener Mund: durch die kleine Öffnung trifft kaum eine der Richtungen oben. Darum hier dicht von vorn; was nur so zu sehen ist, zählt wenig
+        V = S.P[S.posen.index('maul')]; iz = np.where(S.maske('^(kopf|kiefer)') & (frei < 2))[0]; st = Strahlen(V, S.F[~ohne & ~offen]); T = V[S.F[iz]]; n = einheit(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])); z = np.zeros(len(iz), int)
+        for r in kugelrichtungen(6 * n_richt):
+            if r[2] > 0.5: a = np.where(n @ r > 0.05)[0]; z[a] += st.frei(T.mean(1)[a] + n[a] * 4e-4, np.broadcast_to(r, (len(a), 3)))
+        k = z >= 2; frei[iz[k]] = oben[iz[k]] = np.clip(z[k], 2, 12)
     return frei, oben
 
 

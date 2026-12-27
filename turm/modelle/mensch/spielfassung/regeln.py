@@ -29,6 +29,7 @@ WICHTIG = [
     (r'^bogen_', 1.6), (r'^bogen', 0.9), (r'^pfeil', 0.7), (r'^rumpf_koecher$', 0.5), (r'^fuss_', 1.3),
     (r'wappenrock_(turm|stern|tor)', 5.0), (r'wappenrock_borte', 1.3), (r'_sohle$', 0.6), (r'_schnur$|_riemen$', 0.5), (r'_(saum|rand|kamm)$', 0.8), (r'gamasche$|gugel', 0.75),
 ]
+WICHTIG_FERN = []                               # gilt nur für die Fernfassung und geht vor
 GESICHT = {False: 9.0, True: 6.0}                # Spiel, fern
 DUNKEL = {False: 0.14, True: 0.3}                # Untergrenze für fast immer verdeckte Flächen
 GELENK = 0.32                                   # Gewicht der Formabweichung in den Extremposen
@@ -37,6 +38,8 @@ GLATT = [(r'_kette', 0.011), (r'umhang', 0.008), (r'wappenrock_(vorn|hinten)$', 
 # Gewicht der Normalenabweichung in Metern (Abweichung 1 = so viele Meter Formfehler)
 NORMAL = [(r'helm|brustplatte|schulter$|panzer', 0.016), (r'^kopf', 0.010), (r'umhang|haar|bart|busch|koecher|gugel', 0.007)]
 NORMAL_STD = 0.009
+# Punktfarben (nur Modelle mit COLOR_0): so viele Meter Formfehler zählt ein Unterschied von Schwarz nach Weiß
+FARBE = 0.008
 # ab diesem Winkel (Grad) bleibt eine Kante hart; weiche Teile werden immer glatt schattiert
 KANTE = [(r'^(kopf|hals|hand_.(_griff)?|kopf_(haar|bart).*|kopf_augen)$', 179), (r'guertel|gurt|schnalle|sohle|spange|helm|brustplatte|schulter$|panzer|koecher|bogen|pfeil|tasche|turm|stern', 48)]
 
@@ -58,12 +61,27 @@ TOLERANZ = {False: 0.004, True: 0.010}
 TOL_FEIN = [(r'^kopf_augen$', 0.12), (r'_(turm|stern|tor)$', 0.3), (r'^kopf_brauen$|^kopf_bart$', 0.5), (r'^hand_', 0.7), (r'^kopf_helm_busch|_koecher$|^kopf_bart_mitte', 1.6)]   # Faktor je Teil
 TOL_GESICHT = {False: 0.25, True: 0.6}
 RUNDEN = 4
+# so weit darf ein Punkt beim Anpassen an die hohe Fläche höchstens wandern (Meter: Spiel, fern)
+GRENZE = {False: 0.008, True: 0.008}
 # knapp aufliegende Bänder anheben (Meter: Spiel, fern), sonst versinken sie stellenweise in der vergröberten Fläche darunter
 AUFLIEGEND = [(r'gurt$|guertel$', 0, 0.014), (r'helm_band$', 0.0015, 0.004), (r'umhang(_saum)?$', 0.006, 0.006), (r'wappenrock_hinten$', -0.005, -0.006), (r'(brust|gugel)_saum$|_borte_|_riemen_.$|helm_rand$', 0, 0.004)]
 # nur Fernfassung: ganze Teile versetzen (Meter)
 VERSCHIEBEN = [(r'^rumpf_koecher$', (0, 0, -0.012))]
 # Teile mit eigenem Dreiecksvorrat, unabhängig vom Rest der Figur (Spielfassung): Augen, Spange und Helmband fielen sonst dem Budget zum Opfer
+# (dritter Wert: in dieser Pose reduzieren, auch kleine Stücke bleiben)
 EIGEN = [(r'^kopf_augen$', 340), (r'_spange$', 40), (r'^kopf_helm_band$', 200)]
+EIGEN_FERN = []
+# Hautteile, die beim Reduzieren als eine Fläche gelten, wo sie dasselbe Material haben (sonst hält jeder Schnittring Dreiecke fest).
+# Nur für Teile, deren Gewichte in skelett.js am Rand allein aus der Lage kommen; nicht Kiefer und Hände (Hand wird ausgetauscht)
+VERBUND = None
+# so weit bleibt verdeckte Fläche rund um die sichtbare stehen (Meter: Haut von Kopf und Händen, alles andere)
+RAND = {False: (0.022, 0.016), True: (0.022, 0.016)}
+# Teile, die nie an der Sichtbarkeit beschnitten werden (dünne Wände, die nur in einzelnen Posen zu sehen sind)
+GANZ = None
+# Teile, deren Punkte beim Anpassen an die hohe Fläche stehen bleiben
+FEST = None
+# Materialflecken unter dieser Größe (cm²: Spiel, fern) bekommen das Material ringsum: (Teil, Spiel, fern[, nur diese Materialien])
+FLECK = []
 # Fernfassung: Wurfarme als vierkantiger Stab mit so vielen Abschnitten (Umriss stimmt, wenige Dreiecke)
 STAB_FERN = [('bogen_oben', 9), ('bogen_unten', 9)]
 # (Teil, darüberliegendes Tuch, ab Höhe): Stoff, der dort immer vom Umhang bedeckt ist, entfällt. Beim Bogenspannen stieß er sonst
@@ -72,6 +90,21 @@ UNTERTUCH = [(r'wappenrock_(borte_)?hinten$', r'^rumpf_umhang$', 1.2)]
 # Gesichtsmitte (Höhe) und Tiefe, ab der die Fläche als Gesicht gilt; andere Figuren: aus der Lage von kopf_augen abgeleitet
 GESICHT_ORT = {'mensch': (1.635, 0.075)}
 # Abweichungen für andere Figuren (Umgebungsvariable NAME)
-if os.environ.get('NAME') == 'ork':              # Krallen, Hauer und der eigene Unterkiefer prägen den Umriss, sie bleiben Geometrie
-    ENTFAELLT = ENTFAELLT.replace('|_naegel$', ''); ENTFAELLT_FERN = ENTFAELLT_FERN.replace('|_naegel$', '')
-    WICHTIG = [(r'_naegel$', 1.6), (r'^kiefer', 1.8)] + WICHTIG; KANTE = [(r'^kiefer$', 179), (r'^schwert|schild', 40)] + KANTE
+if os.environ.get('NAME') == 'ork':
+    ZIEL = {'spiel': 6000, 'fern': 1500}         # viele Gegner gleichzeitig
+    # Krallen, Hauer und der eigene Unterkiefer prägen den Umriss, sie bleiben Geometrie. Es entfallen helle Strähnen, Stoppeln, Stiche und dünne Schnüre
+    klein = ENTFAELLT.replace('|_naegel$', '') + r'|_haar_(hell|schnur|stoppeln)$|^kiefer_borsten$|_fell_hell$|_stiche$|_beutel_schnur$|_flicken_nieten$|_(wickel|lappen)_schnur$|_wickel_ende$'
+    ENTFAELLT = klein
+    ENTFAELLT_FERN = klein + r'|^kopf_augen$|_zaehne$|_zunge$|^kopf_brauen$|_nieten$|_schnur$|(guertel|brustriemen)_(schnalle|zunge|ende)$|_flicken$|_beutel_lasche$|_anhaenger_\d$'
+    EINWANDIG = r'lendenschurz_(vorn|hinten|streifen_.)$|^oberschenkel_._schurz$'
+    WICHTIG = [(r'_mund$', 1.0), (r'_zunge$', 0.3), (r'_zaehne$', 0.6), (r'_hauer$', 3.0), (r'^kopf_brauen', 3.0), (r'^kiefer$', 3.0), (r'_naegel$', 1.6), (r'^rumpf_fell', 0.8), (r'^hand_', 2.4),
+               (r'_beutel|_anhaenger', 0.8), (r'_wickel|_lappen', 0.5), (r'^rumpf_schild$', 0.7), (r'^kopf_haar$', 0.7), (r'^schwert$', 1.2)] + WICHTIG
+    TOL_FEIN = [(r'_(mund|zunge|zaehne)$', 2.0), (r'_hauer$', 0.4), (r'^kiefer$', 0.6), (r'^kopf_haar$', 2.0), (r'^rumpf_fell', 1.6)] + TOL_FEIN
+    NORMAL = [(r'_eisen$', 0.016), (r'^kiefer$', 0.010), (r'_fell', 0.007)] + NORMAL; GLATT = [(r'_mund$', 0), (r'_fell$|_wickel$|_lappen', 0.004)] + GLATT
+    KANTE = [(r'^kiefer$|_(mund|zunge|hauer|zaehne|naegel)$|_fell', 179), (r'^schwert|schild|_eisen$', 40)] + KANTE
+    EIGEN = [(r'^kopf_augen$', 110), (r'^kiefer_hauer$', 56), (r'^kopf_brauen$', 72), (r'^(kopf|kiefer)_mund$', 100, 'maul'), (r'^rumpf_schild$', 380), (r'^kopf_zaehne$', 48), (r'^kiefer_zaehne$', 40), (r'_zunge$', 16), (r'^hand_(l|r_griff)_naegel$', 80), (r'^fuss_._naegel$', 60), (r'_anhaenger_', 64), (r'^rumpf_fell$', 330)]
+    EIGEN_FERN = [(r'^kiefer_hauer$', 16), (r'^(kopf|kiefer)_mund$', 36, 'maul'), (r'^rumpf_schild$', 130), (r'^rumpf_fell$', 60)] + [(f'^fuss_{s}_lappen{t}$', n) for s in 'lr' for t, n in (('', 22), ('_knoechel', 26))]
+    BAENDER_FERN = [(n, 'borsten' if m == 'braue' else m, *w) for n, m, *w in BAENDER_FERN]
+    WICHTIG_FERN = [(r'^kiefer$', 7.0), (r'^kopf$', 1.7), (r'^rumpf_brustriemen$', 1.6), (r'^hand_', 1.5), (r'^(rumpf|becken|(ober|unter)(arm|schenkel)_.)$', 1.3), (r'_wickel$', 0.8)]; GRENZE = {False: 0.008, True: 0.02}; RAND = {False: (0.022, 0.018), True: (0.022, 0.035)}; GANZ = r'_mund$|^rumpf_schild$'; FEST = r'_mund$'
+    VERBUND = r'^(kopf|hals|rumpf|becken|(oberarm|unterarm|oberschenkel|unterschenkel|fuss)_[lr])$'; FLECK = [(r'^rumpf_schild$', 10, 40), (r'^rumpf_schild$', 0, 9999, '^holz'), (r'^schwert$', 3, 12)]
+    AUFLIEGEND = [(r'brustriemen$', 0.002, 0.014)] + AUFLIEGEND
