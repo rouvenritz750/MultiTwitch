@@ -16,6 +16,8 @@
 // - Gerechnet wird in Teilschritten von höchstens 1/60 s. Die Zielbewegung wird zwischen zwei Bildern linear
 //   zwischengerechnet. Deshalb sind Tempo 4× und Ruckler gleichwertig, und kein Pfeil springt durch ein Ziel.
 // - Ein neuer Pfeil steht im ersten gezeigten Bild genau in der übergebenen Lage und fliegt erst im nächsten los.
+// - `ziel.oberflaeche` ist 'koerper' | 'holz' | 'metall' | 'stein' oder eine Funktion ({ ort, richtung, art }), die das oder
+//   { oberflaeche, knochen, ort } liefert. ort (Welt) ist die genaue Einschlagstelle, z. B. auf einem Schild am Rücken.
 import * as THREE from 'three';
 import { ladeGlb, teilGeometrie } from '../glb.js';
 
@@ -637,11 +639,11 @@ export function erzeugeProjektile(szene, opt = {}) {
     const ziel = f.ziel, ort = v1.set(p.x, p.y, p.z), dir = v2.set(p.fx, p.fy, p.fz);
     let flaeche = p.oberflaeche || ziel.oberflaeche || 'koerper', wunsch = null;
     if (typeof flaeche === 'function') try { flaeche = flaeche({ ort, richtung: dir, art: p.art }) || 'koerper'; } catch (e) { melde(e); flaeche = 'koerper'; }
-    if (typeof flaeche === 'object') { wunsch = flaeche.knochen || null; flaeche = flaeche.oberflaeche || 'koerper'; }
+    let stelle = null; if (typeof flaeche === 'object') { wunsch = flaeche.knochen || null; stelle = flaeche.ort || null; flaeche = flaeche.oberflaeche || 'koerper'; }
     let r = p.rad;
     if (flaeche !== 'metall' && flaeche !== 'stein') {
       gliedSuchen(ziel, ort, dir, wunsch || (flaeche === 'holz' ? 'brust' : null));
-      p.knochen = fund.knochen; r = fund.r;
+      p.knochen = fund.knochen; r = fund.r; if (stelle && fund.knochen) { fund.versatz.copy(stelle).sub(ort); r = 0.5 * fund.r; }       // genaue Einschlagstelle (z. B. Schild)
       p.x += fund.versatz.x; p.y += fund.versatz.y; p.z += fund.versatz.z; ort.set(p.x, p.y, p.z);
     }
     einschlag(flaeche === 'metall' || flaeche === 'stein' ? 'funken' : flaeche === 'holz' ? 'splitter' : 'spritzer', ort, dir, p.kritisch ? 1.3 : 1, ziel.effekt);
@@ -1029,7 +1031,7 @@ export function erzeugeProjektile(szene, opt = {}) {
     if (fxSofort) effekt('spurenEnde');
     inUpdate = false;
   }
-  const SPURZEIT = 0.17, SPURZEIT_KRIT = 0.2, SPURZEIT_HAGEL = 0.15;
+  const SPURZEIT = 0.21, SPURZEIT_KRIT = 0.23, SPURZEIT_HAGEL = 0.15;
   function spur(p, dt) {
     if (!fx.spurZeichne) {             // Spur über Griffe: ein Punkt je Bild
       if (p.zustand !== FLIEGT) { if (p.griff) { try { p.griff.aus?.(); } catch (e) { melde(e); } p.griff = null; } return; }

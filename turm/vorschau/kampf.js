@@ -2,7 +2,8 @@
 //
 // URL: ?ansicht=spiel|schuetze1..3|seite|tor|folgen  &tempo=1|2|4|0.15  &pause=1  &feuer=1  &saat=7  &gegner=14 (gleichzeitig)
 //      &leben=100  &dichte=1 (Abstand der Gruppen)  &torfest=1 (Tor hält ewig)  &qualitaet=hoch|mittel|niedrig  &schatten=0
-//      &voll=1 (hohe Modelle statt der Spielfassung)  &stoff=0 (ohne Nachschwingen)  &werte=1  &bild=1 (ohne Bedienung)
+//      &voll=1 (hohe Modelle statt der Spielfassung)  &fassung=nah|fern (Umschalten nach Bildhöhe abschalten)
+//      &stoff=0 (ohne Nachschwingen)  &werte=1  &bild=1 (ohne Bedienung)
 //      &hand=1 (läuft nicht von selbst, nur über window.KAMPF.schritt / zeichne)
 // Einheiten: 1 Einheit = 2 m, Figuren in Metern mit 0,5 skaliert (schnittstelle_kampf.md).
 import * as THREE from 'three';
@@ -48,14 +49,22 @@ sonne.target.position.set(0, 0, -2); szene.add(sonne, sonne.target, new THREE.He
 const gitter = (x, z) => { const h = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); }, i = Math.floor(x), j = Math.floor(z), w = t => t * t * (3 - 2 * t), u = w(x - i), v = w(z - j); return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v; };
 const wolke = (x, z) => gitter(x, z) * 0.55 + gitter(x * 2.1 + 9, z * 2.1) * 0.28 + gitter(x * 4.3, z * 4.3 + 5) * 0.17;
 const kurve = new THREE.CatmullRomCurve3([[-5.5, -21], [-4.6, -17.5], [-1, -14.8], [3.4, -13], [5.2, -9.8], [3.2, -6.8], [-1, -5.6], [-4, -3.6], [-4.2, -0.6], [-1.6, 1.3], [1.8, 2.3], [3.4, 4.6], [3.4, 7.4]].map(([x, z]) => new V(x, 0, z)), false, 'centripetal');
-kurve.arcLengthDivisions = 1200;
-const WL = kurve.getLength(), WN = 900, WX = new Float32Array(WN + 1), WZ = new Float32Array(WN + 1);
-kurve.getSpacedPoints(WN).forEach((p, i) => { WX[i] = p.x; WZ[i] = p.z; });
-// Punkt des Weges bei Strecke s (Einheiten) mit Versatz quer (+ = in Laufrichtung links)
+// Wegpunkte in genau gleichen Abständen: Kurve fein abtasten und nach der echten Länge neu einteilen. WR: Laufrichtung (Winkel wie
+// bei den Figuren, 0 = +Z), WB: Biegung (Richtungsänderung je Einheit, + = nach links)
+const WN = 900, [WX, WZ, WR, WB] = Array.from({ length: 4 }, () => new Float32Array(WN + 1));
+const WL = (() => {
+  const n = 12000, p = Array.from({ length: n + 1 }, (_, i) => kurve.getPoint(i / n)), l = new Float64Array(n + 1), nah = (i, d) => clamp(i + d, 0, WN);
+  for (let i = 1; i <= n; i++) l[i] = l[i - 1] + p[i].distanceTo(p[i - 1]);
+  for (let i = 0, k = 1; i <= WN; i++) { const s = l[n] * i / WN; while (k < n && l[k] < s) k++; const u = (s - l[k - 1]) / (l[k] - l[k - 1]); WX[i] = lerp(p[k - 1].x, p[k].x, u); WZ[i] = lerp(p[k - 1].z, p[k].z, u); }
+  for (let i = 0; i <= WN; i++) { const a = nah(i, -6), b = nah(i, 6); WR[i] = Math.atan2(WX[b] - WX[a], WZ[b] - WZ[a]); if (i) WR[i] = WR[i - 1] + winkel(WR[i] - WR[i - 1]); }
+  for (let i = 0; i <= WN; i++) { const a = nah(i, -1), b = nah(i, 1); WB[i] = (WR[b] - WR[a]) / (b - a) / (l[n] / WN); }
+  return l[n];
+})();
+// Punkt des Weges bei Strecke s (Einheiten) mit Versatz quer (+ = in Laufrichtung links), stetig in s. dehnung: so viel länger (> 1)
+// oder kürzer ist die Bahn neben der Mitte; wer außen läuft, kommt auf der Mittellinie langsamer voran. So bleibt das Lauftempo überall gleich.
 function wegPunkt(s, quer, aus) {
-  const t = clamp(s / WL, 0, 1) * WN, i = Math.min(WN - 1, Math.floor(t)), u = t - i, a = Math.max(0, i - 6), b = Math.min(WN, i + 7);
-  let dx = WX[b] - WX[a], dz = WZ[b] - WZ[a]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-  aus.x = lerp(WX[i], WX[i + 1], u) + dz * quer; aus.z = lerp(WZ[i], WZ[i + 1], u) - dx * quer; aus.dx = dx; aus.dz = dz; return aus;
+  const t = clamp(s / WL, 0, 1) * WN, i = Math.min(WN - 1, Math.floor(t)), u = t - i, r = lerp(WR[i], WR[i + 1], u), dx = Math.sin(r), dz = Math.cos(r);
+  aus.x = lerp(WX[i], WX[i + 1], u) + dz * quer; aus.z = lerp(WZ[i], WZ[i + 1], u) - dx * quer; aus.dx = dx; aus.dz = dz; aus.dehnung = clamp(1 - lerp(WB[i], WB[i + 1], u) * quer, 0.45, 1.8); return aus;
 }
 const TOR = { x: 3.4, z: 7.75 }, TURM = { x: -0.6, z: 5.0, b: 3.5, t: 1.7, h: 1.5 };
 const wegHoehe = s => 1.5 * (1 - smoothstep(s, 1, 17)) + 0.32 * Math.exp(-(((s - 25) / 1.9) ** 2));      // Gefälle hinten, eine Kuppe vor der Kehre
@@ -115,13 +124,13 @@ const DECK = Math.max(...[-1, 0, 1].flatMap(a => [-1, 0, 1].map(b => bodenHoehe(
 const torH = bodenHoehe(TOR.x, TOR.z), torflug = new THREE.Group(); torflug.position.set(TOR.x, torH, TOR.z); szene.add(torflug);
 {
   const pf = 0x4c3825, pl = 0x755636, ei = 0x33353a, l = [], w = [];
-  for (let i = 0; i < 9; i++) l.push([0.225, 1.55 + 0.06 * gitter(i, 3), 0.09, -0.92 + i * 0.23, 0.76, 0, 0, 0, 0, pl]);
-  for (const y of [0.36, 1.18]) l.push([2.06, 0.13, 0.05, 0, y, -0.07, 0, 0, 0, pf], [2.06, 0.035, 0.012, 0, y, -0.1, 0, 0, 0, ei]);
+  // niedrig und ohne Sturz, sonst verdeckt das Tor aus der Spielkamera die Orks, die darauf einschlagen
+  for (let i = 0; i < 9; i++) l.push([0.225, 0.95 + 0.05 * gitter(i, 3), 0.09, -0.92 + i * 0.23, 0.46, 0, 0, 0, 0, pl]);
+  for (const y of [0.24, 0.74]) l.push([2.06, 0.13, 0.05, 0, y, -0.07, 0, 0, 0, pf], [2.06, 0.035, 0.012, 0, y, -0.1, 0, 0, 0, ei]);
   torflug.add(balken(l));
-  for (const a of [-1, 1]) w.push([0.3, 2.3, 0.3, TOR.x + a * 1.18, torH + 1.05, TOR.z, 0, 0, 0, pf]);
-  w.push([2.95, 0.26, 0.3, TOR.x, torH + 2.05, TOR.z, 0, 0, 0, pf]);
+  for (const a of [-1, 1]) w.push([0.3, 1.5, 0.3, TOR.x + a * 1.18, torH + 0.6, TOR.z, 0, 0, 0, pf]);
   // Palisade links und rechts
-  for (let x = -7.5; x < 9.5; x += 0.24) { if (Math.abs(x - TOR.x) < 1.35) continue; const h = 1.35 + 0.18 * gitter(x * 5, 2), y = bodenHoehe(x, TOR.z); w.push([0.225, h + 0.3, 0.2, x, y + h / 2 - 0.15, TOR.z, 0, 0.3 * (gitter(x * 9, 4) - 0.5), 0.05 * (gitter(x * 3, 9) - 0.5), pl]); }
+  for (let x = -7.5; x < 9.5; x += 0.24) { if (Math.abs(x - TOR.x) < 1.35) continue; const h = 0.95 + 0.14 * gitter(x * 5, 2), y = bodenHoehe(x, TOR.z); w.push([0.225, h + 0.3, 0.2, x, y + h / 2 - 0.15, TOR.z, 0, 0.3 * (gitter(x * 9, 4) - 0.5), 0.05 * (gitter(x * 3, 9) - 0.5), pl]); }
   szene.add(balken(w));
 }
 async function natur() {
@@ -142,32 +151,58 @@ async function natur() {
 }
 
 /* ================= Figuren laden ================= */
-const basis = '../modelle/mensch/', gelenke = 'gelenke.json', da = async f => (await fetch(basis + f, { method: 'HEAD' }).catch(() => ({ ok: false }))).ok;
-const fassung = {};
-async function ladeMensch(s) {
-  const g = `mensch${s}_spiel.glb`;
-  if (params.get('voll') !== '1' && await da(g)) { fassung[s] = 'spiel'; return ladeBausatz({ basis, koerper: g, gelenke, waffe: g }); }
-  fassung[s] = 'hoch'; return ladeBausatz({ basis, koerper: 'koerper.glb', gelenke, teile: [`haare${s}.glb`, `kleidung${s}.glb`], waffe: `waffe${s}.glb` });
+const da = async u => (await fetch(u, { method: 'HEAD' }).catch(() => ({ ok: false }))).ok, fassung = {};
+// Eine Figur in ihren Fassungen: { nah: Bausatz, fern: Bausatz | null }. nah ist die Spielfassung, ohne sie (oder mit ?voll=1) die hohe.
+// Die Dateien <name>_spiel.glb und <name>_fern.glb enthalten Körper, Kleidung und Waffe in einem.
+async function ladeFigur(basis, name, hoch) {
+  const eine = g => ladeBausatz({ basis, koerper: g, gelenke: 'gelenke.json', waffe: g }), [spiel, fern] = await Promise.all(['spiel', 'fern'].map(a => da(`${basis}${name}_${a}.glb`)));
+  const leicht = spiel && params.get('voll') !== '1'; fassung[name] = (leicht ? 'spiel' : 'hoch') + (fern ? '+fern' : '');
+  const [n, f] = await Promise.all([leicht ? eine(`${name}_spiel.glb`) : ladeBausatz({ basis, gelenke: 'gelenke.json', ...hoch }), fern ? eine(`${name}_fern.glb`) : null]); return { nah: n, fern: f };
 }
-// Ork-Platzhalter: leichte Fassung von Mensch I ohne Bogen, eingefärbt (Adresse mit ?ork, damit der Zwischenspeicher getrennt bleibt)
-async function ladeOrk() {
-  const g = 'mensch1_spiel.glb'; let satz;
-  if (await da(g)) {
-    const glb = await ladeGlb(new URL(basis + g + '?ork', location.href).href);
-    for (const n of Object.keys(glb.teile)) if (/^bogen|^pfeil|koecher|griff/.test(n)) delete glb.teile[n];
-    satz = await ladeBausatz({ basis, koerper: g + '?ork', gelenke });
-  } else satz = await ladeBausatz({ basis, koerper: 'koerper.glb', gelenke });
-  ORK.messeHuelle?.(satz); return satz;
+const ladeMensch = s => ladeFigur('../modelle/mensch/', 'mensch' + s, { koerper: 'koerper.glb', teile: [`haare${s}.glb`, `kleidung${s}.glb`], waffe: `waffe${s}.glb` });
+// Schwert des Ork-Spähers in der Faust, Ruhepose in Metern (Ausgabe von modelle/ork/waffe_gen.py)
+const ORKSCHWERT = { griff: new V(-0.6649, 0.8554, 0.4601), klinge: new V(0.336, 0.2843, 0.8979).normalize(), klingenlaenge: 0.548 };
+async function ladeOrk(nr = 1) {
+  const f = await ladeFigur('../modelle/ork/', 'ork' + nr, { koerper: 'koerper.glb', teile: [`haare${nr}.glb`, `kleidung${nr}.glb`], waffe: `waffe${nr}.glb` });
+  Object.assign(f.nah.rig, ORKSCHWERT); ORK.messeHuelle(f.nah);
+  // Der helle Schimmer (Sheen) der Menschen macht die dunkle Orkhaut grau; so passen Nah- und Fernfassung auch farblich zusammen
+  for (const [n, staerke, farbe] of [['haut', 0.12, [0.5, 0.62, 0.38]], ['stoff', 0.12, [0.45, 0.42, 0.36]], ['stoff2', 0.12, [0.45, 0.42, 0.36]]]) { const m = f.nah.stoffe[n]; m.sheen = staerke; m.sheenColor.setRGB(...farbe); }
+  return { ...f, clips: ORK.clipsFuer(f.nah.rig) };
 }
-const ORKTON = { haut: [0.42, 0.62, 0.30], stoff: [0.55, 0.42, 0.34], stoff2: [0.55, 0.42, 0.34], fest: [0.62, 0.55, 0.5], auge: [1, 0.8, 0.35] };
-const schwertStoff = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.5 }), schwertGeo = {};
-function schwert(rig) {
-  const m = ORK.masse(rig), k = 'g';
-  if (!schwertGeo[k]) { const b = balken([[0.028, 0.15, 0.028, 0, -0.01, 0, 0, 0, 0, 0x4a3524], [0.09, 0.018, 0.03, 0, 0.068, 0, 0, 0, 0, 0x5a5d63], [0.05, 0.40, 0.008, 0, 0.28, 0, 0, 0, 0, 0x8b9098], [0.036, 0.08, 0.007, 0.006, 0.50, 0, 0, 0, 0.12, 0x8b9098]]); schwertGeo[k] = b.geometry; }
-  const g = new THREE.Mesh(schwertGeo[k], schwertStoff); g.castShadow = true;
-  const quer = new V().crossVectors(m.klinge, m.lang).normalize(), vor = new V().crossVectors(quer, m.klinge);
-  g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(vor, m.klinge, quer.negate())); g.position.copy(m.griff).sub(rig.p.hand_r); return g;
+
+/* ================= Nah- und Fernfassung an einem Skelett ================= */
+// Beide Fassungen hängen an denselben Knochen. Umgeschaltet wird nur, welches Netz sichtbar ist: Haltung, steckende Pfeile und
+// Trefferpunkt bleiben dabei, was sie sind. Die Fernfassung ist ein einziges Netz mit einem Stoff, also ein Zeichenaufruf.
+const NAH_AB = 165, FERN_AB = 135, FIGURHOEHE = 1.8, nurFassung = params.get('fassung');      // Bildhöhe der Figur in Gerätepixeln; dazwischen bleibt es, wie es ist
+// Alle Netze des Fern-Bausatzes in einem, Knochennummern auf das Skelett der Nahfassung umgeschrieben. Erst rufen, wenn das Nachschwingen
+// der Nahfassung steht, denn das hängt noch Knochen an.
+function fernGeometrie(nah, fern, mitStoff) {
+  if (mitStoff) erzeugeNachschwingen(neueFigur(fern));                       // schreibt die Umhanggewichte der Fernfassung auf dieselben Schwungknochen
+  const nr = fern.knochen.map(k => { for (let n = k.name; n; n = fern.knochen[fern.index[n]].eltern) if (nah.index[n] != null) return nah.index[n]; return 0; });
+  const F = { position: 3, normal: 3, color: 3, pbr: 2, skinIndex: 4, skinWeight: 4 }, feld = Object.fromEntries(Object.keys(F).map(n => [n, []])), ix = []; let los = 0;
+  for (const { klasse, geo } of fern.netze) for (const seite of klasse === 'stoff2' ? [1, -1] : [1]) {      // dünner Stoff: Rückseite als eigene Dreiecke
+    for (const n in F) { const a = geo.attributes[n].array; for (let i = 0; i < a.length; i++) feld[n].push(n === 'skinIndex' ? nr[a[i]] : n === 'normal' ? a[i] * seite : a[i]); }
+    const q = geo.index.array; for (let i = 0; i < q.length; i += 3) ix.push(q[i] + los, q[i + (seite > 0 ? 1 : 2)] + los, q[i + (seite > 0 ? 2 : 1)] + los); los += geo.attributes.position.count;
+  }
+  const g = new THREE.BufferGeometry(); for (const n in F) g.setAttribute(n, new THREE.BufferAttribute(n === 'skinIndex' ? new Uint16Array(feld[n]) : new Float32Array(feld[n]), F[n]));
+  g.setIndex(ix); return g;
 }
+// Stoff mit eigenen Farbwerten, aber demselben Shaderprogramm
+const eigenerStoff = s => Object.assign(s.clone(), { onBeforeCompile: s.onBeforeCompile, customProgramCacheKey: s.customProgramCacheKey });
+class Fassungen {
+  // art: { nah, fern } aus ladeFigur · figur: aus neueFigur(art.nah) · objekt: Gruppe mit Weltlage und Größe der Figur
+  constructor(art, figur, objekt, { mitStoff = false } = {}) {
+    this.figur = figur; this.objekt = objekt; this.nah = true; this.fern = null; if (!art.fern) return;
+    art.fernNetz ||= { geo: fernGeometrie(art.nah, art.fern, mitStoff), stoff: art.nah.stoffe.fest };
+    const m = this.fern = new THREE.SkinnedMesh(art.fernNetz.geo, art.fernNetz.stoff); m.name = 'fern'; m.castShadow = m.receiveShadow = true; m.visible = false;
+    m.boundingSphere = new THREE.Sphere(new V(0, 1, 0), 2.2); m.bind(figur.skelett, new THREE.Matrix4()); figur.innen.add(m);
+  }
+  get netze() { return this.fern ? [...this.figur.netze, this.fern] : this.figur.netze; }
+  setze(nah) { nah ||= !this.fern; if (nah === this.nah) return; this.nah = nah; for (const n of this.figur.netze) n.visible = nah; if (this.fern) this.fern.visible = !nah; }
+  // px: Bildhöhe einer 1 Einheit großen Figur in 1 Einheit Abstand (siehe pixelMass)
+  waehle(auge, px) { if (nurFassung) return this.setze(nurFassung !== 'fern'); const h = px * FIGURHOEHE * this.objekt.scale.y / Math.max(0.01, auge.distanceTo(this.objekt.position)); this.setze(h > (this.nah ? FERN_AB : NAH_AB)); }
+}
+const pixelMass = () => renderer.domElement.height * 0.5 / Math.tan(kamera.fov * GRAD / 2) * kamera.zoom;
 
 /* ================= Zähler und Protokoll ================= */
 const zahl = { zeit: 0, schuesse: 0, treffer: 0, daneben: 0, zielWeg: 0, ohneZiel: 0, gefallen: 0, erschienen: 0, amTor: 0, hagel: 0, hagelTreffer: 0, kritisch: 0, schaden: 0 };
@@ -175,32 +210,34 @@ const protokoll = [], schreibe = (art, d) => { if (KAMPF.mitschreiben) protokoll
 const tor = { leben: 1, max: 900, wackeln: 0, gefallen: 0 };
 
 /* ================= Gegner ================= */
-const GR = 1.65 / 1.8;                                                       // Ork-Späher etwa 1,65 m
-const _w = { x: 0, z: 0, dx: 0, dz: 1 }, _a = new V(), _b = new V(), _c = new V(), _m = new THREE.Matrix4(), _q = new Q();
-const PLAETZE = [-0.72, -0.24, 0.24, 0.72].map(q => ({ quer: q, zurueck: 0, wer: null })).concat([0, 1, 2, 3, 4].flatMap(r => [-0.6, 0, 0.6].map(q => ({ quer: q + (r % 2 ? 0.28 : -0.1), zurueck: 0.85 + r * 0.72, wer: null }))));
+const _w = { x: 0, z: 0, dx: 0, dz: 1, dehnung: 1 }, _a = new V(), _b = new V(), _c = new V(), _m = new THREE.Matrix4(), _q = new Q();
+// Plätze vor dem Tor: vorn schlagen vier, dahinter warten Reihen. quer: Versatz zur Wegmitte, zurueck: Abstand von der vordersten Reihe
+const PLAETZE = [-0.72, -0.24, 0.24, 0.72].map(q => ({ quer: q, zurueck: 0, wer: null })).concat([0, 1, 2, 3, 4, 5, 6, 7, 8].flatMap(r => [-0.6, 0, 0.6].map(q => ({ quer: q + (r % 2 ? 0.28 : -0.1), zurueck: 0.85 + r * 0.72, wer: null }))));
 // Aufhellen beim Treffer: nur ein kurzer warmer Hauch, das Trefferbild kommt von Staub, Blut und Pfeil
-const BLITZ_DAUER = 0.06, BLITZ_STAERKE = 0.04;
+const BLITZ_DAUER = 0.06, BLITZ_STAERKE = 0.3;                                    // Anteil auf die eigene Farbe, damit dunkle Haut nicht ausbleicht
 class Gegner {
   constructor(i) {
     this.nr = i; this.g = new THREE.Group(); this.g.visible = false; szene.add(this.g);
-    this.figur = neueFigur(satzOrk, { schatten: true }); this.g.add(this.figur.objekt);
-    // eigene Stoffe je Gegner (gleiches Shaderprogramm): Aufblitzen und Färbung
-    const eigen = {}, t = 0.85 + 0.3 * zufall(), rot = zw(-0.08, 0.08); this.stoffe = [];
-    for (const n of this.figur.netze) { const s = satzOrk.stoffe[n.name], m = eigen[n.name] ||= Object.assign(s.clone(), { onBeforeCompile: s.onBeforeCompile, customProgramCacheKey: s.customProgramCacheKey }); const f = ORKTON[n.name] || [0.7, 0.7, 0.7]; m.color.setRGB(f[0] * t + rot, f[1] * t, f[2] * t); m.emissive.setRGB(0, 0, 0); n.material = m; }
-    this.stoffe = Object.values(eigen); this.klinge = schwert(satzOrk.rig); this.figur.k.hand_r.add(this.klinge);
-    this.sp = new Spieler(this.figur, ORKCLIPS, { versatz: (i * 0.381966) % 1, streuung: 0.07 });
+    this.figur = neueFigur(ork.nah); this.g.add(this.figur.objekt); this.fassung = new Fassungen(ork, this.figur, this.g);
+    // eigene Stoffe je Gegner: Aufblitzen und leicht verschiedene Färbung, in beiden Fassungen gleich
+    const eigen = new Map(), t = zw(0.95, 1.25), w = zw(-0.05, 0.05); this.ton = [t * (1 + w), t, t * (1 - w)];
+    for (const n of this.fassung.netze) { let m = eigen.get(n.name); if (!m) { eigen.set(n.name, m = eigenerStoff(n.material)); } n.material = m; }
+    this.stoffe = [...eigen.values()]; this.faerbe(0);
+    this.sp = new Spieler(this.figur, ork.clips, { versatz: (i * 0.381966) % 1, streuung: 0.07 });
     this.sp.auf('*', (n, d) => this.ereignis(n, d));
-    this.v = new V(); this.zustand = 'weg'; this.leben = 0; this.pos = new V(); this.platz = null; this.unterwegs = 0; this.gier = 0; this.trefferRadius = 0.07; this.hoch = new V(0, 1, 0);
+    this.v = new V(); this.zustand = 'weg'; this.leben = 0; this.pos = new V(); this.platz = null; this.unterwegs = 0; this.gier = 0; this.trefferRadius = 0.07; this.oberflaeche = o => this.schildTreffer(o);
   }
+  faerbe(b) { const [r, g, l] = this.ton; for (const m of this.stoffe) m.color.setRGB(r * (1 + b), g * (1 + 0.8 * b), l * (1 + 0.5 * b)); }
   // --- treffbare Figur (schnittstelle_kampf.md)
   trefferpunkt(o) { return this.sp.trefferpunkt(o); }
   geschwindigkeit(o) { return o.copy(this.v); }
   knochenObjekt(n) { return this.sp.knochenObjekt(n); }
   lebt() { return this.leben > 0; }
 
+  // bruelltBei: Strecke auf dem Weg, an der dieser Ork stehen bleibt und brüllt (gleich s: sofort beim Erscheinen)
   start(s, quer, o = {}) {
-    this.s = s; this.quer = this.querSoll = quer; this.groesse = M * GR * (o.groesse ?? zw(0.95, 1.06)); this.tempo = o.tempo ?? zw(1.45, 1.85); this.max = this.leben = o.leben ?? 100;
-    this.g.scale.setScalar(this.groesse); this.fest = null; this.zustand = 'laufen'; this.v.set(0, 0, 0); this.ist = this.tempo; this.t = 0; this.blitz = 0; this.unterwegs = 0; this.balken = 0; this.platz = null; this.lauf = zufall() < 0.6 ? 'laufen' : 'laufen_2'; this.pfeile = 0; this.todTempo = 0;
+    this.s = s; this.quer = this.querSoll = quer; this.groesse = M * (o.groesse ?? zw(0.95, 1.06)); this.tempo = o.tempo ?? zw(...TEMPO); this.bruelltBei = o.bruelltBei ?? Infinity; this.trefferRadius = 0.07 * this.groesse / M; this.max = this.leben = o.leben ?? 100;
+    this.g.scale.setScalar(this.groesse); this.fest = null; this.zustand = 'laufen'; this.v.set(0, 0, 0); this.ist = this.tempo; this.t = 0; this.blitz = 0; this.unterwegs = 0; this.balken = 0; this.platz = null; this.lauf = laufClip(this.tempo / this.groesse); this.pfeile = 0; this.todTempo = 0;
     wegPunkt(s, quer, _w); this.pos.set(_w.x, bodenHoehe(_w.x, _w.z), _w.z); this.gier = Math.atan2(_w.dx, _w.dz); this.sp.belebe(this.lauf); this.sp.phase = zufall(); this.stelle(); this.g.visible = true; zahl.erschienen++;
     this.g.updateMatrixWorld(true); this.sp.aktualisiere(0, 0); return this;
   }
@@ -211,11 +248,19 @@ class Gegner {
     _c.set(vx, auf, vz).normalize(); _a.set(vz, seit * (this.zustand === 'tot' ? 1 : 0.5), -vx).normalize(); _b.crossVectors(_c, _a).normalize(); _a.crossVectors(_b, _c);
     this.g.quaternion.setFromRotationMatrix(_m.makeBasis(_a, _b, _c)); this.g.position.set(x, this.pos.y - (this.sinkt || 0), z);
   }
+  // Trefferstelle der Klinge, 10 cm vor der Spitze (Welt)
+  klingenPunkt(o) { const f = this.figur, r = f.rig; f.punkt('hand_r', _b.copy(r.griff).addScaledVector(r.klinge, r.klingenlaenge - 0.1), o); return f.innen.localToWorld(o); }
+  // Schild auf dem Rücken: Liegt er auf der Flugbahn, bleibt der Pfeil dort im Holz stecken, sonst trifft er den Körper
+  schildTreffer({ ort, richtung }) {
+    const k = this.figur.k.brust; _m.copy(k.matrixWorld).invert(); _b.copy(richtung).transformDirection(_m); const e = _b.dot(SCHILD.normale); if (e > -0.15) return 'koerper';
+    _a.copy(ort).applyMatrix4(_m).sub(SCHILD.mitte); _a.addScaledVector(_b, -_a.dot(SCHILD.normale) / e); if (_a.lengthSq() > SCHILD.halbmesser ** 2) return 'koerper';
+    return { oberflaeche: 'holz', knochen: 'brust', ort: k.localToWorld(_a.add(SCHILD.mitte)) };
+  }
   ereignis(n, d) {
-    if (n === 'treffer' && this.zustand === 'angriff') { this.klinge.updateWorldMatrix(true, false); _a.set(0, 0.42, 0); this.klinge.localToWorld(_a); _a.z = Math.max(_a.z, TOR.z - 0.12); _b.set(0.1, -0.25, 1).normalize(); FX.splitter(_a, _b, { staerke: 1.1 }); torTreffer(9); }
+    if (n === 'treffer' && this.zustand === 'angriff') { this.klingenPunkt(_a); _a.z = Math.max(_a.z, TOR.z - 0.12); _b.set(0.1, -0.25, 1).normalize(); FX.splitter(_a, _b, { staerke: 1.1 }); torTreffer(9); }
     else if (/^schritt/.test(n) && this.zustand === 'laufen' && this.ist > 0.8) { const f = this.figur.k['fuss_' + n.slice(-1)]; f.getWorldPosition(_a); _a.y = bodenHoehe(_a.x, _a.z); FX.schritt(_a, 0.55); }
     else if (n === 'aufprall') { this.figur.k.brust.getWorldPosition(_a); _b.set(this.faellt * Math.sin(this.gier), 0, this.faellt * Math.cos(this.gier)); _a.y = bodenHoehe(_a.x, _a.z); FX.sturz(_a, _b); }
-    else if (n === 'ende') { if (this.zustand === 'angriff') this.schlag(); else if (this.zustand === 'warten') this.sp.spiele('stehen', { blende: 0.25 }); }
+    else if (n === 'ende') { if (this.zustand === 'angriff') this.schlag(); else if (this.zustand === 'warten') this.sp.spiele('stehen', { blende: 0.25 }); else if (this.zustand === 'bruellen') { this.zustand = 'laufen'; this.sp.spiele(this.lauf, { blende: 0.28 }); } }
   }
   schlag() { this.sp.spiele(zufall() < 0.55 ? 'angriff' : 'angriff_2', { blende: 0.14, ab: 0, weiter: false }); }
   schaden(n, info) {
@@ -229,23 +274,30 @@ class Gegner {
   schritt(dt) {
     if (this.zustand === 'weg') return;
     this.t += dt; this.balken -= dt;
-    if (this.blitz > 0) { this.blitz = Math.max(0, this.blitz - dt / BLITZ_DAUER); const b = this.blitz * BLITZ_STAERKE; for (const m of this.stoffe) m.emissive.setRGB(b, b * 0.6, b * 0.3); }
+    if (this.blitz > 0) { this.blitz = Math.max(0, this.blitz - dt / BLITZ_DAUER); this.faerbe(this.blitz * BLITZ_STAERKE); }
     const x0 = this.pos.x, y0 = this.pos.y, z0 = this.pos.z; let strecke = null;
     if (this.fest && this.zustand !== 'tot') { this.v.copy(this.fest); this.pos.addScaledVector(this.fest, dt); this.pos.y = bodenHoehe(this.pos.x, this.pos.z); strecke = this.fest.length() * dt / this.groesse; }
     else if (this.zustand === 'tot') { this.v.set(0, 0, 0); if (this.t > 4.2) { this.sinkt = (this.t - 4.2) ** 2 * 0.09 + (this.t - 4.2) * 0.02; if (!this.geloest && this.sinkt > 0.10) { this.geloest = true; P.loese(this, 0.6); } if (this.sinkt > 0.42) { this.entferne(); return; } } }
     else {
-      if (this.s > WL - 5 && !this.platz) this.platzSuchen();
-      const ende = WL + TOR.z - 0.1 - WZ[WN] - (ORKCLIPS.angriff.reichweite || 1.1) * this.groesse - (this.platz ? this.platz.zurueck : 0.9), rest = ende - this.s, laeuft = rest > 0.03;
+      if (this.s > WL - 10 && !this.platz) this.platzSuchen();
+      const ende = WL + TOR.z - 0.1 - WZ[WN] - ork.clips.angriff.reichweite * this.groesse - (this.platz ? this.platz.zurueck : 7.4), rest = ende - this.s, laeuft = rest > 0.03;
       if (this.platz) this.querSoll = this.platz.quer;
-      let soll = laeuft ? Math.min(this.tempo, 0.35 + rest * 3.2) : 0;
-      // Abstand halten: wer dicht hinter einem anderen läuft, wird langsamer und weicht aus
-      for (const o of lebende) { if (o === this || o.zustand === 'tot') continue; const ds = o.s - this.s, dq = o.quer - this.quer; if (ds > 0 && ds < 0.75 && Math.abs(dq) < 0.34) { soll = Math.min(soll, Math.max(0, o.ist * (0.55 + 0.6 * ds))); if (!this.platz) this.querSoll = clamp(this.quer - Math.sign(dq || 1) * 0.3, -0.62, 0.62); } }
-      this.ist += clamp(soll - this.ist, -5 * dt, 3.5 * dt); if (!laeuft) this.ist = 0;
-      if (this.ist > 0) { this.s = Math.min(ende, this.s + this.ist * dt); this.quer += clamp(this.querSoll - this.quer, -0.4 * dt, 0.4 * dt); }
+      const ruf = this.zustand === 'bruellen' ? 0 : this.bruelltBei - this.s, bremst = w => w > 0.03 ? 0.35 + (w - 0.03) * 3.2 : 0;      // Weg bis zum Brüllen; vorher im Lauf abbremsen, damit nichts rutscht
+      let soll = Math.min(this.tempo, bremst(rest), bremst(ruf));
+      // Abstand halten: wer dicht hinter einem anderen läuft, wird langsamer und weicht aus; um Stehende herum früher
+      for (const o of lebende) {
+        if (o === this || o.zustand === 'tot') continue; const ds = o.s - this.s; if (ds <= 0 || ds > (o.ist < 0.4 ? 1.9 : 0.75) || Math.abs(o.quer - this.quer) >= 0.36) continue;
+        if (ds < 0.75) soll = Math.min(soll, o.ist * (0.55 + 0.6 * ds));
+        if (!this.platz) { const seite = this.quer >= o.quer ? 0.4 : -0.4, z = o.quer + seite; this.querSoll = clamp(Math.abs(z) > 0.64 ? o.quer - seite : z, -0.64, 0.64); }
+      }
+      this.ist += clamp(soll - this.ist, -5 * dt, 3.5 * dt); if (!laeuft || ruf <= 0.03) this.ist = 0;
+      if (this.ist > 0) { this.s = Math.min(ende, this.s + this.ist * dt / wegPunkt(this.s, this.quer, _w).dehnung); this.quer += clamp(this.querSoll - this.quer, -0.4 * dt, 0.4 * dt); }
       wegPunkt(this.s, this.quer, _w); this.pos.set(_w.x, bodenHoehe(_w.x, _w.z), _w.z);
       const mx = this.pos.x - x0, mz = this.pos.z - z0, w = Math.hypot(mx, mz); strecke = Math.hypot(w, this.pos.y - y0) / this.groesse;
       if (dt > 0) { this.v.set(mx, this.pos.y - y0, mz).divideScalar(dt); const g = w > 0.15 * dt ? Math.atan2(mx, mz) : Math.atan2(_w.dx, _w.dz); this.gier += winkel(g - this.gier) * (1 - Math.exp(-dt * 14)); }
-      if (this.ist > 0.05) { if (this.zustand !== 'laufen') { this.zustand = 'laufen'; this.sp.spiele(this.lauf, { blende: 0.18 }); } }
+      if (ruf <= 0.03 && this.zustand === 'laufen') { this.zustand = 'bruellen'; this.bruelltBei = Infinity; this.sp.spiele('bruellen', { blende: this.t < 0.1 ? 0 : 0.3, ab: 0 }); schreibe('gebruell', { gegner: this.nr }); }
+      if (this.zustand === 'bruellen') { /* weiter geht es mit dem Ereignis „ende“ */ }
+      else if (this.ist > 0.05) { if (this.zustand !== 'laufen') { this.zustand = 'laufen'; this.sp.spiele(this.lauf, { blende: 0.18 }); } }
       else if (this.zustand === 'laufen') {
         if (this.platz && !this.platz.zurueck && rest < 0.05) { this.zustand = 'angriff'; this.schlag(); zahl.amTor++; }
         else { this.zustand = 'warten'; if (zufall() < 0.4) this.sp.spiele('bruellen', { blende: 0.2, ab: 0 }); else this.sp.spiele('stehen', { blende: 0.25 }); }
@@ -256,10 +308,14 @@ class Gegner {
   platzSuchen() {
     let b = null; for (const p of PLAETZE) if (!p.wer && (!b || p.zurueck * 3 + Math.abs(p.quer - this.quer) < b.zurueck * 3 + Math.abs(b.quer - this.quer))) b = p; if (b) { b.wer = this; this.platz = b; }
   }
-  entferne() { P.loese(this, 0.05); if (this.platz) this.platz.wer = null; this.platz = null; this.zustand = 'weg'; this.sinkt = 0; this.geloest = false; this.leben = 0; this.g.visible = false; this.balken = 0; for (const m of this.stoffe) m.emissive.setRGB(0, 0, 0); }
+  entferne() { P.loese(this, 0.05); if (this.platz) this.platz.wer = null; this.platz = null; this.zustand = 'weg'; this.sinkt = 0; this.geloest = false; this.leben = 0; this.g.visible = false; this.balken = 0; this.faerbe(0); }
 }
+// Der Clip, dessen eigenes Tempo am besten passt (tempo in m/s im Modellmaß), damit die Beine nicht in Zeitlupe laufen
+function laufClip(tempo) { const ab = n => Math.abs(Math.log(tempo * ork.clips[n].dauer / ork.clips[n].meterProZyklus)); return ['laufen', 'laufen_2'].sort((a, b) => ab(a) - ab(b))[0]; }
+const TEMPO = [1.5, 2.0];                                                    // Einheiten/s; die beiden Laufclips passen bei 1,60 und 1,93
+const SCHILD = { mitte: new V(0.009, 0.101, -0.142), normale: new V(0.026, 0.19, -0.981).normalize(), halbmesser: 0.21 };      // Außenseite, vom Knochen brust aus (Meter)
 function nachruecken() { // wartende Orks füllen freie Plätze vorn am Tor
-  for (const p of PLAETZE) { if (p.wer || p.zurueck > 2.2) continue; let b = null; for (const o of PLAETZE) if (o.wer && o.zurueck > p.zurueck + 0.3 && o.wer.leben > 0 && Math.abs(o.quer - p.quer) < 0.75 && (!b || o.zurueck < b.zurueck)) b = o; if (b) { p.wer = b.wer; b.wer.platz = p; b.wer = null; } }
+  for (const p of PLAETZE) { if (p.wer) continue; let b = null; for (const o of PLAETZE) if (o.wer && o.zurueck > p.zurueck + 0.3 && o.wer.leben > 0 && Math.abs(o.quer - p.quer) < 0.75 && (!b || o.zurueck < b.zurueck)) b = o; if (b) { p.wer = b.wer; b.wer.platz = p; b.wer = null; } }
 }
 function torTreffer(n) {
   tor.wackeln = 1; if (params.get('torfest') === '1' || tor.gefallen) return; tor.leben = Math.max(0, tor.leben - n / tor.max);
@@ -270,9 +326,9 @@ function torTreffer(n) {
 const REICHWEITE = 11.5, STUFEN = [{ schaden: 34, tempo: 1.0 }, { schaden: 42, tempo: 1.15 }, { schaden: 52, tempo: 1.35 }];
 let feuer = params.get('feuer') === '1';
 class Schuetze {
-  constructor(satz, stufe, x, z) {
+  constructor(art, stufe, x, z) {
     this.stufe = stufe; this.nr = stufe - 1; this.werte = STUFEN[stufe - 1]; this.g = new THREE.Group(); this.g.scale.setScalar(M); this.g.position.set(x, DECK, z); this.g.rotation.y = Math.PI; szene.add(this.g);
-    this.figur = neueFigur(satz); this.g.add(this.figur.objekt); this.stoff = params.get('stoff') === '0' ? null : erzeugeNachschwingen(this.figur);
+    this.figur = neueFigur(art.nah); this.g.add(this.figur.objekt); this.stoff = params.get('stoff') === '0' ? null : erzeugeNachschwingen(this.figur); this.fassung = new Fassungen(art, this.figur, this.g, { mitStoff: !!this.stoff });
     this.sp = new Spieler(this.figur, MENSCH, { versatz: 0.17 + stufe * 0.29, streuung: 0.05, nachschwingen: this.stoff }); this.sp.spiele('stehen', { blende: 0 });
     this.gier = this.gierSoll = Math.PI; this.zustand = 'stehen'; this.t = 0; this.ziel = null; this.zielpunkt = new V(); this.halten = 0; this.letzteLage = null; this.fehler = 0; this.dreht = false; this.schuesse = 0;
     this.sp.auf('loslassen', () => this.los()); this.sp.auf('auflegen', () => { this.waehle(); if (!this.ziel) { this.zustand = 'bereit'; this.t = 0; this.sp.spiele('bereit', { blende: 0.3 }); } });
@@ -310,8 +366,13 @@ class Schuetze {
       this.imBereich = sp.zieleAuf(this.zielpunkt); this.fehler = Math.max(Math.abs(sp.ziel.hoehe - sp.zielIst.hoehe), Math.abs(sp.ziel.seite - sp.zielIst.seite)); genau = this.fehler < 2.5 && this.imBereich;
     } else this.dreht = false;
     const drehe = this.dreht ? clamp(winkel(this.gierSoll - this.gier) * 5, -3.2, 3.2) : 0; this.dreh = (this.dreh || 0) + (drehe - (this.dreh || 0)) * (1 - Math.exp(-dt * 12)); if (Math.abs(this.dreh) > 1e-4) { this.gier += this.dreh * dt; this.g.rotation.y = this.gier; }
-    // Voller Auszug, aber noch nicht im Ziel (neues Ziel mitten im Spannen): kurz halten
-    sp.tempo = this.werte.tempo; if (this.zustand === 'schuss' && sp.phase > VOLL && sp.phase < LOS) { if (!genau) { this.halten += dt; sp.tempo = 0.02; if (this.halten > 2.5) { this.zustand = 'bereit'; this.t = 0; sp.spiele('bereit', { blende: 0.4 }); schreibe('abgesetzt', { schuetze: this.nr }); } } } else this.halten = 0;
+    // Voller Auszug, aber noch nicht im Ziel (neues Ziel mitten im Spannen): kurz halten; auch bei langen Zeitschritten löst kein Schuss, solange die Richtung nicht stimmt
+    sp.tempo = this.werte.tempo; genau &&= Math.abs(this.dreh) < 0.8;
+    if (this.zustand === 'schuss' && sp.phase < LOS && !genau) {
+      if (sp.phase > VOLL) { this.halten += dt; sp.tempo = 0.02; }
+      if (dt > 0) sp.tempo = clamp((LOS - 0.004 - sp.phase) * sp.clip.dauer / (dt * sp.eigentempo), 0, sp.tempo);
+      if (this.halten > 2.5) { this.zustand = 'bereit'; this.t = 0; sp.spiele('bereit', { blende: 0.4 }); schreibe('abgesetzt', { schuetze: this.nr }); }
+    } else this.halten = 0;
     this.g.updateMatrixWorld(true); sp.aktualisiere(dt); this.brennpfeil();
   }
   muendung() { const r = this.figur.satz.rig, p = MENSCH.schuss.pfeilUrsprung ? (this._mz === undefined || Math.abs(this._mz - this.sp.ziel.hoehe) + Math.abs(this._ms - this.sp.ziel.seite) > 1.5 ? (this._mz = this.sp.ziel.hoehe, this._ms = this.sp.ziel.seite, this._mp = MENSCH.schuss.pfeilUrsprung(r, this.sp.ziel)) : this._mp) : (this._mp ||= new V(-0.05, 1.55, 0.2)); return this.figur.objekt.localToWorld(_a.copy(p)).toArray(); }
@@ -357,33 +418,34 @@ function balkenStellen() {
 }
 
 /* ================= Laden ================= */
-let satzOrk, ORKCLIPS, P, FX, letzterSchuss = null;
+let ork, P, FX, letzterSchuss = null;
 const gegner = [], lebende = [], schuetzen = [], HOECHST = clamp(wert('gegner', 14), 1, 60), DICHTE = wert('dichte', 1);
 const kamera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.05, 120), steuerung = new OrbitControls(kamera, renderer.domElement); steuerung.enableDamping = true; steuerung.maxPolarAngle = 1.5;
 const KAMPF = window.KAMPF = { fertig: false, mitschreiben: params.get('mitschreiben') === '1' || handbetrieb, protokoll, zahl, tor, THREE, szene, kamera, renderer, steuerung, gegner, schuetzen, lebende, bodenHoehe, wegPunkt, WL, fassung };
 try {
-  const [m1, m2, m3, ork, fp] = await Promise.all([ladeMensch(1), ladeMensch(2), ladeMensch(3), ladeOrk(), ladeGlb('../modelle/projektile/pfeil_feuer.glb').catch(() => null), natur()]);
-  satzOrk = ork; ORKCLIPS = ORK.clipsFuer ? ORK.clipsFuer(ork.rig) : ORK.CLIPS;
+  const [m1, m2, m3, o1, fp] = await Promise.all([ladeMensch(1), ladeMensch(2), ladeMensch(3), ladeOrk(1), ladeGlb('../modelle/projektile/pfeil_feuer.glb').catch(() => null), natur()]);
+  ork = o1;
   if (fp) wickelGeo = teilGeometrie([...(fp.teile.glut || []), ...fp.teile.schaft.filter(t => /pech|stoff/.test(t.mat.name))]);
   FX = erzeugeEffekte(szene, { qualitaet, bodenHoehe, bodenFarbe, feuerschein: 0.6, feld: { minX: -13, maxX: 13, minZ: -23, maxZ: 10 } });
   P = erzeugeProjektile(szene, { bodenHoehe, qualitaet, effekte: FX, licht: sonne.position.clone().sub(sonne.target.position) }); await P.bereit;
   [m1, m2, m3].forEach((s, i) => schuetzen.push(new Schuetze(s, i + 1, TURM.x + (i - 1) * 1.08, TURM.z - 0.3)));
-  Object.assign(KAMPF, { P, FX, satzOrk });
+  for (let i = 0; i < HOECHST + 4; i++) gegner.push(new Gegner(i));             // Vorrat gleich anlegen (+4 für Gefallene), sonst stockt das Bild beim ersten Auftritt
+  Object.assign(KAMPF, { P, FX, ork });
 } catch (e) { el('laden').textContent = 'Fehler beim Laden: ' + e.message; throw e; }
 
 /* ================= Gruppen und Ablauf ================= */
 let grundleben = wert('leben', 100);
-const nachschub = { naechste: 1.2, warte: [] };
+const nachschub = { naechste: 1.2, warte: [] }, START = 3.5, BRUELLORT = [17, 20];      // Der Erste einer Gruppe brüllt: gleich beim Erscheinen oder dort, wo er ins Bild kommt
 function neuerGegner(s, quer, o) { let e = gegner.find(g => g.zustand === 'weg'); if (!e) { if (gegner.length >= HOECHST + 14) return null; e = new Gegner(gegner.length); gegner.push(e); } e.start(s, quer, { leben: grundleben, ...o }); lebende.push(e); return e; }
 function nachschubSchritt(dt) {
   nachschub.naechste -= dt;
-  if (nachschub.naechste <= 0) { const n = 4 + Math.floor(zufall() * 4); let t = 0; for (let i = 0; i < n; i++) { nachschub.warte.push({ t, quer: clamp(((i % 3) - 1) * 0.42 + zw(-0.14, 0.14), -0.6, 0.6), tempo: zw(1.45, 1.8) }); t += zw(0.22, 0.6); } nachschub.naechste = (8.5 + zw(0, 2)) / DICHTE; }
-  for (let i = 0; i < nachschub.warte.length; i++) { const w = nachschub.warte[i]; w.t -= dt; if (w.t <= 0) { if (lebende.length < HOECHST && neuerGegner(3.5, w.quer, { tempo: w.tempo })) nachschub.warte.splice(i--, 1); else w.t = 0.3; } }
+  if (nachschub.naechste <= 0) { const n = 4 + Math.floor(zufall() * 4); let t = 0; for (let i = 0; i < n; i++) { nachschub.warte.push({ t, quer: clamp(((i % 3) - 1) * 0.42 + zw(-0.14, 0.14), -0.6, 0.6), bruelltBei: i === 0 ? (zufall() < 0.4 ? START : zw(...BRUELLORT)) : undefined }); t += zw(0.22, 0.6); } nachschub.naechste = (8.5 + zw(0, 2)) / DICHTE; }
+  for (let i = 0; i < nachschub.warte.length; i++) { const w = nachschub.warte[i]; w.t -= dt; if (w.t <= 0) { if (lebende.length < HOECHST && !lebende.some(e => e.s < START + 0.7 && Math.abs(e.quer - w.quer) < 0.36) && neuerGegner(START, w.quer, w)) nachschub.warte.splice(i--, 1); else w.t = 0.3; } }
 }
 // Prüfpuppe an beliebiger Stelle, steht oder läuft geradeaus (nur für Prüfskripte)
 function puppe(x, z, o = {}) { const e = neuerGegner(5, 0, o); e.fest = o.v ? new V(...o.v) : new V(); e.pos.set(x, bodenHoehe(x, z), z); e.gier = o.gier ?? (o.v ? Math.atan2(o.v[0], o.v[2]) : 0); e.s = o.s ?? 20; e.sp.spiele(o.v ? 'laufen' : 'stehen', { blende: 0 }); e.stelle(); e.g.updateMatrixWorld(true); e.sp.aktualisiere(0, 0); return e; }
 // Kürzester Weg zum Zusehen: beim Start stehen schon Orks auf dem Weg
-function beginn() { nachschub.naechste = 3; nachschub.warte.length = 0; [[15.5, -0.35], [14.6, 0.3], [13.5, -0.1], [12.6, 0.45], [11.6, -0.4]].forEach(([s, q]) => neuerGegner(s, q)); }
+function beginn() { nachschub.naechste = 3; nachschub.warte.length = 0; [[15.5, -0.35], [14.6, 0.3], [13.5, -0.1], [12.6, 0.45], [11.6, -0.4]].forEach(([s, q], i) => neuerGegner(s, q, { bruelltBei: i === 1 ? 17 : undefined })); }
 function alles_neu() {
   P.leeren(); FX.leeren?.(); for (const g of gegner) if (g.zustand !== 'weg') g.entferne(); lebende.length = 0; for (const p of PLAETZE) p.wer = null; for (const k in zahl) zahl[k] = 0; tor.leben = 1; tor.gefallen = 0; protokoll.length = 0; hagel.bereit = 0;
   for (const s of schuetzen) { s.ziel = null; s.zustand = 'stehen'; s.sp.spiele('stehen', { blende: 0.3 }); s.t = 0; } beginn();
@@ -404,13 +466,13 @@ function teilschritt(dt) {
 }
 
 /* ================= Pfeilhagel ================= */
-const hagel = { bereit: 0 }, VORLAUF = 1.4;
+const hagel = { bereit: 0 }, VORLAUF = 1.4, HAGELSCHADEN = 16;             // jeder Ork im Kreis bekommt rund vier Pfeile ab: schwer verletzt, nicht sicher tot
 function hagelAuf(ort) {
   if (hagel.bereit > 0) { melde('Pfeilhagel lädt noch', 700); return null; } hagel.bereit = 6; zahl.hagel++;
   // Wer auf laufende Gegner tippt, meint die Gruppe: Der Hagel braucht rund 1,4 s, also dorthin legen, wo sie dann ist
   const mitte = ort.clone(), nah = lebende.filter(e => e.leben > 0 && Math.hypot(e.pos.x - ort.x, e.pos.z - ort.z) < 1.6);
   if (nah.length) { for (const e of nah) { const p = wegPunkt(e.s, 0, {}), z = wegPunkt(e.s + (e.zustand === 'laufen' ? e.ist * VORLAUF : 0), 0, {}); mitte.x += (z.x - p.x) / nah.length; mitte.z += (z.z - p.z) / nah.length; } mitte.y = bodenHoehe(mitte.x, mitte.z); }
-  return P.hagel({ mitte, radius: 1.5, anzahl: 44, dauer: 1.5, art: feuer ? 'feuer' : 'pfeil', ziele: () => lebende, herkunft: new V(TURM.x, 0, TURM.z + 6), beiEinschlag: info => { if (info.ziel && info.getroffen) { zahl.hagelTreffer++; info.ziel.schaden(22, info); } } });
+  return P.hagel({ mitte, radius: 1.5, anzahl: 44, dauer: 1.5, art: feuer ? 'feuer' : 'pfeil', ziele: () => lebende, herkunft: new V(TURM.x, 0, TURM.z + 6), beiEinschlag: info => { if (info.ziel && info.getroffen) { zahl.hagelTreffer++; info.ziel.schaden(HAGELSCHADEN, info); } } });
 }
 
 /* ================= Kamera ================= */
@@ -422,7 +484,7 @@ function passend(richtung, ziel, punkte, fov, rand = 0.92) {
 }
 const hoch = () => innerWidth / innerHeight < 0.8, SCH = i => schuetzen[i].g.position;
 const ANSICHTEN = {
-  spiel: ['Spielkamera', () => passend(hoch() ? new V(0.08, 1.05, 1) : new V(0.22, 0.92, 1), hoch() ? new V(0.0, 0.4, 1.2) : new V(0.4, 0.3, 1.2), (hoch() ? [[-4.5, 0.3, -1.5], [4.6, 0.5, 5.6], [-2.4, 0, 6.4], [2.6, 0.9, -7]] : [[-4.9, 0.3, -1.5], [4.7, 0.5, 6.4], [-2.4, 0, 6.2], [4.8, 0.9, -7.2]]).map(p => new V(...p)), hoch() ? 46 : 34, 0.98)],
+  spiel: ['Spielkamera', () => passend(hoch() ? new V(0.08, 1.05, 1) : new V(0.22, 0.92, 1), hoch() ? new V(0.2, 0.4, 0.6) : new V(0.4, 0.3, 1.9), (hoch() ? [[-4.5, 0.3, -1.5], [4.6, 0.5, 5.6], [TOR.x + 1.3, 0, TOR.z], [2.6, 0.9, -7]] : [[-4.9, 0.3, -1.5], [4.7, 0.5, 6.4], [TOR.x + 1.3, 0, TOR.z], [4.8, 0.9, -7.2]]).map(p => new V(...p)), hoch() ? 46 : 34, 0.98)],
   schuetze1: ['Schütze I', () => { const p = SCH(0); return [[p.x - 1.7, p.y + 0.95, p.z - 1.6], [p.x + 0.05, p.y + 0.52, p.z - 0.1], 40]; }],
   schuetze2: ['Schütze II', () => { const p = SCH(1); return [[p.x + 1.1, p.y + 1.25, p.z + 1.9], [p.x - 0.05, p.y + 0.45, p.z - 0.4], 42]; }],
   schuetze3: ['Schütze III', () => { const p = SCH(2); return [[p.x + 1.7, p.y + 0.85, p.z - 1.5], [p.x, p.y + 0.52, p.z - 0.05], 40]; }],
@@ -471,7 +533,8 @@ function anzeige(bps) {
 }
 
 /* ================= Schleife ================= */
-function zeichne() { balkenStellen(); const t = performance.now(); renderer.render(szene, kamera); glatt('bild', performance.now() - t); }
+function fassungenWaehlen() { const px = pixelMass(); for (const l of [gegner, schuetzen]) for (const e of l) if (e.g.visible) e.fassung.waehle(kamera.position, px); }
+function zeichne() { balkenStellen(); fassungenWaehlen(); const t = performance.now(); renderer.render(szene, kamera); glatt('bild', performance.now() - t); }
 let letzt = performance.now(), bilder = 0, bps = 0, bt = letzt;
 function schleife(t) {
   const dt = clamp((t - letzt) / 1000, 0, 0.1); letzt = t; bilder++; if (t - bt > 500) { bps = Math.round(bilder * 1000 / (t - bt)); bilder = 0; bt = t; anzeige(bps); }

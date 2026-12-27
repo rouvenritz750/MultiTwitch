@@ -571,8 +571,9 @@ const STUFEN = {
 const G = 4.9;               // Erdbeschleunigung in Einheiten/s² (1 Einheit = 2 m)
 const FEUER_MAX = 40, HAGEL_PLAETZE = 3;
 const ERDE = [0.34, 0.265, 0.175], HOLZ = [0.46, 0.30, 0.16], KLEIDERSTAUB = [0.5, 0.43, 0.34], BLUT = [0.07, 0.013, 0.01], STOFF = [0.15, 0.105, 0.065];
+const STAUBHELL = 1.45;       // Helligkeit von Staub gegenüber dem Boden
 const SPUR = { // Luftspuren je Geschossart
-  pfeil: { farbe: [0.8, 0.8, 0.78], breite: 0.0085, dicht: 0.2, leben: 0.18, fern: 3.6 }, krit: { farbe: [1, 0.6, 0.2], breite: 0.014, dicht: 0.6, leben: 0.26 },
+  pfeil: { farbe: [0.8, 0.8, 0.78], breite: 0.0085, dicht: 0.2, leben: 0.18, fern: 4.6 }, krit: { farbe: [1, 0.6, 0.2], breite: 0.014, dicht: 0.6, leben: 0.26 },
   feuer: { farbe: [1, 0.3, 0.04], breite: 0.013, dicht: 0.3, leben: 0.2 }, elb: { farbe: [0.55, 0.85, 0.62], breite: 0.011, dicht: 0.36, leben: 0.22, fern: 1.2 }, rune: { farbe: [1, 0.42, 0.1], breite: 0.013, dicht: 0.42, leben: 0.22 },
 };
 const texturen = {};         // einmal je Auflösung, von allen Instanzen geteilt
@@ -657,9 +658,10 @@ export function erzeugeEffekte(szene, opt = {}) {
     a[i + 16] = r; a[i + 17] = g; a[i + 18] = b; a[i + 19] = alpha; a[i + 20] = art; a[i + 21] = zufall(); a[i + 22] = streck; a[i + 23] = 0;
     a[i + 24] = auf; a[i + 25] = prall; a[i + 26] = wirbel; a[i + 27] = 0;
   }
-  function ballen(x, y, z, vx, vy, vz, leben, steigt, k, s0, s1, f, alpha, wirbel = 0.03, art = K_BALLEN + (zufall() * 8 | 0)) {
-    const h = von(1.05, 1.4); // Staub streut das Licht und wirkt heller als der Boden, von dem er kommt
-    partikel(weich, art, x, y, z, vx, vy, vz, leben, wind.x, steigt, wind.z, k, s0, s1, von(0, 6.28), pm(0.9), f[0] * h, f[1] * h, f[2] * h, alpha, 0, wirbel, 1e6, 0);
+  function ballen(x, y, z, vx, vy, vz, leben, steigt, k, s0, s1, f, alpha, wirbel = 0.03, art = K_BALLEN + (zufall() * 8 | 0), hell = STAUBHELL) {
+    // Erdstaub streut das Licht: heller und blasser als der Boden, von dem er kommt, sonst geht er im hellen Tageslicht unter. hell = 1: Farbe bleibt
+    const h = von(1.05, 1.4) * hell, blass = hell > 1 ? 0.3 : 0, g = (f[0] * 0.3 + f[1] * 0.55 + f[2] * 0.15) * h * blass, b = h * (1 - blass);
+    partikel(weich, art, x, y, z, vx, vy, vz, leben, wind.x, steigt, wind.z, k, s0, s1, von(0, 6.28), pm(0.9), f[0] * b + g, f[1] * b + g, f[2] * b + g, alpha, 0, wirbel, 1e6, 0);
   }
   function brock(art, x, y, z, vx, vy, vz, leben, gx, gy, gz, f, { k = 0.5, fall = G / k, prall = 0.32, dreh = pm(22) } = LEER) {
     const auf = aufprall(x, y, z, vx, vy, vz, fall, k, leben, gy * 0.6);
@@ -705,14 +707,14 @@ export function erzeugeEffekte(szene, opt = {}) {
   function spritzer(ort, richtung, opt) {
     const { staerke: s = 1, farbe, stoff } = lies(opt), f = farbe3(farbe, BLUT), x = ort.x, y = ort.y, z = ort.z;
     gedraengt++; achse(R, richtung, 0, 0, -1); N.set(-R.x, -R.y + 0.25, -R.z).normalize(); basis(N); // das meiste kommt an der Einschussseite zurück
-    for (let i = menge(2); i--;) { kegel(N, 0.5, von(0.25, 0.6)); ballen(x + N.x * 0.02, y, z + N.z * 0.02, V.x, V.y, V.z, von(0.22, 0.38), -0.25, 6, 0.018 * s, von(0.045, 0.065) * s, f, 0.36, 0.01); }
+    for (let i = menge(2); i--;) { kegel(N, 0.5, von(0.25, 0.6)); ballen(x + N.x * 0.02, y, z + N.z * 0.02, V.x, V.y, V.z, von(0.22, 0.38), -0.25, 6, 0.018 * s, von(0.045, 0.065) * s, f, 0.36, 0.01, undefined, 1); }
     for (let i = menge(2); i--;) { kegel(N, 0.4, von(0.5, 1.0)); partikel(weich, K_SPRUEH + (zufall() * 2 | 0), x, y, z, V.x, V.y, V.z, von(0.2, 0.32), 0, -1.2, 0, 4, 0.02 * s, von(0.05, 0.08) * s, von(0, 6.28), 0, f[0], f[1], f[2], 0.68, 0, 0, 1e6, 0); }
     for (let i = menge(8); i--;) {
       kegel(N, 0.62, von(0.5, 1.7) * Math.sqrt(s)); const k = 0.8, l = von(0.35, 0.65), auf = aufprall(x, y, z, V.x, V.y, V.z, G / k, k, l, 0.003);
       partikel(weich, K_TROPFEN, x, y, z, V.x, V.y, V.z, Math.min(l, auf + 0.05), 0, -G / k, 0, k, von(0.0045, 0.01), 0.004, 0, 0, f[0], f[1], f[2], 0.9, 0.01, 0, auf, 0);
     }
     // Staub aus der Kleidung: macht den Treffer aus der Spielkamera erkennbar, ohne mehr Blut zu zeigen
-    if (stoff !== false) for (let i = menge(5); i--;) { kegel(N, 0.7, von(0.4, 1.3)); ballen(x + N.x * 0.04, y + N.y * 0.04, z + N.z * 0.04, V.x, V.y, V.z, von(0.45, 0.85), 0.06, 4.5, 0.035 * s, von(0.13, 0.23) * s, KLEIDERSTAUB, 0.5, 0.01); }
+    if (stoff !== false) for (let i = menge(5); i--;) { kegel(N, 0.7, von(0.4, 1.3)); ballen(x + N.x * 0.04, y + N.y * 0.04, z + N.z * 0.04, V.x, V.y, V.z, von(0.45, 0.85), 0.06, 4.5, 0.035 * s, von(0.13, 0.23) * s, KLEIDERSTAUB, 0.5, 0.01, undefined, 1); }
     if (stoff !== false) { const c = farbe3(stoff, STOFF); for (let i = menge(4); i--;) { kegel(N, 0.75, von(0.5, 1.3)); const g = von(0.0055, 0.0115); brock(2, x, y, z, V.x, V.y + 0.25, V.z, von(1.2, 2.0), g, g * 0.8, g * von(0.7, 1.7), c, FETZEN); } }
   }
 
@@ -720,7 +722,7 @@ export function erzeugeEffekte(szene, opt = {}) {
     const { staerke: s = 1, farbe, normale } = lies(opt), f = farbe3(farbe, HOLZ), x = ort.x, y = ort.y, z = ort.z;
     achse(R, richtung, 0, 0, -1); abprall(normale); basis(N);
     const hell = mal(HELL, f, 1.35, 1.3, 1.15), st = mal(DUNKEL, f, 1.1, 1.12, 1.2); gedraengt++;
-    for (let i = menge(4); i--;) { kegel(N, 0.6, von(0.3, 0.9)); const r = von(0.03, 0.05) * s; ballen(x + N.x * 0.02, y + N.y * 0.02, z + N.z * 0.02, V.x, V.y, V.z, von(0.45, 1.0), -0.06, 5, r, r * von(2.6, 3.8), st, von(0.28, 0.45), 0.02); }
+    for (let i = menge(4); i--;) { kegel(N, 0.6, von(0.3, 0.9)); const r = von(0.03, 0.05) * s; ballen(x + N.x * 0.02, y + N.y * 0.02, z + N.z * 0.02, V.x, V.y, V.z, von(0.45, 1.0), -0.06, 5, r, r * von(2.6, 3.8), st, von(0.28, 0.45), 0.02, undefined, 1); }
     for (let i = menge(5); i--;) { kegel(N, 0.75, von(0.4, 1.9)); partikel(weich, K_KOERNER + (zufall() * 2 | 0), x, y, z, V.x, V.y + 0.2, V.z, von(0.16, 0.4), 0, -1.6, 0, 3, von(0.012, 0.025) * s, von(0.04, 0.085) * s, von(0, 6.28), 0, hell[0], hell[1], hell[2], 0.75, 0, 0, 1e6, 0); }
     for (let i = menge(15); i--;) { kegel(N, 0.75, von(0.6, 2.6) * Math.sqrt(s)); const l = 0.006 + 0.028 * Math.pow(zufall(), 2.2), d = l * von(0.09, 0.17) + 0.001; brock(1, x, y, z, V.x, V.y + 0.35, V.z, von(1.0, 2.1), d, d * 0.7, l, zufall() < 0.45 ? f : hell, SPAN); }
   }
@@ -730,7 +732,7 @@ export function erzeugeEffekte(szene, opt = {}) {
     achse(R, richtung, 0, 0, -1); abprall(normale, 0.55); basis(N);
     schein(x + N.x * 0.02, y + N.y * 0.02, z + N.z * 0.02, 0.1, 0.05 * s, 0.13 * s, 1, 0.72, 0.4, 0.9);
     for (let i = menge(22); i--;) { kegel(N, 0.66, von(1.4, 5.8) * Math.sqrt(s)); funke(x, y, z, V.x, V.y + 0.3, V.z, 0.12 + 0.42 * Math.pow(zufall(), 1.6), von(0.0022, 0.0042), 1, 2.2); }
-    for (let i = menge(1); i--;) { kegel(N, 0.4, 0.3); ballen(x, y, z, V.x, V.y, V.z, 0.45, 0.12, 5, 0.02, 0.07, GRAU, 0.16, 0.01); }
+    for (let i = menge(1); i--;) { kegel(N, 0.4, 0.3); ballen(x, y, z, V.x, V.y, V.z, 0.45, 0.12, 5, 0.02, 0.07, GRAU, 0.16, 0.01, undefined, 1); }
   }
   // Abprallrichtung nach N: Spiegelung von R an der Fläche, halb zur Flächennormale gezogen
   function abprall(normale, spiegeln = 0.25) {
