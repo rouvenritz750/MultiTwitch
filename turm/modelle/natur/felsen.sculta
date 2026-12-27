@@ -1,0 +1,85 @@
+# Grenzwacht – Felsen des Gebirgspasses (Agent NATUR): Felswände, freistehende Klippen, Findlinge, Geröll.
+# Z oben, 1 Einheit = 2 m, Ursprung unten in der Mitte, Schauseite −Y (im Spiel +Z). Die Teile reichen unter z = 0 in den Boden.
+# Das hier ist die hohe Fassung aus versetzten, gebrochenen Gesteinsbänken. bau.py verschweißt, reduziert und färbt sie (felsen.glb).
+def fels(m) = mat(m, "fels", color=(0.36,0.34,0.31), roughness=0.95)
+
+# Bruchblock: 8 verschobene Ecken, jede in drei Punkte gekappt (24 Punkte, konvexe Hülle). v/h = vordere/hintere Fläche (y)
+EX = [-1, 1, -1, 1, -1, 1, -1, 1]
+EY = [-1, -1, 1, 1, -1, -1, 1, 1]
+EZ = [-1, -1, -1, -1, 1, 1, 1, 1]
+def quader(x, b, v, h, z0, z1, s, c=0.10, w=0.22) = hull([(
+    x + EX[i//3] * (b / 2 - (c * (0.4 + 1.2 * rand(i, s + 9)) if i % 3 == 0 else 0)) + w * (rand(i//3, s) - 0.5),
+    (v + h) / 2 + EY[i//3] * ((h - v) / 2 - (c * (0.4 + 1.2 * rand(i, s + 9)) if i % 3 == 1 else 0)) + w * 0.8 * (rand(i//3, s + 1) - 0.5),
+    (z0 + z1) / 2 + EZ[i//3] * ((z1 - z0) / 2 - (c * (0.4 + 1.2 * rand(i, s + 9)) if i % 3 == 2 else 0)) + w * (0.45 if EZ[i//3] < 0 else 0.95) * (rand(i//3, s + 2) - 0.5)
+  ) for i in range(24)])
+
+# Pfeiler p = (x, y, Breite, Tiefe, z0, z1, Drehung um z, Neigung nach hinten, Kippung zur Seite). Jeder Pfeiler ist an den gemeinsamen
+# Schichtfugen S gebrochen; die Platten sind leicht gegeneinander verdreht und versetzt. f staucht die Wand in x.
+def platte(p, z0, z1, s, c, w, f) = quader(0, p[2] * (0.4 + 0.6 * f) * (0.92 + 0.2 * rand(1, s)), -p[3]/2, p[3]/2, z0 - 0.08, z1, s, c, w)
+  | rot(5 * (rand(2, s) - 0.5), 5 * (rand(3, s) - 0.5), p[6] + 12 * (rand(4, s) - 0.5))
+  | move(p[0] * f + 0.0175 * p[8] * z1 + 0.12 * (rand(5, s) - 0.5), p[1] + 0.2 * (rand(6, s) - 0.5) + 0.0175 * (p[7] + 3) * (z0 + z1) / 2, 0)
+def pfeiler(liste, S, s, c=0.2, w=0.3, f=1.0) = [platte(liste[i//8], max(S[i%8], liste[i//8][4]), min(S[i%8 + 1] + 0.12 * (rand(i, s) - 0.5), liste[i//8][5]), s + i * 17, c, w, f)
+  for i in range(8 * len(liste)) if S[i%8] < liste[i//8][5] - 0.3 and S[i%8 + 1] > liste[i//8][4] + 0.2]
+
+# Oberfläche: verschmelzen, waagerechte Schichtung (Rauschen in z gestreckt), senkrechte Klüfte, feine Rauheit; am Ende neu vernetzt
+def schichten(m, a, s) = m | scale(1, 1, 5) | deform("noise", amount=a, scale=0.5, octaves=4, seed=s) | scale(1, 1, 0.2)
+def kluefte(m, a, s) = m | scale(3, 3, 0.7) | deform("noise", amount=a, scale=0.7, octaves=3, seed=s) | scale(1/3, 1/3, 1/0.7)
+def gestein(m, vx, s, gross=0.05, fein=0.014, lage=0.08, kluft=0.07) = m | remesh(voxel_size=vx) | schichten(lage, s + 2) | kluefte(kluft, s + 3) | deform("noise", amount=gross, scale=0.8, octaves=2, seed=s) | deform("noise", amount=fein, scale=5, octaves=3, seed=s + 1) | remesh(voxel_size=vx * 0.9) | fels()
+def stand(m, unten=0.35, hinten=0.95) = m | bisect(normal=(0,1,0), offset=hinten) | bisect(normal=(0,0,-1), offset=unten)
+# Riss: nach hinten spitz zulaufender Keil, damit er als dunkle Fuge offen bleibt
+def riss(x, y, z, h, wx, wz, t=0.13) = (hull([(-t/2, -0.3, -h/2), (t/2, -0.3, -h/2 + 0.1), (0, 0.5, -h/2.6), (-t/2, -0.3, h/2 - 0.12), (t/2, -0.3, h/2), (0, 0.5, h/2.6), (t*0.75, -0.3, 0.1*h), (-t*0.7, -0.3, -0.15*h)]) | rot(wx, 0, wz) | rot(0, wx, 0) | move(x, y, z))
+
+SF = [-0.7, 2.3, 9, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6]      # Schichtfugen je Reihe
+SV = [-0.7, 0.85, 2.0, 9, 9.1, 9.2, 9.3, 9.4, 9.5]
+SG = [-0.7, 3.0, 9, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6]
+
+# ---------- Felswände (Baustein, Rückseite eben): hohe, gegeneinander verdrehte Pfeiler, davor Bänke und Absätze ----------
+wand_1 = union(pfeiler([(-2.05, 0.55, 1.35, 1.6, -0.6, 3.5, 20, 4, 1), (-1.15, 0.5, 1.45, 1.7, -0.6, 4.1, -14, 4, 0), (0.15, 0.55, 1.6, 1.7, -0.6, 4.65, 11, 5, -3), (1.25, 0.5, 1.4, 1.7, -0.6, 4.25, -17, 4, 0), (2.1, 0.58, 1.3, 1.6, -0.6, 3.15, 16, 4, -1)], SF, 11, 0.34, 0.42, 0.86)
+    + pfeiler([(-1.65, 0.05, 1.5, 1.2, -0.6, 0.95, -9, 6, 0), (-0.45, 0.02, 1.2, 1.3, -0.6, 1.75, 17, 7, 3), (0.65, -0.08, 1.4, 1.2, -0.6, 0.7, -12, 5, 0), (1.45, 0.1, 1.2, 1.3, -0.6, 1.45, 9, 6, -2),
+      (0.62, 0.28, 1.0, 1.3, 0.8, 2.75, -20, 5, 0), (-0.75, 0.36, 0.9, 1.2, 1.9, 2.95, 24, 4, 0), (1.7, 0.42, 0.9, 1.1, 1.3, 2.75, 22, 5, 0)], SV, 211, 0.22, 0.26, 0.86))
+  | cut([riss(-0.52, -0.05, 3.0, 3.4, 5, 14, 0.12)])
+  | gestein(0.045, 21) | stand()
+
+wand_2 = union(pfeiler([(-1.7, 0.55, 1.5, 1.6, -0.6, 2.75, -15, 4, 1), (-0.45, 0.52, 1.6, 1.7, -0.6, 3.35, 13, 4, -2), (0.8, 0.55, 1.4, 1.7, -0.6, 2.9, -10, 5, 2), (1.75, 0.58, 1.4, 1.6, -0.6, 2.45, 18, 4, -1)], [-0.7, 1.75, 9, 9.1, 9.2, 9.3, 9.4, 9.5, 9.6], 41, 0.32, 0.4, 0.86)
+    + pfeiler([(-1.75, 0.02, 1.2, 1.2, -0.6, 1.15, 14, 6, 0), (-0.75, -0.06, 1.4, 1.2, -0.6, 0.75, -10, 5, 0), (0.35, 0.0, 1.3, 1.3, -0.6, 1.5, 16, 7, 2), (1.4, 0.02, 1.3, 1.2, -0.6, 0.85, -14, 6, 0),
+      (-0.85, 0.3, 1.0, 1.2, 0.7, 2.2, 21, 5, 0), (0.95, 0.34, 1.0, 1.2, 1.2, 2.3, -22, 5, 0)], SV, 241, 0.22, 0.26, 0.86))
+  | cut([riss(0.1, -0.15, 1.7, 2.2, 8, -16)])
+  | gestein(0.043, 51) | stand()
+
+wand_3 = union(pfeiler([(-2.55, 0.66, 1.65, 1.9, -0.6, 4.5, 17, 3, 1), (-1.4, 0.62, 1.6, 2.0, -0.6, 5.2, -13, 3, 0), (0.0, 0.66, 1.8, 2.0, -0.6, 5.75, 10, 3, 0), (1.35, 0.62, 1.6, 2.0, -0.6, 5.35, -16, 3, 0), (2.55, 0.68, 1.65, 1.9, -0.6, 4.2, 15, 3, -1)], SG, 71, 0.42, 0.5, 0.8)
+    + pfeiler([(-2.3, 0.02, 1.5, 1.4, -0.6, 1.3, -10, 6, 0), (-1.0, -0.08, 1.4, 1.4, -0.6, 2.2, 16, 6, 3), (0.3, -0.12, 1.6, 1.3, -0.6, 0.95, -9, 5, 0), (1.55, 0.0, 1.5, 1.5, -0.6, 1.75, 13, 6, -2), (2.6, 0.12, 1.1, 1.3, -0.6, 0.9, -14, 5, 0),
+      (0.45, 0.25, 1.3, 1.5, 0.8, 3.3, -18, 5, 0), (-1.95, 0.42, 1.0, 1.3, 1.4, 2.7, 22, 5, 0), (-0.65, 0.5, 1.0, 1.4, 2.6, 4.1, 22, 4, 0), (1.95, 0.46, 1.1, 1.4, 1.8, 3.9, 20, 5, 0), (0.75, 0.6, 1.0, 1.4, 3.4, 4.55, -24, 4, 0)], SV, 371, 0.25, 0.3, 0.8))
+  | cut([riss(-0.7, -0.1, 3.4, 3.6, 5, 14), riss(0.62, 0.05, 5.0, 2.8, -4, -14, 0.12)])
+  | gestein(0.053, 81) | stand(hinten=1.15)
+
+# ---------- Freistehende Klippen (von allen Seiten geschlossen) ----------
+# Felsturm aus aneinanderlehnenden Pfeilern
+klippe_1 = union(pfeiler([(0.0, 0.1, 1.7, 1.6, -0.6, 4.2, 14, 1, 2), (-0.75, 0.0, 1.3, 1.7, -0.6, 3.1, -16, 3, 5), (0.7, 0.15, 1.3, 1.6, -0.6, 3.45, -9, 2, -5), (0.05, 0.75, 1.6, 1.0, -0.6, 2.6, 8, -5, 0),
+      (-0.45, -0.65, 1.3, 1.0, -0.6, 1.9, 12, 7, 2), (0.55, -0.7, 1.4, 1.1, -0.6, 1.15, -14, 6, 0), (-1.15, 0.3, 0.9, 1.3, -0.6, 1.5, 20, 0, 7), (1.2, -0.05, 0.9, 1.3, -0.6, 1.9, 18, 2, -6), (0.3, -0.45, 0.9, 0.9, 1.0, 2.7, 24, 5, 0), (0.7, 0.8, 1.0, 0.9, -0.6, 1.2, -20, -6, -3)], SF, 101, 0.24, 0.28, 0.86))
+  | cut([riss(0.2, -0.85, 1.8, 2.4, 7, 12), riss(-0.55, -0.6, 2.6, 1.6, -9, -14)])
+  | gestein(0.042, 111) | bisect(normal=(0,0,-1), offset=0.35)
+
+# breite, flache Felsnase mit gekippten Platten
+klippe_2 = union(pfeiler([(-1.1, 0.15, 1.9, 2.1, -0.6, 1.75, 9, 3, 5), (0.25, 0.2, 1.8, 2.0, -0.6, 2.15, -12, 3, 3), (1.35, 0.15, 1.5, 1.9, -0.6, 1.45, 14, 3, 4),
+      (-1.7, -0.45, 1.2, 1.2, -0.6, 0.95, -14, 6, 0), (-0.6, -0.75, 1.5, 1.1, -0.6, 0.7, 11, 6, 2), (0.6, -0.65, 1.3, 1.2, -0.6, 1.2, -18, 7, 0), (1.65, -0.5, 1.1, 1.2, -0.6, 0.65, 10, 5, -3), (-0.5, 0.85, 1.7, 1.0, -0.6, 0.95, -7, -6, 0), (1.0, 0.85, 1.4, 1.0, -0.6, 0.8, 15, -6, 0)], SF, 121, 0.24, 0.28, 0.9))
+  | cut([riss(-0.25, -0.75, 1.0, 1.8, 8, 14), riss(0.95, -0.7, 1.0, 1.4, -8, -12)])
+  | gestein(0.042, 131) | bisect(normal=(0,0,-1), offset=0.35)
+
+# ---------- Findlinge ----------
+# Punkte auf einem Ellipsoid (goldener Winkel, verrauscht), konvexe Hülle = gebrochener Stein
+def brocken(rx, ry, rz, n, s, j=0.25) = hull([(rx * (1 - j * rand(i, s)) * sqrt(1 - pow((1 - (2 * i + 1) / n), 2)) * cos(i * 2.39996 + rand(i, s + 1)),
+    ry * (1 - j * rand(i, s)) * sqrt(1 - pow((1 - (2 * i + 1) / n), 2)) * sin(i * 2.39996 + rand(i, s + 1)), rz * (1 - j * rand(i, s)) * (1 - (2 * i + 1) / n)) for i in range(n)])
+
+fels_1 = union([brocken(1.0, 0.82, 0.78, 26, 201) | move(-0.06, 0, 0.42), brocken(0.5, 0.42, 0.42, 16, 203) | move(0.72, -0.35, 0.12)])
+  | cut(riss(0.22, -0.55, 0.75, 1.3, 14, 20, 0.09)) | gestein(0.028, 211, 0.05, 0.016, 0.05, 0.07) | bisect(normal=(0,0,-1), offset=0.22)
+fels_2 = union([quader(0, 1.05, -0.45, 0.48, -0.5, 1.15, 221, 0.16, 0.3) | rot(7, -9, 20), quader(-0.42, 0.6, -0.45, 0.25, -0.5, 0.5, 222, 0.12, 0.2) | rot(0, 6, -12)])
+  | cut(riss(0.12, -0.52, 0.75, 2.4, -4, 24, 0.11)) | gestein(0.028, 231, 0.04, 0.015, 0.05, 0.07) | bisect(normal=(0,0,-1), offset=0.2)
+fels_3 = union([quader(0, 1.75, -0.62, 0.6, -0.4, 0.28, 241, 0.14, 0.3) | rot(0, 5, 8), quader(-0.18, 1.3, -0.45, 0.55, 0.2, 0.55, 242, 0.1, 0.3) | rot(-4, 7, -14)])
+  | gestein(0.028, 251, 0.04, 0.015, 0.06, 0.06) | bisect(normal=(0,0,-1), offset=0.2)
+fels_4 = brocken(0.48, 0.42, 0.36, 18, 261, 0.3) | move(0, 0, 0.2) | gestein(0.017, 271, 0.03, 0.01, 0.03, 0.04) | bisect(normal=(0,0,-1), offset=0.12)
+
+# ---------- Geröll: Gruppen loser Steine, schon klein genug (nicht reduziert) ----------
+def stein(x, y, r, s) = brocken(r, r * (0.7 + 0.3 * rand(1, s)), r * (0.5 + 0.25 * rand(2, s)), 12, s, 0.22) | rot(20 * rand(3, s) - 10, 20 * rand(4, s) - 10, 360 * rand(5, s)) | move(x, y, r * 0.28) | fels()
+geroell_1 = union([stein(0, 0, 0.23, 301), stein(0.36, -0.14, 0.14, 302), stein(-0.33, -0.12, 0.16, 303), stein(0.12, -0.36, 0.1, 304), stein(-0.1, 0.34, 0.12, 305)])
+geroell_2 = union([stein(-0.12, 0.05, 0.17, 311), stein(0.22, 0.12, 0.13, 312), stein(0.06, -0.24, 0.11, 313), stein(-0.36, -0.16, 0.08, 314), stein(0.42, -0.16, 0.07, 315)])
+geroell_3 = union([stein(0.05, 0, 0.3, 321), stein(-0.42, 0.1, 0.13, 322), stein(0.28, -0.38, 0.12, 323), stein(-0.2, -0.36, 0.09, 324)])

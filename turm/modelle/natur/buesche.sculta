@@ -1,0 +1,46 @@
+# Grenzwacht – Büsche, Farn und Gras des Gebirgspasses (Agent NATUR).
+# Z oben, 1 Einheit = 2 m, Ursprung unten in der Mitte. Blätter und Halme sind dünne Flächen; bau.py macht sie einwandig
+# (Material im Spiel beidseitig zeichnen), setzt sie je Teil zusammen und färbt sie.
+def laub(m) = mat(m, "laub", color=(0.18,0.24,0.09), roughness=0.95)
+def halm(m) = mat(m, "halm", color=(0.32,0.34,0.14), roughness=1.0)
+flat()
+
+# ---------- Blätter ----------
+# Blattbüschel: Raute, zur Spitze gebogen (2 Dreiecke)
+_blatt = sheet([[(-0.003, 0, 0), (0.003, 0, 0)], [(-0.34, 0.45, 0.05), (0.34, 0.45, 0.05)], [(-0.003, 1, -0.12), (0.003, 1, -0.12)]], t=0.0015) | laub()
+_blatt2 = sheet([[(-0.003, 0, 0), (0.003, 0, 0)], [(-0.24, 0.6, 0.1), (0.30, 0.42, 0.04)], [(-0.003, 1, -0.05), (0.003, 1, -0.05)]], t=0.0015) | laub()
+# Punkt i von n auf der oberen Kugelhälfte (goldener Winkel), w = Winkel, u = Höhe 0..1
+def u(i, n) = (0.02 + 0.98 * (i + 0.5) / n)
+def bort(i, n, rx, ry, rz, z, s, k=0.72) = (rx * k * sqrt(1 - pow(u(i, n), 2)) * cos(i * 2.39996), ry * k * sqrt(1 - pow(u(i, n), 2)) * sin(i * 2.39996), z + rz * k * u(i, n) * (0.85 + 0.3 * rand(i, s)))
+def bdreh(i, n, s) = (-8 + 72 * u(i, n) + 50 * (rand(i, s) - 0.5), 60 * (rand(i, s + 1) - 0.5), deg(i * 2.39996) - 90 + 60 * (rand(i, s + 2) - 0.5))
+def bgr(i, g, s) = (g * (0.75 + 0.5 * rand(i, s)), g * (0.75 + 0.5 * rand(i, s)), g)
+
+def kernform(n, rx, ry, rz, z) = hull([(rx * sqrt(1 - pow(1 - (2 * i + 1) / n, 2)) * cos(i * 2.39996), ry * sqrt(1 - pow(1 - (2 * i + 1) / n, 2)) * sin(i * 2.39996), z + rz * (1 - (2 * i + 1) / n)) for i in range(n)]) | laub()
+busch_1 = kernform(16, 0.36, 0.33, 0.27, 0.22)
+inst(_blatt, at=[bort(i, 134, 0.52, 0.48, 0.46, 0.08, 701) for i in range(0, 134, 2)], rot=[bdreh(i, 134, 702) for i in range(0, 134, 2)], scale=[bgr(i, 0.21, 703) for i in range(0, 134, 2)], name="busch_1_blatt_a")
+inst(_blatt2, at=[bort(i, 134, 0.52, 0.48, 0.46, 0.08, 701) for i in range(1, 134, 2)], rot=[bdreh(i, 134, 702) for i in range(1, 134, 2)], scale=[bgr(i, 0.22, 703) for i in range(1, 134, 2)], name="busch_1_blatt_b")
+
+busch_2 = kernform(16, 0.42, 0.34, 0.17, 0.13)
+inst(_blatt, at=[bort(i, 134, 0.62, 0.5, 0.3, 0.05, 711) for i in range(0, 134, 2)], rot=[bdreh(i, 134, 712) for i in range(0, 134, 2)], scale=[bgr(i, 0.19, 713) for i in range(0, 134, 2)], name="busch_2_blatt_a")
+inst(_blatt2, at=[bort(i, 134, 0.62, 0.5, 0.3, 0.05, 711) for i in range(1, 134, 2)], rot=[bdreh(i, 134, 712) for i in range(1, 134, 2)], scale=[bgr(i, 0.21, 713) for i in range(1, 134, 2)], name="busch_2_blatt_b")
+
+# ---------- Farn: 12 gebogene Wedel (je 2 Dreiecke, geknickt) ----------
+_wedel = sheet([[(-0.003, 0, 0), (0.003, 0, 0)], [(-0.11, 0.48, 0.42), (0.11, 0.48, 0.42)], [(-0.003, 1, 0.26), (0.003, 1, 0.26)]], t=0.0015) | laub()
+def farn(i, s, kipp) = (kipp * rand(i, s) - 6, 0, i * 137.5 + 24 * rand(i, s + 1))
+def fgr(i, g, s) = (g * (0.75 + 0.4 * rand(i, s)), g * (0.65 + 0.5 * rand(i, s)), g * (0.8 + 0.4 * rand(i, s + 1)))
+farn_1 = cone(0.02, 0.004, 0.06, segs=3) | laub()
+inst(_wedel, at=[(0, 0, 0) for i in range(12)], rot=[farn(i, 721, 26) for i in range(12)], scale=[fgr(i, 0.48, 723) for i in range(12)], name="farn_1_blatt")
+farn_2 = cone(0.02, 0.004, 0.06, segs=3) | laub()
+inst(_wedel, at=[(0, 0, 0) for i in range(12)], rot=[farn(i, 731, 42) for i in range(12)], scale=[fgr(i, 0.37, 733) for i in range(12)], name="farn_2_blatt")
+
+# ---------- Gras: 12 gebogene Halme (je 2 Dreiecke, geknickt) ----------
+_halm = sheet([[(-0.003, 0, 0), (0.003, 0, 0)], [(-0.045, 0.12, 0.45), (0.045, 0.12, 0.45)], [(-0.003, 0.42, 1.0), (0.003, 0.42, 1.0)]], t=0.0015) | halm()
+def gort(i, r, s) = (r * rand(i, s) * cos(i * 2.39996), r * rand(i, s) * sin(i * 2.39996), -0.01)
+def gdreh(i, s) = (0, 0, deg(i * 2.39996) - 90 + 70 * (rand(i, s) - 0.5))
+def ggr(i, b, g, s) = (b, g * (0.5 + 0.9 * rand(i, s)), g * (0.65 + 0.6 * rand(i, s + 1)))
+gras_1 = cone(0.01, 0.002, 0.03, segs=3) | halm()
+inst(_halm, at=[gort(i, 0.08, 741) for i in range(12)], rot=[gdreh(i, 742) for i in range(12)], scale=[ggr(i, 0.34, 0.27, 743) for i in range(12)], name="gras_1_blatt")
+gras_2 = cone(0.01, 0.002, 0.03, segs=3) | halm()
+inst(_halm, at=[gort(i, 0.06, 751) for i in range(12)], rot=[gdreh(i, 752) for i in range(12)], scale=[ggr(i, 0.4, 0.38, 753) for i in range(12)], name="gras_2_blatt")
+gras_3 = cone(0.01, 0.002, 0.03, segs=3) | halm()
+inst(_halm, at=[gort(i, 0.15, 761) for i in range(12)], rot=[gdreh(i, 762) for i in range(12)], scale=[ggr(i, 0.34, 0.18, 763) for i in range(12)], name="gras_3_blatt")

@@ -1,0 +1,134 @@
+# Grenzwacht – Nadelbäume und Baumstümpfe des Gebirgspasses (Agent NATUR).
+# Z oben, 1 Einheit = 2 m, Stammfuß bei (0,0,0), Schauseite −Y. Jeder Baum besteht aus Stamm + dunklem Kern (Teil nadel_N) und
+# einzelnen hängenden Ästen, die als Instanzen weniger Grundäste in Quirlen am Stamm sitzen (nadel_N_ast…).
+# bau.py setzt Äste und Stamm zu einem Teil zusammen, macht die dünnen Zweige einwandig, färbt sie und schreibt baeume.glb.
+def nadel(m) = mat(m, "nadel", color=(0.10,0.17,0.08), roughness=0.95)
+def rinde(m) = mat(m, "rinde", color=(0.20,0.14,0.10), roughness=1.0)
+def holz(m) = mat(m, "holz", color=(0.50,0.38,0.24), roughness=0.9)
+flat()
+
+# ---------- Grundast, Länge 1 entlang +Y ----------
+# Mittelrippe hebt sich leicht und hängt zur Spitze durch; n Paare spitzer Zweige streben nach vorn außen und hängen herab.
+def rip(t, d) = 0.16 * t - d * t * t
+def br(t) = (0.36 * pow(max(sin(3.14159 * pow(0.14 + 0.86 * t, 0.75)), 0.0), 0.7) + 0.05)
+# Zeile j: gerade = Zwickel an der Rippe, ungerade = Zweigspitzen links und rechts
+def zeile(j, n, d, s) = ([(-0.003, j/2/n, rip(j/2/n, d)), (0, j/2/n, rip(j/2/n, d) + 0.004), (0.003, j/2/n, rip(j/2/n, d))] if j % 2 == 0 else
+   [(-br((j-1)/2/n) * (0.8 + 0.4 * rand(j, s)), min((j-1)/2/n + 0.24 + 0.08 * rand(j, s + 1), 0.97), rip((j-1)/2/n + 0.2, d) - 0.10 - 0.10 * rand(j, s + 2)),
+    (0, (j+1)/2/n - 0.006, rip((j+1)/2/n, d) + 0.004),
+    (br((j-1)/2/n) * (0.8 + 0.4 * rand(j, s + 3)), min((j-1)/2/n + 0.24 + 0.08 * rand(j, s + 4), 0.97), rip((j-1)/2/n + 0.2, d) - 0.10 - 0.10 * rand(j, s + 5))])
+def ast(n, d, s) = sheet([zeile(j, n, d, s) for j in range(2 * n + 1)], t=0.0015) | nadel()
+_ast_a = ast(6, 0.42, 1)
+_ast_b = ast(6, 0.50, 11)
+_ast_c = ast(6, 0.35, 21)
+_ast_k = ast(4, 0.30, 31) | scale(1.35, 1, 1)
+
+# ---------- Bäume: Q Quirle mit je a Ästen. Z = Höhen, L = Astlängen, W = Astneigung je Quirl ----------
+# Quirle rücken zur Spitze hin enger zusammen
+def anteil(q, Q) = 1 - pow(1 - q / Q, 1.22)
+def ort(i, a, Z, d, s) = (0, 0, Z[i//a] + d * (rand(i, s) - 0.5))
+def dreh(i, a, W, s) = (W[i//a] + 12 * (rand(i, s + 1) - 0.5), 0, 360 / a * (i % a + 0.618 * (i//a)) + 300 / a * (rand(i, s + 2) - 0.5))
+def gr(i, a, L, s) = (L[i//a] * (0.78 + 0.34 * rand(i, s + 3)), L[i//a] * (0.78 + 0.34 * rand(i, s + 3)), L[i//a])
+def stamm(h, r) = cone(r, r * 0.1, h + 0.25, segs=6, z0=-0.25) | rinde()
+# dunkler Kern gegen Durchblicke
+def kern(h, z0, R, n) = cone(0.30 * R, 0.012, h * 0.96 - z0, segs=n, z0=z0 + 0.1) | nadel()
+def stammf(r) = cone(r, r * 0.3, 1.3, segs=3, z0=-0.25) | rinde()
+# Fernfassung: je Quirl ein gezackter, hängender Kranz mit denselben Höhen und Radien
+def kranz(a, z, l, f, w0, s) = sheet([[(0.018 * cos(k * 3.14159 / a + w0), 0.018 * sin(k * 3.14159 / a + w0), z) for k in range(2 * a)],
+    [(l * ((0.86 + 0.36 * rand(k, s)) if k % 2 == 0 else 0.58) * cos(k * 3.14159 / a + w0), l * ((0.86 + 0.36 * rand(k, s)) if k % 2 == 0 else 0.58) * sin(k * 3.14159 / a + w0), z - l * f * (1 if k % 2 == 0 else 0.58)) for k in range(2 * a)]], t=0.0015, closed=true) | nadel()
+
+
+# nadel_1: Höhe 4.2, Kronenradius 1.06
+Z1 = [0.66 + (4.2 * 0.97 - 0.66) * anteil(q, 15) for q in range(15)]
+L1 = [1.06 * (pow(1 - anteil(q, 15), 0.86) * 0.86 + 0.15) for q in range(15)]
+W1 = [-6 + 42 * pow(q / 15, 1.5) for q in range(15)]
+nadel_1 = stamm(4.2, 0.105)
+inst(_ast_a, at=[ort(i, 8, Z1, 0.118, 401) for i in range(0, 64, 3)], rot=[dreh(i, 8, W1, 401) for i in range(0, 64, 3)], scale=[gr(i, 8, L1, 401) for i in range(0, 64, 3)], name="nadel_1_ast_a")
+inst(_ast_b, at=[ort(i, 8, Z1, 0.118, 401) for i in range(1, 64, 3)], rot=[dreh(i, 8, W1, 401) for i in range(1, 64, 3)], scale=[gr(i, 8, L1, 401) for i in range(1, 64, 3)], name="nadel_1_ast_b")
+inst(_ast_c, at=[ort(i, 8, Z1, 0.118, 401) for i in range(2, 64, 3)], rot=[dreh(i, 8, W1, 401) for i in range(2, 64, 3)], scale=[gr(i, 8, L1, 401) for i in range(2, 64, 3)], name="nadel_1_ast_c")
+inst(_ast_k, at=[ort(i, 7, Z1, 0.118, 406) for i in range(56, 105)], rot=[dreh(i, 7, W1, 406) for i in range(56, 105)], scale=[gr(i, 7, L1, 406) for i in range(56, 105)], name="nadel_1_ast_k")
+nadel_1_ast_kern = kern(4.2, 0.66, 1.06, 6)
+nadel_1_fern = stammf(0.105)
+nadel_1_fern_kranz_kern = kern(4.2 * 1.03, 0.66, 1.06 * 1.75, 5)
+nadel_1_fern_kranz_0 = kranz(8, Z1[0] + 0.028 + 0.03 * L1[0], L1[0], 0.56, 0.0, 421)
+nadel_1_fern_kranz_1 = kranz(8, Z1[1] + 0.028 + 0.03 * L1[1], L1[1], 0.549, 0.49, 422)
+nadel_1_fern_kranz_2 = kranz(8, Z1[2] + 0.028 + 0.03 * L1[2], L1[2], 0.539, 0.97, 423)
+nadel_1_fern_kranz_3 = kranz(8, Z1[3] + 0.028 + 0.03 * L1[3], L1[3], 0.528, 1.46, 424)
+nadel_1_fern_kranz_4 = kranz(8, Z1[4] + 0.028 + 0.03 * L1[4], L1[4], 0.517, 1.94, 425)
+nadel_1_fern_kranz_5 = kranz(8, Z1[5] + 0.028 + 0.03 * L1[5], L1[5], 0.507, 2.43, 426)
+nadel_1_fern_kranz_6 = kranz(8, Z1[6] + 0.028 + 0.03 * L1[6], L1[6], 0.496, 2.91, 427)
+nadel_1_fern_kranz_7 = kranz(8, Z1[7] + 0.028 + 0.03 * L1[7], L1[7], 0.485, 3.4, 428)
+nadel_1_fern_kranz_8 = kranz(6, Z1[8] + 0.028 + 0.03 * L1[8], L1[8], 0.475, 5.18, 429)
+nadel_1_fern_kranz_9 = kranz(6, Z1[9] + 0.028 + 0.03 * L1[9], L1[9], 0.464, 5.82, 430)
+nadel_1_fern_kranz_10 = kranz(6, Z1[10] + 0.028 + 0.03 * L1[10], L1[10], 0.453, 6.47, 431)
+nadel_1_fern_kranz_11 = kranz(6, Z1[11] + 0.028 + 0.03 * L1[11], L1[11], 0.443, 7.12, 432)
+nadel_1_fern_kranz_12 = kranz(6, Z1[12] + 0.028 + 0.03 * L1[12], L1[12], 0.432, 7.77, 433)
+nadel_1_fern_kranz_13 = kranz(6, Z1[13] + 0.028 + 0.03 * L1[13], L1[13], 0.421, 8.41, 434)
+nadel_1_fern_kranz_14 = kranz(6, Z1[14] + 0.028 + 0.03 * L1[14], L1[14], 0.411, 9.06, 435)
+
+# nadel_2: Höhe 5.0, Kronenradius 0.92
+Z2 = [0.85 + (5.0 * 0.97 - 0.85) * anteil(q, 17) for q in range(17)]
+L2 = [0.92 * (pow(1 - anteil(q, 17), 0.86) * 0.86 + 0.15) for q in range(17)]
+W2 = [-6 + 42 * pow(q / 17, 1.5) for q in range(17)]
+nadel_2 = stamm(5.0, 0.115)
+inst(_ast_a, at=[ort(i, 7, Z2, 0.124, 411) for i in range(0, 63, 3)], rot=[dreh(i, 7, W2, 411) for i in range(0, 63, 3)], scale=[gr(i, 7, L2, 411) for i in range(0, 63, 3)], name="nadel_2_ast_a")
+inst(_ast_b, at=[ort(i, 7, Z2, 0.124, 411) for i in range(1, 63, 3)], rot=[dreh(i, 7, W2, 411) for i in range(1, 63, 3)], scale=[gr(i, 7, L2, 411) for i in range(1, 63, 3)], name="nadel_2_ast_b")
+inst(_ast_c, at=[ort(i, 7, Z2, 0.124, 411) for i in range(2, 63, 3)], rot=[dreh(i, 7, W2, 411) for i in range(2, 63, 3)], scale=[gr(i, 7, L2, 411) for i in range(2, 63, 3)], name="nadel_2_ast_c")
+inst(_ast_k, at=[ort(i, 6, Z2, 0.124, 416) for i in range(54, 102)], rot=[dreh(i, 6, W2, 416) for i in range(54, 102)], scale=[gr(i, 6, L2, 416) for i in range(54, 102)], name="nadel_2_ast_k")
+nadel_2_ast_kern = kern(5.0, 0.85, 0.92, 6)
+nadel_2_fern = stammf(0.115)
+nadel_2_fern_kranz_kern = kern(5.0 * 1.03, 0.85, 0.92 * 1.75, 5)
+nadel_2_fern_kranz_0 = kranz(7, Z2[0] + 0.029 + 0.03 * L2[0], L2[0], 0.56, 0.0, 431)
+nadel_2_fern_kranz_1 = kranz(7, Z2[1] + 0.029 + 0.03 * L2[1], L2[1], 0.551, 0.55, 432)
+nadel_2_fern_kranz_2 = kranz(7, Z2[2] + 0.029 + 0.03 * L2[2], L2[2], 0.541, 1.11, 433)
+nadel_2_fern_kranz_3 = kranz(7, Z2[3] + 0.029 + 0.03 * L2[3], L2[3], 0.532, 1.66, 434)
+nadel_2_fern_kranz_4 = kranz(7, Z2[4] + 0.029 + 0.03 * L2[4], L2[4], 0.522, 2.22, 435)
+nadel_2_fern_kranz_5 = kranz(7, Z2[5] + 0.029 + 0.03 * L2[5], L2[5], 0.513, 2.77, 436)
+nadel_2_fern_kranz_6 = kranz(7, Z2[6] + 0.029 + 0.03 * L2[6], L2[6], 0.504, 3.33, 437)
+nadel_2_fern_kranz_7 = kranz(7, Z2[7] + 0.029 + 0.03 * L2[7], L2[7], 0.494, 3.88, 438)
+nadel_2_fern_kranz_8 = kranz(7, Z2[8] + 0.029 + 0.03 * L2[8], L2[8], 0.485, 4.44, 439)
+nadel_2_fern_kranz_9 = kranz(6, Z2[9] + 0.029 + 0.03 * L2[9], L2[9], 0.475, 5.82, 440)
+nadel_2_fern_kranz_10 = kranz(6, Z2[10] + 0.029 + 0.03 * L2[10], L2[10], 0.466, 6.47, 441)
+nadel_2_fern_kranz_11 = kranz(6, Z2[11] + 0.029 + 0.03 * L2[11], L2[11], 0.456, 7.12, 442)
+nadel_2_fern_kranz_12 = kranz(6, Z2[12] + 0.029 + 0.03 * L2[12], L2[12], 0.447, 7.77, 443)
+nadel_2_fern_kranz_13 = kranz(6, Z2[13] + 0.029 + 0.03 * L2[13], L2[13], 0.438, 8.41, 444)
+nadel_2_fern_kranz_14 = kranz(6, Z2[14] + 0.029 + 0.03 * L2[14], L2[14], 0.428, 9.06, 445)
+nadel_2_fern_kranz_15 = kranz(6, Z2[15] + 0.029 + 0.03 * L2[15], L2[15], 0.419, 9.71, 446)
+nadel_2_fern_kranz_16 = kranz(6, Z2[16] + 0.029 + 0.03 * L2[16], L2[16], 0.409, 10.35, 447)
+
+# nadel_3: Höhe 3.3, Kronenradius 1.1
+Z3 = [0.62 + (3.3 * 0.97 - 0.62) * anteil(q, 13) for q in range(13)]
+L3 = [1.1 * (pow(1 - anteil(q, 13), 0.86) * 0.86 + 0.15) for q in range(13)]
+W3 = [-6 + 42 * pow(q / 13, 1.5) for q in range(13)]
+nadel_3 = stamm(3.3, 0.1)
+inst(_ast_a, at=[ort(i, 9, Z3, 0.107, 421) for i in range(0, 63, 3)], rot=[dreh(i, 9, W3, 421) for i in range(0, 63, 3)], scale=[gr(i, 9, L3, 421) for i in range(0, 63, 3)], name="nadel_3_ast_a")
+inst(_ast_b, at=[ort(i, 9, Z3, 0.107, 421) for i in range(1, 63, 3)], rot=[dreh(i, 9, W3, 421) for i in range(1, 63, 3)], scale=[gr(i, 9, L3, 421) for i in range(1, 63, 3)], name="nadel_3_ast_b")
+inst(_ast_c, at=[ort(i, 9, Z3, 0.107, 421) for i in range(2, 63, 3)], rot=[dreh(i, 9, W3, 421) for i in range(2, 63, 3)], scale=[gr(i, 9, L3, 421) for i in range(2, 63, 3)], name="nadel_3_ast_c")
+inst(_ast_k, at=[ort(i, 7, Z3, 0.107, 426) for i in range(49, 91)], rot=[dreh(i, 7, W3, 426) for i in range(49, 91)], scale=[gr(i, 7, L3, 426) for i in range(49, 91)], name="nadel_3_ast_k")
+nadel_3_ast_kern = kern(3.3, 0.62, 1.1, 6)
+nadel_3_fern = stammf(0.1)
+nadel_3_fern_kranz_kern = kern(3.3 * 1.03, 0.62, 1.1 * 1.75, 5)
+nadel_3_fern_kranz_0 = kranz(9, Z3[0] + 0.025 + 0.03 * L3[0], L3[0], 0.56, 0.0, 441)
+nadel_3_fern_kranz_1 = kranz(9, Z3[1] + 0.025 + 0.03 * L3[1], L3[1], 0.548, 0.43, 442)
+nadel_3_fern_kranz_2 = kranz(9, Z3[2] + 0.025 + 0.03 * L3[2], L3[2], 0.535, 0.86, 443)
+nadel_3_fern_kranz_3 = kranz(9, Z3[3] + 0.025 + 0.03 * L3[3], L3[3], 0.523, 1.29, 444)
+nadel_3_fern_kranz_4 = kranz(9, Z3[4] + 0.025 + 0.03 * L3[4], L3[4], 0.511, 1.73, 445)
+nadel_3_fern_kranz_5 = kranz(9, Z3[5] + 0.025 + 0.03 * L3[5], L3[5], 0.498, 2.16, 446)
+nadel_3_fern_kranz_6 = kranz(9, Z3[6] + 0.025 + 0.03 * L3[6], L3[6], 0.486, 2.59, 447)
+nadel_3_fern_kranz_7 = kranz(6, Z3[7] + 0.025 + 0.03 * L3[7], L3[7], 0.474, 4.53, 448)
+nadel_3_fern_kranz_8 = kranz(6, Z3[8] + 0.025 + 0.03 * L3[8], L3[8], 0.462, 5.18, 449)
+nadel_3_fern_kranz_9 = kranz(6, Z3[9] + 0.025 + 0.03 * L3[9], L3[9], 0.449, 5.82, 450)
+nadel_3_fern_kranz_10 = kranz(6, Z3[10] + 0.025 + 0.03 * L3[10], L3[10], 0.437, 6.47, 451)
+nadel_3_fern_kranz_11 = kranz(6, Z3[11] + 0.025 + 0.03 * L3[11], L3[11], 0.425, 7.12, 452)
+nadel_3_fern_kranz_12 = kranz(6, Z3[12] + 0.025 + 0.03 * L3[12], L3[12], 0.412, 7.77, 453)
+
+# ---------- Stümpfe ----------
+def wurzel(w, l, r, h) = tube([(0.10 * cos(w), 0.10 * sin(w), h), (0.26 * cos(w), 0.26 * sin(w), h * 0.45), (l * 0.8 * cos(w + 0.12), l * 0.8 * sin(w + 0.12), 0.03), (l * 1.15 * cos(w + 0.2), l * 1.15 * sin(w + 0.2), -0.10)], r=r)
+def borke(m, s) = m | remesh(voxel_size=0.016) | scale(1, 1, 0.22) | deform("noise", amount=0.022, scale=9, octaves=3, seed=s) | scale(1, 1, 1 / 0.22) | remesh(voxel_size=0.017)
+# abgesägter Stumpf mit Wurzelanlauf
+stumpf_1 = cone(0.36, 0.27, 0.75, segs=28, z0=-0.2) | smooth_add(union([wurzel(0.3, 0.55, 0.085, 0.24), wurzel(1.5, 0.48, 0.07, 0.2)]), 0.08) | smooth_add(union([wurzel(2.6, 0.58, 0.09, 0.26), wurzel(3.9, 0.5, 0.075, 0.2)]), 0.08) | smooth_add(wurzel(5.1, 0.6, 0.085, 0.24), 0.08)
+  | borke(601) | bisect(normal=(0.10,-0.16,1), offset=0.46) | bisect(normal=(0,0,-1), offset=0.12) | rinde()
+# vom Sturm gebrochener Stamm mit Splittern
+stumpf_2 = cone(0.30, 0.20, 1.2, segs=28, z0=-0.2) | smooth_add(union([wurzel(0.9, 0.5, 0.08, 0.26), wurzel(2.9, 0.52, 0.075, 0.22)]), 0.08) | smooth_add(union([wurzel(4.2, 0.55, 0.085, 0.28), wurzel(5.6, 0.45, 0.07, 0.2)]), 0.08)
+  | cut(union([box(0.6, 0.6, 0.6) | rot(38, 12, 0) | move(0.08, -0.25, 1.08), box(0.5, 0.5, 0.7) | rot(-24, 30, 20) | move(-0.26, 0.16, 1.12)]))
+  | add(union([cone(0.055, 0.0, 0.42, segs=6, z0=0.72) | move(0.09, 0.10, 0), cone(0.05, 0.0, 0.34, segs=6, z0=0.6) | move(-0.10, -0.03, 0), cone(0.045, 0.0, 0.3, segs=6, z0=0.62) | move(0.03, 0.02, 0)]))
+  | borke(611) | bisect(normal=(0,0,-1), offset=0.12) | rinde()
