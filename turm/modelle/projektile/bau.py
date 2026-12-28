@@ -90,7 +90,7 @@ MAT = {
         leder=m('leder_nachtblau', (0.040, 0.060, 0.115), 0.55, beidseitig=True),
         leder2=m('leder_goldkante', (0.80, 0.56, 0.22), 0.35, 0.9, beidseitig=True),
         zwirn=m('zwirn_gold', (0.90, 0.66, 0.28), 0.4, 0.9), wicklung=m('bronzedraht', (0.72, 0.44, 0.19), 0.32, 1.0),
-        rune=m('rune', (0.42, 0.85, 1.0), 0.4, 0.0, (0.30, 0.78, 1.0))),
+        rune=m('rune', (0.06, 0.20, 0.28), 0.4, 0.0, (0.13, 0.62, 1.0))),
     'elb1': dict(
         birke=m('birke_hell', (0.90, 0.83, 0.69), 0.42), silber=m('silber', (0.82, 0.86, 0.88), 0.24, 0.95),
         faden=m('faden_laubgruen', (0.13, 0.26, 0.11), 0.6), kiel=m('federkiel', (0.93, 0.92, 0.86), 0.4),
