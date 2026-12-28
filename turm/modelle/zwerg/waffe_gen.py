@@ -353,7 +353,7 @@ def fasern(n, seed, laenge=(0.045, 0.115)):
                 a, b, c, d = [fr(0.5 + 0.5 * _h(int(z0 * 1e4) + 700, bahn + 20 * (s + 1), seed, 91 + k)) for k in range(4)]; frei = {0.0500: 0.040, 0.1500: 0.028, 0.0900: 0.044, 0.1350: 0.044}.get(z0, 0.050); l = frei * misch(0.62, 0.98, a)
                 if a + 0.6 * b < 0.42: continue
                 plan.append((s, bahn, z0 + (frei - l) * b, l, c, d))
-    for i, (s, bahn, z0, l, c, d) in enumerate(plan):
+    for i, (s, bahn, z0, l, c, d) in enumerate(plan[::2] if STUFE == 3 else plan):
         w = 0.00017 + 0.00018 * d; m = max(3, round(l / 0.024)); Pk = []; Fl = []                   # dreikantige Spindel: außen flach, die dritte Kante liegt im Holz
         for k in range(m + 1):
             z = z0 + l * k / m; uu, oo = unten(z) + 0.55 * r_un(z), oben(z) - 0.7 * r_ob(z) - 0.002 - 0.0022 * weichstufe((z + 0.075) / 0.023); y = misch(uu, oo, (bahn + 0.5 + 0.5 * (c - 0.5)) / bahnen) + 0.0005 * sin(9 * k / m + i); e = w * (0.15 + 0.85 * sin(pi * k / m)); g = st_rau(s, y, z)
@@ -370,6 +370,33 @@ def fasern(n, seed, laenge=(0.045, 0.115)):
 
 
 _RAU = [0.0]
+def saeule_um(z, a, s, plus=0.0):
+    """Punkt und Normale auf dem Umfang der Säule: a = 0 unten Mitte … 1 oben Mitte"""
+    q = saeule_quer(z, plus)[:20]; L = [0.0]
+    for (x0, y0), (x1, y1) in zip(q, q[1:]): L.append(L[-1] + math.hypot(x1 - x0, y1 - y0))
+    w = a * L[-1]; i = max(k for k in range(len(q) - 1) if L[k] <= w); t = (w - L[i]) / (L[i + 1] - L[i]); (x0, y0), (x1, y1) = q[i], q[i + 1]; n = norm((y1 - y0, -(x1 - x0), 0))
+    return (s * misch(x0, x1, t), misch(y0, y1, t), z), (s * n[0], n[1], 0)
+
+
+def spiegel(seed):
+    """helle Spiegel und Jahrringstreifen der Mooreiche: schmale Spindeln rundum, auch auf der Oberseite; frei bleiben Beschläge und Schrift"""
+    out = []; k = 0
+    for s in (1, -1):
+        for z0, z1, B in ((-0.206, -0.083, (0.21, 0.28, 0.36, 0.44, 0.52, 0.60, 0.68, 0.76, 0.84, 0.92)), (-0.078, -0.020, (0.62, 0.70, 0.78, 0.86, 0.94)), (0.026, 0.168, (0.17, 0.24, 0.80, 0.87, 0.94)), (-0.276, -0.222, (0.07, 0.20, 0.34, 0.65, 0.80, 0.93))):
+            for a0 in B:
+                k += 1; a, b, c, d = [fr(0.5 + 0.5 * _h(k, i, seed, 57)) for i in range(4)]; l = (z1 - z0) * misch(0.50, 0.96, a); za = z0 + (z1 - z0 - l) * b; m = max(3, round(l / 0.028)); w = 0.0030 + 0.0045 * d; Pk = []; Fl = []
+                for i in range(m + 1):
+                    z = za + l * i / m; e = w * (0.15 + 0.85 * sin(pi * i / m)); u = a0 + 0.018 * (c - 0.5) + 0.010 * sin(5 * i / m + k)
+                    for da, h in ((0, 0.00006),) if i in (0, m) else ((e, 0.00012), (-e, 0.00012), (0, -0.00022)): p, nn = saeule_um(z, u + da, s); Pk.append(add(p, mul(nn, st_rau(s, p[1], z) + h)))
+                ring = lambda i: [0] * 3 if i == 0 else [3 * m - 2] * 3 if i == m else [3 * i - 2, 3 * i - 1, 3 * i]
+                for i in range(m):
+                    A, B_ = ring(i), ring(i + 1)
+                    for q in range(3):
+                        t = [A[q], B_[q], B_[(q + 1) % 3], A[(q + 1) % 3]]; t = [x for n_, x in enumerate(t) if x != t[n_ - 1]]; t = t if s > 0 else t[::-1]; Fl += [t] if len(t) == 3 else [t[:3], [t[0], t[2], t[3]]]
+                out.append(netz(Pk, Fl))
+    return ['_spiegel = [%s] | spiegel()' % ',\n  '.join(out)]
+
+
 def st_rau(s, y, z):
     x = s * breit(z); return _RAU[0] * (noise(x * 90, y * 90, z * 22, 3) * 0.7 + noise(x * 210, y * 210, z * 40, 5) * 0.3)
 
@@ -444,12 +471,12 @@ def profil_d(v): return 1.10 * (1 - min(1, abs(v)) ** 3.4) ** 0.55              
 
 
 def buegel(st):
-    L = []; rau = st['hammer']; bis = {1: 99, 2: 0.0070, 3: 0.0070}[st['nr']]
+    L = []; rau = st['hammer']; bis = 99 if st['nr'] == 1 else 0.0140                       # so weit steckt der Bügel hinter der Kerbe in der Tülle
     v = [-1.0, -0.985, -0.90, -0.66, -0.24, 0.24, 0.66, 0.90, 0.985]                               # Stützstellen über die Höhe, vorn gewölbt, hinten flacher
     q = [(profil_d(b), b) for b in v] + [(-0.94 * profil_d(b), b) for b in [1.0, 0.985, 0.90, 0.66, 0.24, -0.24, -0.66, -0.90, -0.985]]
     q = [(0.0, -1.0)] + q[1:9] + [(0.0, 1.0)] + q[10:]
     for s, vz in (('l', 1), ('r', -1)):
-        R = []; S = []; lk = 0.0
+        R = []; S = []; lk = 0.0; i0 = None
         for i, (x, y, z, h, d) in enumerate(BPFAD):
             a0, a1 = BPFAD[max(0, i - 1)], BPFAD[min(len(BPFAD) - 1, i + 1)]; tx, tz = a1[0] - a0[0], a1[2] - a0[2]; w = math.hypot(tx, tz); nx, nz = (-tz / w, tx / w) if i else (0.0, 1.0)
             if x > 0.2901 or lk: lk += math.hypot(x - BPFAD[i - 1][0], z - BPFAD[i - 1][2])
@@ -457,12 +484,13 @@ def buegel(st):
             for a, b in q:
                 w2 = math.atan2(b, a); ra, rb = cos(w2), sin(w2); a2, b2 = misch(a, ra, t), misch(b, rb, t)       # hinter der Kerbe wird das Profil oval
                 aa = a2 * (d + am * noise(x * 62, b * 1.6 + 5, a * 1.5 + vz * 3, 11)); ring.append((vz * (x + nx * aa), y + b2 * (h + am * 0.7 * noise(x * 75, a * 2, vz * 3, 9)), z + nz * aa))
+            if lk > 0.0034 and st['nr'] > 1: m = (vz * x, y, z); ring = [add(m, mul(sub(p, m), 0.88)) for p in ring]          # in der Tülle etwas schlanker, damit nichts durchsticht
             if lk < bis: R.append(ring)
-            if lk >= bis - 0.0030 and st['nr'] > 1: S.append([(vz * (x + nx * d * a), y + h * b, z + nz * d * a) for a, b in kreis(1, 12)])
+            if lk > 0.0034 and st['nr'] > 1: i0 = i0 or i; S.append([(vz * (x + nx * d * a), y + h * b, z + nz * d * a) for a, b in kreis(1, 12)])
         t = [(ringnetz(R), 'buegelmat')]
         if S:                                                                                      # Spitze aus Bronze oder Gold mit Wulst am Ansatz
-            t.append((ringnetz(S), 'zier')); i0 = next(i for i, p in enumerate(BPFAD) if p[0] > 0.2901) + 2; x, y, z, h, d = BPFAD[i0]; a0, a1 = BPFAD[i0 - 1], BPFAD[i0 + 1]; tt = norm((a1[0] - a0[0], 0, a1[2] - a0[2])); nn = (-tt[2], 0, tt[0]); W = []
-            for o, k in ((-0.0026, 0.0), (-0.0018, 0.0014), (0, 0.0020), (0.0018, 0.0014), (0.0026, 0.0)):
+            t.append((ringnetz(S), 'zier')); x, y, z, h, d = BPFAD[i0]; a0, a1 = BPFAD[i0 - 1], BPFAD[i0 + 1]; tt = norm((a1[0] - a0[0], 0, a1[2] - a0[2])); nn = (-tt[2], 0, tt[0]); W = []
+            for o, k in ((-0.0004, -0.0003), (-0.0002, 0.0013), (0.0014, 0.0021), (0.0032, 0.0014), (0.0042, -0.0002)):
                 W.append([(vz * (x + tt[0] * o + nn[0] * a), y + b, z + tt[2] * o + nn[2] * a) for a, b in [((d + k) * cos(w), (h + k) * sin(w)) for w in [2 * pi * j / 14 for j in range(14)]]])
             t.append((ringnetz(W), 'zier'))
         # Sehnenöhr: zwei Windungen um die Kerbe und ein Knoten auf der Sehnenseite
@@ -514,7 +542,7 @@ def bindung(st, r=0.0017, n=7):
             u0, u1 = ob[j], un[j]; yo, yu = y0 + h + r * 0.95, y0 - h - r * 0.95
             eck = [(s * xc[u0[0]], LOCH_Y + (3 - u0[1]) * ab, 0.2220), (s * xc[u0[0]], LOCH_Y + (3 - u0[1]) * ab, 0.2350), (s * xj, yo, zb - d - 0.0004), (s * xj, yo, zb + d - 0.0004), (s * xj, STEIG_Y + 0.0046, steg), (s * xj, STEIG_Y - 0.0046, steg)]
             eck += [(s * xj, yu, zb + d - 0.0004), (s * xj, yu, zb - d - 0.0004), (s * xc[u1[0]], LOCH_Y + (3 - u1[1]) * ab, 0.2350), (s * xc[u1[0]], LOCH_Y + (3 - u1[1]) * ab, 0.2220)]
-            p = [(s * 0.0090, *tasche(u0)[0][1:])] + tasche(u0) + gerundet(eck, 0.0042, 1)[1:-1] + tasche(u1)[::-1] + [(s * 0.0090, *tasche(u1)[0][1:])]
+            ab_ = 0 if st['nr'] == 1 else 1; p = [(s * 0.0090, *tasche(u0)[0][1:])] + tasche(u0)[ab_:] + gerundet(eck, 0.0042, 1)[1:-1] + tasche(u1)[::-1][:3 - ab_] + [(s * 0.0090, *tasche(u1)[0][1:])]
             T.append(ziehen(p, lambda i: kreis(r * (1 + 0.05 * noise(j * 3.1, i * 1.7, s)), 5, 1.9 * j + s), up=None))
         # Querbund
         ax, ay = (xc[1] - xc[0]) / 2 + r + r2, 3 * ab + r + r2; mx = (xc[0] + xc[1]) / 2
@@ -561,7 +589,7 @@ def klammern(st):
     """Bügeleisen (Stufe 3): zwei breite Klammern um Bügel und Steg, Wangen an der Säule, ein Keil durch das Querloch"""
     T = []; xm = 0.0312; hb = 0.0082
     zr, zf = bz(xm) - buegel_d(xm) * 1.12 - 0.0016, 0.2662 + 0.0040 + 0.0015; yo, yu = by(xm) + buegel_h(xm) + 0.0016, by(xm) - buegel_h(xm) - 0.0016; mz, my, az, ay = (zr + zf) / 2, (yo + yu) / 2, (zf - zr) / 2, (yo - yu) / 2
-    pf = [(mz + a, my + b) for a, b in kasten(az, ay, 0.0045, 4)]; pf = [p for i, p in enumerate(pf) if math.hypot(p[0] - pf[i - 1][0], p[1] - pf[i - 1][1]) > 1e-5]
+    pf = [(mz + a, my + b) for a, b in kasten(az, ay, 0.0045, 3)]; pf = [p for i, p in enumerate(pf) if math.hypot(p[0] - pf[i - 1][0], p[1] - pf[i - 1][1]) > 1e-5]
     for s in (1, -1):
         for o, b, d in ((0, hb, 0.0015), (0.0066, 0.0013, 0.0027), (-0.0066, 0.0013, 0.0027)):       # Band und zwei Randwülste
             T.append('%s | %s()' % (ziehen([(s * (xm + o), y, z) for z, y in pf], lambda i: oval(b, d, 6, 0.8) if o else kasten(b, d, 0.0006, 1), up=lambda i: norm((0, (pf[i][1] - my) / ay, (pf[i][0] - mz) / az)), zu=True), 'zier'))
@@ -587,13 +615,14 @@ RUNE_BOLZEN = r'\1, color=(0.06, 0.20, 0.28), roughness=0.4, emissive=(0.13, 0.6
 
 def bolzen(stufe):
     import bau
+    if not hasattr(bau, '_federn_wie_im_flug'): bau._federn_wie_im_flug = bau.lederfedern; bau.lederfedern = lambda stufe, nah, r, z0, z1, h: bau._federn_wie_im_flug(stufe, nah, r, z0 + (0.0037 if stufe == 3 else 0), z1, h - (0.0010 if stufe == 3 else 0))
     t = bau.bolzen_zwerg3(True) if stufe == 3 else bau.bolzen_zwerg1(True)
     t = t.replace('cut(box(0.0042, 0.03, 0.0064, at=(0, 0, 0)))', 'cut(box(0.03, 0.0046, 0.0064, at=(0, 0, 0)))')              # Kerbe waagerecht: hier liegt die Sehne
     t = re.sub(r'(def rune\(m\) = mat\(m, "rune"), .*\)', RUNE_BOLZEN, t)                                        # Runen des Bolzens im gleichen Eisblau wie an der Armbrust
     teile = [n for n in ('schaft', 'federn', 'spitze', 'runen') if re.search(r'^%s = ' % n, t, re.M)]
     for n in teile: t = re.sub(r'^%s = ' % n, '_b_%s = ' % n, t, flags=re.M)
     L = ['# ---------------------------------------------------------------- Bolzen (Nahfassung aus ../projektile/bau.py)', t.strip()]
-    L.append('pfeil = [%s] | pivot((0, 0, 0))' % ', '.join('_b_' + n for n in teile if n != 'runen'))
+    L.append('pfeil = [%s] | pivot((0, 0, 0))' % ', '.join('_b_' + n + (' | rot(0, 5, 0)' if n == 'federn' and stufe == 3 else '') for n in teile if n != 'runen'))        # Federn 5° gedreht: sie stehen schräg, so liegen beide unteren gleich hoch
     if 'runen' in teile: L.append('pfeil_runen = _b_runen | pivot((0, 0, 0))')
     return L
 
@@ -656,7 +685,7 @@ def tasche(st):
     for v0 in (-0.026, 0.026):
         ip = lambda o, w: add(M, add(add(mul(O, o), mul(V, v0)), mul(A, w)))
         pf = rund([ip(-0.0205, -0.022), ip(-0.0222, 0.004), ip(-0.0245, 0.030), ip(-0.0265, 0.052), ip(-0.0305, 0.0605), ip(-0.0350, 0.0535), ip(-0.0358, 0.030), ip(-0.0345, 0.006)], 2)
-        sl.append(ziehen(pf, lambda i: kasten(0.0012, 0.0110, 0.0006), up=V))
+        sl.append(ziehen(pf, lambda i: kasten(0.0012, 0.0110, 0.0006) if stufe == 1 else kasten(0.0012, 0.0110, 0, 0), up=V))
     X += [x + ' | leder2()' for x in sl]
     # Bolzen in der Tasche: Spitzen oben, nur der sichtbare Teil
     bo = []; bl = []
@@ -666,7 +695,7 @@ def tasche(st):
         a1 = norm(cross(d, V)); a2 = cross(d, a1); at = lambda l, x, y, sp_p=sp_p, d=d, a1=a1, a2=a2: add(sp_p, add(mul(d, l), add(mul(a1, x), mul(a2, y)))); dr = i * 1.1
         ring = lambda l, r, k=8: [at(l, *q) for q in kreis(r, k, dr)]
         bo.append((ringnetz([ring(-0.180, 0.0072), ring(-0.0955, 0.0074)]), 'bolzenholz'))
-        bo.append((ringnetz([ring(-0.0950, 0.0092, 9), ring(-0.0900, 0.0085, 9), ring(-0.0740, 0.0080, 9), ring(-0.0722, 0.0091, 9), ring(-0.0620, 0.0074, 9)]), 'eisen'))
+        bo.append((ringnetz([ring(-0.0950, 0.0092, 9), ring(-0.0900, 0.0085, 9), ring(-0.0740, 0.0080, 9), ring(-0.0722, 0.0091, 9), ring(-0.0620, 0.0074, 9)]), 'tuelle'))
         vk = lambda l, h: [at(l, x, y) for c in range(4) for s in (-1, 1) for x, y in [(cos(dr + c * pi / 2) * h * 0.9 - s * sin(dr + c * pi / 2) * h * 0.1, sin(dr + c * pi / 2) * h * 0.9 + s * cos(dr + c * pi / 2) * h * 0.1)]]
         bl.append(ringnetz([vk(-0.0619, 0.0078), vk(-0.0565, 0.0118), vk(-0.0520, 0.0128), vk(-0.0260, 0.0066), vk(-0.0040, 0.00115), vk(0, 0.0003)]))
     X += ['%s | %s()' % x for x in bo] + [x + ' | stahl()' for x in bl]
@@ -727,21 +756,21 @@ STUFEN = {
         mat('eisen', 'eisen_geschmiedet', (0.56, 0.545, 0.53), 0.50, 0.72), mat('gravur', 'gravur_dunkel', (0.055, 0.050, 0.048), 0.8, 0.3), mat('buegelmat', 'eisen_buegel', (0.52, 0.51, 0.505), 0.46, 0.78), mat('abzugmat', 'eisen_abzug', (0.52, 0.505, 0.49), 0.42, 0.80), mat('steigmat', 'eisen_steigbuegel', (0.56, 0.545, 0.53), 0.46, 0.74), mat('zier', 'eisen_geschmiedet', (0.56, 0.545, 0.53), 0.50, 0.72),
         mat('nussmat', 'geweih', (0.86, 0.77, 0.59), 0.42), mat('auflagemat', 'horn', (0.70, 0.60, 0.43), 0.36), mat('schnur', 'schnur_hanf', (0.66, 0.53, 0.34), 0.9), mat('sehnemat', 'sehne_hanf', (0.72, 0.64, 0.46), 0.75),
         mat('leder', 'leder_tasche', (0.50, 0.300, 0.165), 0.68), mat('leder2', 'leder_dunkel', (0.215, 0.115, 0.064), 0.64), mat('zwirn', 'zwirn', (0.70, 0.60, 0.42), 0.85), mat('bolzenholz', 'eiche_dunkel', (0.235, 0.135, 0.070), 0.55),
-        mat('stahl', 'stahl_kantig', (0.50, 0.51, 0.54), 0.32, 0.92), mat('stielholz', 'holz_stiel', (0.62, 0.45, 0.28), 0.6)]),
+        mat('stahl', 'stahl_kantig', (0.50, 0.51, 0.54), 0.32, 0.92), mat('tuelle', 'eisen_dunkel', (0.20, 0.20, 0.21), 0.45, 0.85), mat('stielholz', 'holz_stiel', (0.62, 0.45, 0.28), 0.6)]),
     2: dict(nr=2, titel='Klingenwacht', rau=0.00016, hammer=0.00016, taschenzeichen='<schild>', mats=[
         mat('holz', 'holz_nussbaum', (0.300, 0.202, 0.128), 0.40), mat('innen', 'holz_innen', (0.085, 0.048, 0.030), 0.85), mat('pore', 'holz_pore', (0.070, 0.044, 0.028), 0.65),
         mat('eisen', 'stahl_dunkel', (0.46, 0.47, 0.49), 0.38, 0.88), mat('gravur', 'gravur_dunkel', (0.060, 0.038, 0.024), 0.8, 0.3), mat('buegelmat', 'buegel_stahl', (0.74, 0.76, 0.79), 0.27, 0.93), mat('abzugmat', 'stahl_abzug', (0.70, 0.71, 0.74), 0.30, 0.92),
         mat('steigmat', 'stahl_steigbuegel', (0.70, 0.71, 0.74), 0.32, 0.92), mat('zier', 'bronze', (0.82, 0.565, 0.300), 0.32, 0.96), mat('rune', 'bronze_einlage', (1.0, 0.77, 0.46), 0.36, 0.80),
         mat('nussmat', 'geweih', (0.90, 0.82, 0.66), 0.36), mat('auflagemat', 'horn', (0.16, 0.115, 0.085), 0.30), mat('schnur', 'schnur_rot', (0.38, 0.060, 0.055), 0.72), mat('sehnemat', 'sehne_hanf', (0.74, 0.66, 0.50), 0.7),
         mat('leder', 'leder_tasche', (0.360, 0.125, 0.090), 0.56), mat('leder2', 'leder_dunkel', (0.130, 0.072, 0.050), 0.60), mat('zwirn', 'zwirn', (0.74, 0.62, 0.42), 0.8), mat('bolzenholz', 'eiche_dunkel', (0.235, 0.135, 0.070), 0.55),
-        mat('stahl', 'stahl_poliert', (0.78, 0.79, 0.81), 0.22, 0.95), mat('stielholz', 'holz_stiel', (0.290, 0.200, 0.130), 0.5)]),
+        mat('stahl', 'stahl_poliert', (0.78, 0.79, 0.81), 0.22, 0.95), mat('schliff', 'stahl_schliff', (0.93, 0.94, 0.95), 0.28, 0.75), mat('tuelle', 'eisen_dunkel', (0.20, 0.20, 0.21), 0.45, 0.85), mat('stielholz', 'holz_stiel', (0.290, 0.200, 0.130), 0.5)]),
     3: dict(nr=3, titel='Runenmeister', rau=0.00010, hammer=0.00008, taschenzeichen='<funke>', mats=[
-        mat('holz', 'holz_mooreiche', (0.115, 0.092, 0.080), 0.34), mat('innen', 'holz_innen', (0.022, 0.018, 0.016), 0.8), mat('pore', 'holz_pore', (0.016, 0.013, 0.012), 0.6),
+        mat('holz', 'holz_mooreiche', (0.280, 0.231, 0.200), 0.42), mat('innen', 'holz_innen', (0.045, 0.036, 0.030), 0.8), mat('pore', 'holz_pore', (0.055, 0.042, 0.034), 0.65), mat('spiegel', 'holz_spiegel', (0.385, 0.320, 0.265), 0.45),
         mat('eisen', 'stahl_geblaeut', (0.24, 0.30, 0.42), 0.28, 0.92), mat('gravur', 'gravur_dunkel', (0.045, 0.030, 0.016), 0.8, 0.3), mat('buegelmat', 'buegel_geblaeut', (0.165, 0.230, 0.370), 0.24, 0.92), mat('abzugmat', 'gold_abzug', (1.0, 0.76, 0.33), 0.26, 1.0),
         mat('steigmat', 'gold_steigbuegel', (1.0, 0.76, 0.33), 0.27, 1.0), mat('zier', 'gold', (1.0, 0.76, 0.33), 0.24, 1.0), mat('rune', 'rune', (0.06, 0.20, 0.28), 0.4, 0.0, (0.13, 0.62, 1.0)),
         mat('nussmat', 'geweih', (0.93, 0.88, 0.76), 0.30), mat('auflagemat', 'horn', (0.88, 0.82, 0.68), 0.30), mat('schnur', 'schnur_dunkel', (0.10, 0.10, 0.12), 0.7), mat('sehnemat', 'sehne_hell', (0.80, 0.80, 0.76), 0.6),
         mat('leder', 'leder_tasche', (0.120, 0.130, 0.165), 0.46), mat('leder2', 'leder_dunkel', (0.060, 0.062, 0.076), 0.50), mat('zwirn', 'zwirn', (0.9, 0.7, 0.34), 0.5), mat('bolzenholz', 'eiche_dunkel', (0.10, 0.080, 0.068), 0.45),
-        mat('stahl', 'stahl_klinge', (0.60, 0.66, 0.76), 0.20, 0.95), mat('stielholz', 'holz_stiel', (0.12, 0.10, 0.09), 0.5)]),
+        mat('stahl', 'stahl_klinge', (0.60, 0.66, 0.76), 0.20, 0.95), mat('tuelle', 'stahl_geblaeut', (0.24, 0.30, 0.42), 0.28, 0.92), mat('stielholz', 'holz_stiel', (0.12, 0.10, 0.09), 0.5)]),
 }
 
 G = json.load(open(os.path.join(HIER, 'gelenke.json')))
@@ -794,15 +823,17 @@ def axt(st):
     zs = [-0.3560, -0.354, -0.348, -0.338, -0.326] + [-0.312 + 0.0420 * i for i in range(8)] + [0.0290, 0.0300]
     X.append('%s | stielholz()' % ringnetz([[q(sw(z) + hu(z) * a * k, ht(z) * b * k, z) for a, b in kreis(1, 14)] for z in zs for k in [0.8 if z in (zs[0], zs[-1]) else 1.0]]))
     # Blatt: Ringe vom Nacken (−) zur Schneide (+), unten der Bart
-    ob = kurve([(-0.034, 0.0150), (-0.020, 0.0190), (0.018, 0.0190), (0.034, 0.0160), (0.070, 0.0230), (0.098, 0.0400), (0.106, 0.0440)]); un = kurve([(-0.034, -0.0150), (-0.020, -0.0200), (0.018, -0.0210), (0.032, -0.0230), (0.050, -0.0440), (0.075, -0.0690), (0.098, -0.0800), (0.106, -0.0810)]); di = kurve([(-0.034, 0.0100), (-0.020, 0.0150), (0.012, 0.0150), (0.026, 0.0085), (0.050, 0.0050), (0.085, 0.0032), (0.099, 0.0020), (0.106, 0.0004)])
-    V = [-1, -0.86, -0.55, -0.18, 0.18, 0.55, 0.86, 1]; us = [-0.0345, -0.0325, -0.026, -0.016, -0.004, 0.008, 0.018, 0.026, 0.034, 0.044, 0.056, 0.068, 0.080, 0.090, 0.0965, 0.0995, 0.1035, 0.106]; R = []
-    for u in us:
-        o, n_ = ob(u), un(u); k = max(0, (u - 0.03) / 0.076); ring = []
+    ob = kurve([(-0.034, 0.0150), (-0.020, 0.0190), (0.018, 0.0190), (0.034, 0.0160), (0.070, 0.0230), (0.098, 0.0400), (0.106, 0.0440)]); un = kurve([(-0.034, -0.0150), (-0.020, -0.0200), (0.018, -0.0210), (0.032, -0.0230), (0.050, -0.0440), (0.075, -0.0690), (0.098, -0.0800), (0.106, -0.0810)]); di = kurve([(-0.034, 0.0100), (-0.020, 0.0150), (0.012, 0.0150), (0.026, 0.0085), (0.050, 0.0050), (0.081, 0.0034), (0.0955, 0.0026)])
+    V = [-1, -0.95, -0.84, -0.70, -0.54, -0.36, -0.18, 0, 0.18, 0.36, 0.54, 0.70, 0.84, 0.95, 1]; FA = 0.0955                          # ab FA beginnt der Schliff
+    def ring(u, dicke):
+        o, n_ = ob(u), un(u); k = max(0, (u - 0.03) / 0.076); R = []
         for s in (1, -1):
             for v in (V if s > 0 else V[::-1]):
-                w = misch(n_, o, (v + 1) / 2); rd = 1.0 if u > 0.0965 else (0.30 if abs(v) == 1 else 0.86 if abs(v) > 0.8 else 1.0); t = di(u) * rd * (1 + (0.05 * noise(u * 130, v * 4, s * 3, 81) if u < 0.095 else 0)); ring.append(q(u - k * 0.0130 * (v * 1.05) ** 2 * (1 if v > 0 else 0.8), s * t, w))
-        R.append(ring)
-    X.append('%s | stahl()' % ringnetz(R))
+                rd = 0.30 + 0.70 * (1 - abs(v) ** 6) if u < FA else 1.0; t = dicke * rd * (1 + (0.05 * noise(u * 130, v * 4, s * 3, 81) if u < 0.09 else 0)); R.append(q(u - k * 0.0135 * (v * 1.05) ** 2 * (1 if v > 0 else 0.85), s * t, misch(n_, o, (v + 1) / 2)))
+        return R
+    us = [-0.0345, -0.0320, -0.025, -0.012, 0.006, 0.018, 0.026, 0.034, 0.044, 0.056, 0.068, 0.081, FA - 0.0002]
+    X.append('%s | stahl()' % ringnetz([ring(u, di(u)) for u in us]))
+    X.append('%s | schliff()' % ringnetz([ring(u, d) for u, d in ((FA - 0.0004, 0.00242), (FA, 0.00242), (0.1056, 0.00036), (0.1062, 0.00008))]))
     # Bronze: Zwinge oben und unten, Einlage auf dem Blatt, Knauf
     for z0, z1, d in ((0.0205, 0.0262, 0.0014), (-0.0330, -0.0215, 0.0016), (-0.3560, -0.3400, 0.0015)):
         X.append('%s | zier()' % ringnetz([[q(sw(z) + (hu(z) + e) * a, (ht(z) + e) * b, z) for z, e in ((z0, -0.0004), (z0 + 0.0008, d), (z1 - 0.0008, d), (z1, -0.0004))] for a, b in kreis(1, 16)], zu=True))
@@ -810,12 +841,12 @@ def axt(st):
     for s in (1, -1):
         p, b = runen.zeile('<amboss>', 0.0300, staerke=0.19); flaeche = lambda u, v: (q(0.0690 + u - b / 2 if s > 0 else 0.0690 - u + b / 2, s * (di(0.0690 + (u - b / 2) * s) * 1.0), -0.0170 + v), mul(C, s)); X += ['%s | rune()' % x for x in einlage(p, flaeche, 0.0005, 0.0012)]
     # Lederwicklung am Griff und Halteschlaufe
-    n, gang, z0 = 10, 0.0118, -0.300; wq = [(z0 + gang * k / n, 2 * pi * k / n) for k in range(6 * n + 1)]
+    n, gang, z0 = 9, 0.0118, -0.300; wq = [(z0 + gang * k / n, 2 * pi * k / n) for k in range(6 * n + 1)]
     X.append('%s | leder2()' % ziehen([q(sw(z) + (hu(z) + 0.0013) * cos(a), (ht(z) + 0.0013) * sin(a), z) for z, a in wq], lambda i: [(-0.0055, -0.0012), (0.0055, -0.0012), (0.0048, 0.0012), (-0.0048, 0.0012)], up=lambda i: norm(sub(q(cos(wq[i][1]) / hu(wq[i][0]), sin(wq[i][1]) / ht(wq[i][0]), 0), q(0, 0, 0)))))
     zl = -0.0480; pf = [q(sw(zl) + (hu(zl) + 0.0022) * a, (ht(zl) + 0.0022) * b, zl) for a, b in kreis(1, 16)]; X.append('%s | leder2()' % ziehen(pf, lambda i: kasten(0.0100, 0.0014, 0.0006, 1), up=lambda i: norm(sub(pf[i], q(sw(zl), 0, zl))), zu=True))
     # Lasche von der Schlaufe über den Gürtel: ausgerichtet am Gürtel (AXT['gurt']), nicht am Blatt
     Vb = AXT['gurt']; Vb = norm(sub(Vb, mul(A, dot(Vb, A)))); nb = cross(A, Vb); nb = nb if nb[0] < 0 else mul(nb, -1); g = lambda t, w: add(q(sw(zl), 0, w), mul(nb, t))
-    X.append('%s | leder2()' % ziehen(rund([g(0.0158, zl - 0.008), g(0.0172, zl + 0.008), g(0.0252, zl + 0.023), g(0.0258, zl + 0.046), g(0.0264, zl + 0.070), g(0.0309, zl + 0.0785), g(0.0354, zl + 0.070), g(0.0360, zl + 0.046), g(0.0352, zl + 0.024)], 2), lambda i: kasten(0.0012, 0.0110, 0.0006), up=Vb))
+    X.append('%s | leder2()' % ziehen(rund([g(0.0158, zl - 0.008), g(0.0172, zl + 0.008), g(0.0252, zl + 0.023), g(0.0258, zl + 0.046), g(0.0264, zl + 0.070), g(0.0309, zl + 0.0785), g(0.0354, zl + 0.070), g(0.0360, zl + 0.046), g(0.0352, zl + 0.024)], 2), lambda i: kasten(0.0012, 0.0110, 0, 0), up=Vb))
     return ['# ---------------------------------------------------------------- Axt'] + teile_zeilen('becken_anhaenger_axt', X, G['becken'], winkel=36)
 
 
@@ -832,6 +863,7 @@ def skript(nr):
     L += (['_brand = [%s]' % ',\n  '.join(brandzeichen(st))] if nr == 1 else []) + fasern({1: 46, 2: 40, 3: 12}[nr], 5)
     L.append('armbrust = _s1' + (' | cut(_brand)' if nr == 1 else '') + ' | %s | smooth(34) | pivot((0, 0, 0))' % WELT)
     L.append('armbrust__pore = _fasern | %s | pivot((0, 0, 0))' % WELT)                              # wird nach dem Export mit armbrust zu einem Teil verbunden
+    if nr == 3: L += spiegel(7) + ['armbrust__spiegel = _spiegel | %s | pivot((0, 0, 0))' % WELT]
     L += ['# ---------------------------------------------------------------- Nuss, Abzug, Bügel'] + nuss(st) + abzug(st) + buegel(st)
     L += ['# ---------------------------------------------------------------- Beschlag']
     Z, D, BR = schmuck(st)
@@ -885,11 +917,14 @@ def regeln_fuer(nr):
         if m in ('holz_esche', 'holz_nussbaum', 'holz_mooreiche'):
             t = holz(P, K); z, y = P[:, 2], P[:, 1]
             if nr == 2: t = 0.70 + 1.75 * (t - 0.58) + 0.12 * rn(P, (26, 26, 5), 45, 2)
-            if nr == 3: t = 0.22 + 0.80 * t
+            if nr == 3:                                                                          # Mooreiche: dunkler Grund, Jahrringe und Streifen heller
+                x = P[:, 0]; r_ = np.hypot(x + 0.05, y + 0.115) + 0.0040 * rn(P, (9, 9, 3.2), 1) + 0.0012 * rn(P, (40, 40, 9), 2); ph = r_ / 0.0075; ph -= np.floor(ph)
+                t = 0.36 + 0.26 * weich(0.30, 0.55, ph) * weich(1.0, 0.80, ph) + 0.17 * rn(P, (210, 210, 7), 3) + 0.10 * rn(P, (420, 420, 16), 4) + 0.08 * rn(P, (22, 22, 6), 6, 2) + 0.55 * np.clip(K - 0.05, 0, 0.35)
             t = t * (1 - 0.24 * weich(-0.200, -0.165, z) * weich(-0.055, -0.085, z)) * (1 - 0.18 * weich(0.175, 0.215, z)) * (1 - 0.12 * weich(-0.27, -0.295, z))       # Handschweiß, Schmutz an der Bindung und am Kolben
             t = t * (1 - 0.16 * weich(0.010, 0.0, np.abs(P[:, 0])) * weich(-0.02, 0.02, z) * (y > -0.02))                                                                  # Bolzenrille
             fl = np.hypot(z - 0.120, (y + 0.0305) * 1.15) if nr == 1 else z * 0 + 1; t = t * (1 - 0.34 * weich(0.030, 0.012, fl) * (np.abs(N[:, 0]) > 0.6))                                              # Sengrand um das Zeichen
             return ton(t)
+        if m == 'holz_spiegel': return ton(0.80 + 0.20 * rn(P, (300, 300, 30), 47))
         if m == 'holz_stiel':
             d = S - np.array(q0); u = np.c_[d @ ax, S[:, 1], d @ az]; t = holz(np.c_[u[:, 0], u[:, 1], u[:, 2]], K, (0.03, -0.07)); return ton(t * (1 - 0.22 * weich(-0.12, -0.25, u[:, 2])) * (1 - 0.35 * weich(0.18, 0.215, u[:, 2])))
         if m == 'holz_schnitt': return ton(0.86 + 0.10 * rn(P, (300, 300, 60), 9) + 0.5 * np.clip(K, -0.3, 0.3))
@@ -898,8 +933,9 @@ def regeln_fuer(nr):
         if m in ('buegel_stahl', 'stahl_abzug', 'stahl_steigbuegel', 'stahl_poliert') and nr == 2:
             c = blank(P, K, 0.80 if m != 'stahl_poliert' else 0.74, 1.0)
             if m == 'buegel_stahl': c = c * (1 - 0.30 * weich(0.062, 0.040, np.abs(P[:, 0])))[:, None]
-            if teil == 'becken_anhaenger_axt': M, A, B = [np.array(AXT[k]) for k in ('ort', 'achse', 'blatt')]; B = B - A * (A @ B); B = B / np.linalg.norm(B); u = (S - M) @ B; b = weich(0.084, 0.094, u)[:, None]; c = c * (0.62 + 0.10 * rn(P, (90, 90, 90), 46))[:, None] * (1 - b) + b * 0.97
+            if teil == 'becken_anhaenger_axt': c = c * (0.62 + 0.10 * rn(P, (90, 90, 90), 46))[:, None]                 # Blatt dunkler geschmiedet, die Schneide (stahl_schliff) blank
             return c
+        if m == 'stahl_schliff': return np.clip(0.95 + 0.05 * rn(P, (400, 400, 400), 48), 0, 1)[:, None] * np.ones(3)
         if m in ('bronze', 'bronze_einlage'): return bronze(P, K) if m == 'bronze' else np.full((len(P), 3), 0.96)
         if m in ('gold', 'gold_abzug', 'gold_steigbuegel'): return gold(P, K)
         if m in ('stahl_geblaeut', 'buegel_geblaeut', 'stahl_steigbuegel'): return blau(P, K)
