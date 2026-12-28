@@ -667,7 +667,7 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
   const leuchtet = namen.some(n => LEUCHTET.test(n)), eimer = {}, bereiche = {}, ab = new V(), pt = new V(), GL = [], acht = new Float64Array(knochen.length);
   for (const name of namen) {
     let k = ketteVon(name), fest = null;
-    if (k && k.block) { const b = box(punkte(name)), c = b.getCenter(new V()); c.y = b.max.y; const grund = alle.becken_tasche && /^becken_tasche/.test(name) ? box(punkte('becken_tasche')) : b; grund.getCenter(c); c.y = grund.max.y - 0.03; fest = G(k.block, c, []).map(x => [...x]); }
+    if (k && k.block) { const b = box(punkte(name)), c = b.getCenter(new V()); c.y = b.max.y; const haupt = /^becken_(tasche|bolzentasche|anhaenger_axt)(?=_|$)/.exec(name)?.[0], grund = haupt && alle[haupt] ? box(punkte(haupt)) : b; grund.getCenter(c); c.y = grund.max.y - 0.03; fest = G(k.block, c, []).map(x => [...x]); }
     const ein = EINZUG.filter(z => alle[z.wenn] && z.teile.test(name)).map(z => ({ ...z, y: z.y.map(y => hoeheFuer(rig, y)) })), weite = !!alle[WEITE.wenn] && WEITE.teile.test(name), von = Object.fromEntries(Object.entries(eimer).map(([c, e]) => [c, e.n]));
     const halb = /^rumpf_(umhang|gugel)$/.test(name) ? halbeStaerke(alle[name].map(x => x.geo)) : 0; if (halb) info.stoffstaerke = +(halb * 2000).toFixed(1);
     for (const { geo, mat } of alle[name]) {
