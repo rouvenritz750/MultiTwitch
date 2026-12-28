@@ -627,12 +627,37 @@ def bolzen(stufe):
     return L
 
 
-# ================================================================== Bolzentasche (Körperkoordinaten, Sculta-Achsen)
-TASCHE = dict(ort=(-0.263, 0.052, 0.662), achse=norm((-0.04, 0.09, 1.0)), aus=(-0.951, 0.309, 0), tief=0.262)
+# ================================================================== Gürtel, an dem Tasche und Axt hängen (Körperkoordinaten, Sculta-Achsen)
+# Mitte des Gürtels Stufe 1 (42 × 5 mm) um die Achse x 0, y −0,035, abgelesen aus kleidung_gen/lagen.json: Winkel° → Halbmesser, Höhe
+GURT = [(8, 0.1984, 0.6980), (12, 0.1974, 0.6985), (16, 0.1970, 0.6990), (20, 0.1956, 0.6994), (24, 0.1932, 0.6999), (28, 0.1912, 0.7003), (32, 0.1906, 0.7007), (36, 0.1900, 0.7011), (90, 0.1590, 0.7040),
+        (140, 0.1888, 0.7015), (144, 0.1888, 0.7011), (148, 0.1909, 0.7007), (152, 0.1931, 0.7003), (156, 0.1944, 0.6999), (160, 0.1955, 0.6994), (164, 0.1975, 0.6990), (168, 0.2002, 0.6985), (172, 0.2024, 0.6980)]
+# So weit liegt der Gürtel weiter außen als in Stufe 1. STUFE 2 UND 3 VORLÄUFIG: nur diese Zahl ändern, dann rücken Tasche und Axt samt Schlaufen mit.
+AUFTRAG = {1: 0.0, 2: 0.014, 3: 0.014}
+G_HALB = 0.0025 + 0.0012 + 0.0007                                                              # Gürtelmitte bis Mitte des Schlaufenleders: halber Gürtel, halbes Leder, Luft
 
 
-def tasche_rahmen():
-    A, O = TASCHE['achse'], TASCHE['aus']; O = norm(sub(O, mul(A, dot(O, A)))); V = cross(A, O); return add(TASCHE['ort'], (0, 0, 0)), A, O, V if V[1] < 0 else mul(V, -1)
+def gurt(winkel, auftrag=0.0):
+    """Gürtelmitte, Richtung nach vorn und Außenseite an einem Winkel"""
+    def p(w):
+        i = max(k for k in range(len(GURT) - 1) if GURT[k][0] <= w); (a, ra, za), (b, rb, zb) = GURT[i], GURT[i + 1]; t = (w - a) / (b - a); q = math.radians(w); R = misch(ra, rb, t) + auftrag; return (R * cos(q), -0.035 + R * sin(q), misch(za, zb, t))
+    a, b = p(winkel - 5), p(winkel + 5); T = norm((b[0] - a[0], b[1] - a[1], 0)); T = T if T[1] < 0 else mul(T, -1); N = (T[1], -T[0], 0); c = p(winkel); return c, T, N if dot(N, (c[0], c[1] + 0.035, 0)) > 0 else mul(N, -1)
+
+
+def schlaufe(anfang, winkel, auftrag, breit, profil, up0):
+    """Lederschlaufe: anfang = Punkte am Teil von unten nach oben, dann außen hoch, über den Gürtel und innen wieder hinab"""
+    c, T, N = gurt(winkel, auftrag); g = lambda n, z: add(c, add(mul(N, n), (0, 0, z))); h = G_HALB
+    pf = rund(list(anfang) + [g(h, -0.012), g(h, 0.013), g(h * 0.86, 0.0215), g(0, 0.0258), g(-h * 0.86, 0.0215), g(-h, 0.013), g(-h, -0.020)], 2); T = T if dot(T, up0) > 0 else mul(T, -1); m = 2 * len(anfang)
+    return ziehen(pf, lambda i: profil, up=lambda i: norm(add(mul(up0, max(0, 1 - i / m)), mul(T, min(1, i / m)))))
+
+
+# ================================================================== Bolzentasche
+# winkel = Stelle am Gürtel, abstand = Gürtelmitte bis Taschenmitte (oben), neigung = unten nach außen (liegt am Schoß an, Platz für den Oberschenkel), kipp = oben nach hinten
+TASCHE = dict(winkel=156.0, abstand=0.0360, hoch=0.667, neigung=8.0, kipp=2.0, tief=0.262)
+
+
+def tasche_rahmen(nr=None):
+    c, T, N = gurt(TASCHE['winkel'], AUFTRAG[nr or STUFE]); tan = lambda g: math.tan(math.radians(g)); A = norm(add((0, 0, 1), add(mul(N, -tan(TASCHE['neigung'])), mul(T, -tan(TASCHE['kipp']))))); O = norm(sub(N, mul(A, dot(N, A)))); V = cross(A, O)
+    M = add(c, mul(N, TASCHE['abstand'])); return (M[0], M[1], TASCHE['hoch']), A, O, V if V[1] < 0 else mul(V, -1)
 
 
 def tasche(st):
@@ -684,14 +709,14 @@ def tasche(st):
     sl = []
     for v0 in (-0.026, 0.026):
         ip = lambda o, w: add(M, add(add(mul(O, o), mul(V, v0)), mul(A, w)))
-        pf = rund([ip(-0.0205, -0.022), ip(-0.0222, 0.004), ip(-0.0245, 0.030), ip(-0.0265, 0.052), ip(-0.0305, 0.0605), ip(-0.0350, 0.0535), ip(-0.0358, 0.030), ip(-0.0345, 0.006)], 2)
-        sl.append(ziehen(pf, lambda i: kasten(0.0012, 0.0110, 0.0006) if stufe == 1 else kasten(0.0012, 0.0110, 0, 0), up=V))
+        c0 = gurt(TASCHE['winkel'], AUFTRAG[stufe])[0]; w0 = TASCHE['winkel'] + math.degrees(v0 / math.hypot(c0[0], c0[1] + 0.035))
+        sl.append(schlaufe([ip(-0.0205, -0.024), ip(-0.0226, -0.002)], w0, AUFTRAG[stufe], 0.0110, kasten(0.0012, 0.0110, 0.0006) if stufe == 1 else kasten(0.0012, 0.0110, 0, 0), V))
     X += [x + ' | leder2()' for x in sl]
     # Bolzen in der Tasche: Spitzen oben, nur der sichtbare Teil
     bo = []; bl = []
     plaetze = [(-0.0290, 0.0085, 0.086), (0.0015, 0.0100, 0.094), (0.0300, 0.0075, 0.083), (-0.0150, -0.0090, 0.091), (0.0155, -0.0085, 0.088)]
-    for i, (v, o, sp) in enumerate(plaetze):
-        d = norm(add(A, add(mul(V, 0.05 * noise(i * 3.7, 1) + v * 1.2), mul(O, 0.05 * noise(i * 5.1, 2) + o * 1.0)))); sp_p = add(M, add(add(mul(V, v), mul(O, o)), mul(A, sp)))
+    for i, (v, o, sp) in enumerate(plaetze):                                                    # Bolzen lehnen am äußeren Rand: Platz für die Hand zwischen Spitzen und Hemd
+        d = norm(add(A, add(mul(V, 0.05 * noise(i * 3.7, 1) + v * 1.2), mul(O, 0.05 * noise(i * 5.1, 2) + o * 0.8 + 0.105)))); sp_p = add(M, add(add(mul(V, v), mul(O, o + 0.0135)), mul(A, sp)))
         a1 = norm(cross(d, V)); a2 = cross(d, a1); at = lambda l, x, y, sp_p=sp_p, d=d, a1=a1, a2=a2: add(sp_p, add(mul(d, l), add(mul(a1, x), mul(a2, y)))); dr = i * 1.1
         ring = lambda l, r, k=8: [at(l, *q) for q in kreis(r, k, dr)]
         bo.append((ringnetz([ring(-0.180, 0.0072), ring(-0.0955, 0.0074)]), 'bolzenholz'))
@@ -705,7 +730,7 @@ def tasche(st):
 
 
 # ================================================================== Spitzhacke auf dem Rücken (Stufe 1)
-HACKE = dict(mitte=(-0.020, 0.150, 0.800), dreh=27.0, neig=2.4)                                # Mitte des Stiels, Drehung in der Rückenebene, Neigung
+HACKE = dict(mitte=(-0.0128, 0.1452, 0.800), dreh=23.0, neig=2.0)                              # Mitte des Stiels, Drehung in der Rückenebene, Neigung
 
 
 def hacke_abb():
@@ -817,7 +842,7 @@ def schmuck(st):
 
 def axt(st):
     """Bartaxt links am Gürtel (Stufe 2): Blatt nach hinten außen, Stiel hängt nach unten"""
-    A = AXT['achse']; Bl = AXT['blatt']; Bl = norm(sub(Bl, mul(A, dot(Bl, A)))); C = cross(A, Bl); M = AXT['ort']; q = lambda u, t, w: add(M, add(add(mul(Bl, u), mul(C, t)), mul(A, w))); X = []
+    M, A, Bl = axt_rahmen(); C = cross(A, Bl); q = lambda u, t, w: add(M, add(add(mul(Bl, u), mul(C, t)), mul(A, w))); X = []
     # Stiel: oval, leicht geschwungen, unten verdickt
     hu = kurve([(-0.360, 0.0170), (-0.345, 0.0176), (-0.315, 0.0138), (-0.15, 0.0128), (0.0, 0.0140), (0.030, 0.0138)]); ht = kurve([(-0.360, 0.0120), (-0.345, 0.0124), (-0.315, 0.0102), (-0.15, 0.0096), (0.030, 0.0104)]); sw = kurve([(-0.360, 0.0120), (-0.30, 0.0045), (-0.17, -0.0030), (-0.05, 0.0), (0.030, 0.0)])
     zs = [-0.3560, -0.354, -0.348, -0.338, -0.326] + [-0.312 + 0.0420 * i for i in range(8)] + [0.0290, 0.0300]
@@ -844,13 +869,19 @@ def axt(st):
     n, gang, z0 = 9, 0.0118, -0.300; wq = [(z0 + gang * k / n, 2 * pi * k / n) for k in range(6 * n + 1)]
     X.append('%s | leder2()' % ziehen([q(sw(z) + (hu(z) + 0.0013) * cos(a), (ht(z) + 0.0013) * sin(a), z) for z, a in wq], lambda i: [(-0.0055, -0.0012), (0.0055, -0.0012), (0.0048, 0.0012), (-0.0048, 0.0012)], up=lambda i: norm(sub(q(cos(wq[i][1]) / hu(wq[i][0]), sin(wq[i][1]) / ht(wq[i][0]), 0), q(0, 0, 0)))))
     zl = -0.0480; pf = [q(sw(zl) + (hu(zl) + 0.0022) * a, (ht(zl) + 0.0022) * b, zl) for a, b in kreis(1, 16)]; X.append('%s | leder2()' % ziehen(pf, lambda i: kasten(0.0100, 0.0014, 0.0006, 1), up=lambda i: norm(sub(pf[i], q(sw(zl), 0, zl))), zu=True))
-    # Lasche von der Schlaufe über den Gürtel: ausgerichtet am Gürtel (AXT['gurt']), nicht am Blatt
-    Vb = AXT['gurt']; Vb = norm(sub(Vb, mul(A, dot(Vb, A)))); nb = cross(A, Vb); nb = nb if nb[0] < 0 else mul(nb, -1); g = lambda t, w: add(q(sw(zl), 0, w), mul(nb, t))
-    X.append('%s | leder2()' % ziehen(rund([g(0.0158, zl - 0.008), g(0.0172, zl + 0.008), g(0.0252, zl + 0.023), g(0.0258, zl + 0.046), g(0.0264, zl + 0.070), g(0.0309, zl + 0.0785), g(0.0354, zl + 0.070), g(0.0360, zl + 0.046), g(0.0352, zl + 0.024)], 2), lambda i: kasten(0.0012, 0.0110, 0, 0), up=Vb))
+    # Lasche von der Halteschlaufe über den Gürtel
+    _, Vb, nb = gurt(AXT['winkel'], AUFTRAG[2]); Vb = norm(sub(Vb, mul(A, dot(Vb, A)))); nb = norm(sub(nb, mul(A, dot(nb, A)))); g = lambda t, w: add(q(sw(zl), 0, w), mul(nb, -t))
+    X.append('%s | leder2()' % schlaufe([g(0.0158, zl - 0.008), g(0.0172, zl + 0.008)], AXT['winkel'], AUFTRAG[2], 0.0110, kasten(0.0012, 0.0110, 0, 0), Vb))
     return ['# ---------------------------------------------------------------- Axt'] + teile_zeilen('becken_anhaenger_axt', X, G['becken'], winkel=36)
 
 
-AXT = dict(ort=(0.268, 0.047, 0.700), achse=norm((0.03, -0.10, 1.0)), blatt=(0.20, 0.98, 0.0), gurt=(-0.31, 0.95, 0.0))
+# winkel = Stelle am Gürtel, abstand = Gürtelmitte bis Stielmitte, neigung = unten nach außen, kipp = unten nach hinten, blatt = Schneide vom Gürtel weg nach außen gedreht. Auftrag der Kleidung: AUFTRAG[2] oben
+AXT = dict(winkel=20.0, abstand=0.0306, neigung=6.0, kipp=5.7, blatt=22.0)
+
+
+def axt_rahmen():
+    c, T, N = gurt(AXT['winkel'], AUFTRAG[2]); tan = lambda g: math.tan(math.radians(g)); b = math.radians(AXT['blatt']); A = norm(add((0, 0, 1), add(mul(N, -tan(AXT['neigung'])), mul(T, tan(AXT['kipp']))))); Bl = add(mul(T, -cos(b)), mul(N, sin(b)))
+    return add(c, mul(N, AXT['abstand'])), A, norm(sub(Bl, mul(A, dot(Bl, A))))
 
 
 def skript(nr):
@@ -905,7 +936,7 @@ def regeln_fuer(nr):
         t = np.clip(0.66 + 0.12 * rn(P, (60, 60, 60), 39, 2) + 0.05 * rn(P, (280, 280, 280), 40) + 1.6 * np.clip(K - 0.03, 0, 0.3) - 0.8 * np.clip(-K, 0, 0.4), 0.1, 1); v = (0.5 + 0.5 * rn(P, (22, 22, 22), 41, 2))[:, None]
         return np.clip(t[:, None] * (1 - v * np.array([-0.35, 0.22, 0.02])), 0, 1)
     def leder(P, S, K, N, hell=0.74):                                                            # Leder: dunkle, blank gegriffene Ränder, helle Scheuerstellen, Kratzer und Falten
-        M, A, O, V = [np.array(x) for x in tasche_rahmen()]; d = S - M; w, v = d @ A, d @ V; T = TASCHE['tief']
+        M, A, O, V = [np.array(x) for x in tasche_rahmen(nr)]; d = S - M; w, v = d @ A, d @ V; T = TASCHE['tief']
         t = hell + 0.12 * rn(P, (32, 32, 32), 26, 3) + 0.08 * rn(P, (240, 240, 240), 27) + 0.9 * np.clip(K, 0, 0.3) - 0.8 * np.clip(-K, 0, 0.3)
         t = t * (1 - 0.42 * weich(-0.070, -0.026, w)) * (1 - 0.48 * weich(-T + 0.085, -T + 0.038, w)) * (1 - 0.30 * weich(0.034, 0.054, np.abs(v)))
         falte = np.abs(rn(np.c_[v, w, v * 0], (26, 95, 1), 28)); t = t * (1 - 0.32 * weich(0.12, 0.0, falte))
