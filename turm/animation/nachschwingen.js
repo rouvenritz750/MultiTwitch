@@ -1,4 +1,4 @@
-// Grenzwacht – Nachschwingen: Umhang, Gugelzipfel, Federbusch, Gürteltasche, Gürtelende und Schöße.
+// Grenzwacht – Nachschwingen: Umhang, Gugelzipfel, Federbusch, Bart, Gürteltasche, Gürtelende und Schöße.
 //
 //   const ns = erzeugeNachschwingen(figur, { staerke: 1 });      // figur aus skelett.js
 //   je Bild:  figur.anwenden(pose);  ns.update(dt);              // dt = Spielzeit (bei 4× Tempo also das Vierfache)
@@ -13,6 +13,8 @@
 //   Stiefel). Sie laufen mit ihren eigenen Hautgewichten mit und schieben die Tuchfläche nach außen, der Köcher und sein
 //   Gurt schieben sie nach innen. So passt es für jede Kleidung, ohne dass Maße oder Punktnummern im Code stehen.
 //   Arme, Unterschenkel und Fersen zählen zusätzlich als Kugeln auf der Knochenachse.
+// - Der Bart (Zwerg) besteht aus drei Strängen. Oben hält ihn das Kinn, unten hängt er frei und stößt an die Vorderseite von Brust, Bauch
+//   und Gürtel (Höhenfeld aus der echten Figur), an die Säule der Armbrust und an die Unterarme.
 // - Die Knochen werden aus dem Netz gestellt (Lage und Rahmen je Feld); das Verformen übernimmt die Grafikkarte.
 import * as THREE from 'three';
 import { gewichter } from './skelett.js';
@@ -25,6 +27,7 @@ export const STOFFWERTE = {
   umhang: { schwere: 9.81, luftQuer: 1.0, luftLaengs: 0.12, daempfung: 0.9, glaetten: 7, stauchen: 0.10, scheren: 0.10, biegenLang: 0.05, biegenQuer: 0.10, sitz: [14, 6, 1.5, 0.3, 0, 0], reibung: 0.10, abstand: 0.005, mitnahme: 0.25 },
   busch: { omega: 17, daempfung: 0.22, schwere: 1.5, grenze: 40, luft: 0.5 },
   zipfel: { omega: 5, daempfung: 0.30, schwere: 9.81, grenze: 45, luft: 0.6 },
+  bart: { omega: [15, 9.5, 7], daempfung: 0.42, schwere: 9.81, luft: 0.9, quer: 0.35, weich: 0.7, mitnahme: 0.35 },   // omega: Steife je Stelle von oben nach unten
 };
 const SCHRITT = 1 / 120;              // längster Teilschritt
 const MAX_SCHRITTE = 24;              // Ruckler bis 0,2 s werden voll nachgerechnet, längere gekürzt
@@ -50,6 +53,7 @@ function bauePlan(satz) {
   const f = satz.federn, plan = { tuecher: [], ketten: [] }, L = leser(satz);
   if (f.umhang) plan.tuecher.push(tuchPlan(satz, L, 'umhang'));
   for (const n of ['busch', 'zipfel']) if (f[n]) plan.ketten.push(kettenPlan(satz, L, n, f[n].punkte));
+  if (f.bart) plan.baerte = [bartPlan(satz, f.bart)];
   return plan;
 }
 
@@ -142,7 +146,7 @@ function tuchPlan(satz, leser, art) {
   // Stützpunkte: je Rasterfeld der äußerste Körperpunkt unter dem Tuch und der innerste Punkt darüber (Köcher, Gurt)
   const KB = 9, drin = new Map(), drauf = new Map();
   for (const p of koerper) {
-    if (p.z > 0.12 || p.y > f.oben + 0.05 || /^(bogen|pfeil|hand|finger|daumen|busch|kopf|hals|unterarm|ellbogen|handgelenk)/.test(p.haupt)) continue;
+    if (p.z > 0.12 || p.y > f.oben + 0.05 || /^(bogen|pfeil|armbrust|buegel|bart|hand|finger|daumen|busch|kopf|hals|unterarm|ellbogen|handgelenk)/.test(p.haupt)) continue;
     if (!lotRuhe(T, p, suche) || suche.u < -0.35 || suche.u > S - 0.65 || suche.v < -0.4) continue;
     const u = suche.u, v = suche.v, dI = suche.d - dicke(innen, u, v), dA = suche.d - dicke(aussen, u, v);
     const fein = v < 1.4, b = Math.round((u + 0.35) / (S - 0.3) * (fein ? 12 : KB - 1)), h = fein ? Math.round(v * 4) : 10 + Math.round(v * 1.8), k = h * 100 + b;   // an den Schultern dichter
@@ -216,6 +220,31 @@ function kettenPlan(satz, leser, art, punkte) {
   return K;
 }
 
+// Bart: Stränge mit ihren Stellen und ein Höhenfeld der Vorderseite (Haut und Kleidung von Hals, Rumpf und Becken) in der Ruhepose
+const FELD = { dx: 0.02, b: 0.18, unten: 0.10, oben: 0.10 };
+function bartPlan(satz, f) {
+  const rig = satz.rig.p, y0 = rig.oberschenkel_l.y - FELD.unten, y1 = rig.hals.y + FELD.oben, B = Math.round(2 * FELD.b / FELD.dx) + 1, H = Math.ceil((y1 - y0) / FELD.dx) + 1, feld = new Float64Array(B * H).fill(-9);
+  for (const [name, l] of Object.entries(satz.bereiche)) {
+    if (!/^(rumpf|hals|becken)(_|$)/.test(name) || /_(umhang|spitzhacke|koecher|bolzentasche|tasche|anhaenger)/.test(name)) continue;
+    for (const b of l) { const P = satz.netze.find(n => n.klasse === b.klasse).geo.attributes.position; for (let i = b.von; i < b.bis; i++) { const z = P.getZ(i), j = Math.round((P.getX(i) + FELD.b) / FELD.dx), k = Math.round((P.getY(i) - y0) / FELD.dx); if (z > -0.02 && j >= 0 && j < B && k >= 0 && k < H) feld[k * B + j] = Math.max(feld[k * B + j], z); } }
+  }
+  for (let r = 0; r < 12; r++) { const alt = feld.slice(); let leer = 0; for (let k = 0; k < H; k++) for (let j = 0; j < B; j++) if (alt[k * B + j] < -1) { let s = 0, n = 0; for (const [a, b] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) { const x = j + a, y = k + b; if (x >= 0 && x < B && y >= 0 && y < H && alt[y * B + x] > -1) { s += alt[y * B + x]; n++; } } if (n) feld[k * B + j] = s / n; else leer++; } if (!leer) break; }
+  const T = { art: 'bart', B, H, y0, feld, straenge: [], punkte: [], namen: [], yRumpf: rig.rumpf.y, yBrust: rig.brust.y };
+  const front = (x, y) => feldWert(T, x, y, _fw).z;
+  for (const s of ['mitte', 'l', 'r']) if (f[s]) {
+    const ruhe = f[s].punkte.map(p => p.clone()), mass = f[s].mass, S = { name: s, ruhe, namen: [1, 2, 3].map(i => `bart_${s}${i}`), mass, proben: [] };
+    // Prüfstellen: Knoten und Streckenmitten; nie mehr Abstand verlangen, als in der Ruhepose da ist
+    for (let i = 0; i < ruhe.length - 1; i++) for (const u of i ? [0.5, 1] : [1]) { const p = ruhe[i].clone().lerp(ruhe[i + 1], u), dick = mass[i][1] + (mass[i + 1][1] - mass[i][1]) * u, breit = mass[i][0] + (mass[i + 1][0] - mass[i][0]) * u; S.proben.push({ i, u, soll: Math.min(dick + 0.003, p.z - front(p.x, p.y)), breit }); }
+    T.straenge.push(S); T.namen.push(...S.namen); T.punkte.push({ ort: ruhe[0].toArray(), g: [['kopf', 1]] });
+  }
+  return T;
+}
+const _fw = { z: 0, gx: 0, gy: 0 };
+function feldWert(T, x, y, o) {
+  const a = klemme((x + FELD.b) / FELD.dx, 0, T.B - 1.001), b = klemme((y - T.y0) / FELD.dx, 0, T.H - 1.001), j = a | 0, k = b | 0, u = a - j, w = b - k, F = T.feld, q = k * T.B + j, p = F[q], r = F[q + 1], s = F[q + T.B], t = F[q + T.B + 1];
+  o.z = (p * (1 - u) + r * u) * (1 - w) + (s * (1 - u) + t * u) * w; o.gx = klemme(((r - p) * (1 - w) + (t - s) * w) / FELD.dx, -1.5, 1.5); o.gy = klemme(((s - p) * (1 - u) + (t - r) * u) / FELD.dx, -1.5, 1.5); return o;
+}
+
 // ====================================================================== Laufzeit je Figur
 let zaehler = 0;
 export function erzeugeNachschwingen(figur, opt = {}) { return new Nachschwingen(figur, opt); }
@@ -230,6 +259,7 @@ class Nachschwingen {
     this.punkte = new Punkte(figur);
     this.tuecher = this.plan.tuecher.filter(t => will(t.art)).map(t => new Tuch(t, this.punkte));
     this.ketten = this.plan.ketten.filter(k => will(k.art)).map(k => new Kette(k, this.punkte));
+    this.ketten.push(...(this.plan.baerte || []).filter(k => will(k.art)).map(k => new Bart(k, this.punkte)));
     this.alle = [...this.tuecher, ...this.ketten]; this.leer = !this.alle.length; this.brust = figur.k.brust; this.alt = { q: new Q(), p: new V() };
     // Die Schwungknochen hängen direkt am Figurraum und bekommen fertige Matrizen
     for (const t of this.alle) for (const n of t.namen) { const b = figur.k[n]; figur.innen.add(b); b.matrixAutoUpdate = false; }
@@ -244,7 +274,7 @@ class Nachschwingen {
   update(dt) {
     if (this.leer || !(dt >= 0)) return;
     const { innen } = this.figur, e = innen.matrixWorld.elements;
-    this.s = Math.hypot(e[0], e[1], e[2]) || 1;
+    this.s = Math.hypot(e[0], e[1], e[2]) || 1; this.bild = (this.bild || 0) + 1;
     this.punkte.lies(1 / this.s);
     _im.copy(innen.matrixWorld).invert();
     if (!this._staerke) { for (const t of this.alle) { t.ruhig(); t.stelle(this.figur, _im, this.s); } return; }
@@ -513,6 +543,79 @@ class Kette {
   }
   stelle(figur, im, s) {
     for (let i = 0; i < this.namen.length; i++) { const b = figur.k[this.namen[i]]; _kv.copy(this.x[i]).multiplyScalar(s); _kz.setScalar(s); b.matrixWorld.compose(_kv, this.q[i], _kz); b.matrix.multiplyMatrices(im, b.matrixWorld); b.matrixWorldNeedsUpdate = true; }
+  }
+}
+
+// ---------------------------------------------------------------------- Bart (Zwerg)
+// Säule der Armbrust als dicke Strecke im Rahmen der Waffe (Ursprung Nuss); Unterarme als Kugelstrecken Ellbogen → Hand
+const SAEULE = { von: new V(0, -0.028, -0.300), bis: new V(0, -0.028, 0.335), r: 0.033 }, UNTERARM = 0.046;
+class Bart {
+  constructor(plan, punkte) {
+    Object.assign(this, { plan, art: 'bart', namen: plan.namen, knochen: plan.namen, P: punkte, N: plan.straenge.length * 4 });
+    this.von = punkte.dazu(plan.punkte); this.bis = this.von + plan.punkte.length; this.eq = new Q(); this.eqAlt = new Q();
+    this.s = plan.straenge.map(S => ({ S, x: S.ruhe.map(() => new V()), a: S.ruhe.map(() => new V()), v: S.ruhe.map(() => new V()), rel: S.ruhe.map(p => p.clone().sub(S.ruhe[0])), l: S.ruhe.slice(1).map((p, i) => p.distanceTo(S.ruhe[i])), q: [new Q(), new Q(), new Q()] }));
+    const m = this.s.find(s => s.S.name === 'mitte'); this.paare = m ? this.s.filter(s => s !== m).map(s => ({ a: m, b: s, l: s.S.ruhe.map((p, i) => p.distanceTo(m.S.ruhe[i])) })) : [];
+    this.strecken = [];
+  }
+  werte(ns) { return ns.werte.bart; }
+  _eltern() { _km.extractRotation(this.P.figur.k.kopf.matrixWorld); this.eq.setFromRotationMatrix(_km); }
+  _anker(s, k, t) { const J = this.P.jetzt, A = this.P.vor, o = (this.von + k) * 3; s.x[0].set(A[o] + (J[o] - A[o]) * t, A[o + 1] + (J[o + 1] - A[o + 1]) * t, A[o + 2] + (J[o + 2] - A[o + 2]) * t); }
+  ruhig() { this._eltern(); const J = this.P.jetzt; this.s.forEach((s, k) => { const o = (this.von + k) * 3; s.x[0].set(J[o], J[o + 1], J[o + 2]); for (let i = 1; i < 4; i++) s.x[i].copy(s.rel[i]).applyQuaternion(this.eq).add(s.x[0]); for (const q of s.q) q.copy(this.eq); }); }
+  start() { this.ruhig(); this.eqAlt.copy(this.eq); for (const s of this.s) for (let i = 0; i < 4; i++) { s.v[i].set(0, 0, 0); s.a[i].copy(s.x[i]); } }
+  bremse(f) { for (const s of this.s) for (const v of s.v) v.multiplyScalar(f); }
+  bewege(R, ax, ay, az, bx, by, bz) {
+    _km.fromArray(R); for (const s of this.s) for (let i = 0; i < 4; i++) { const x = s.x[i]; x.set(x.x - ax, x.y - ay, x.z - az).applyMatrix4(_km); x.set(x.x + bx, x.y + by, x.z + bz); s.v[i].applyMatrix4(_km); }
+    _kq.setFromRotationMatrix(_km); this.eqAlt.premultiply(_kq); this.neuEltern = true;
+  }
+  // Lage von Rumpf, Waffe und Unterarmen einmal je Bild (Weltmaß geteilt durch die Figurgröße)
+  _umgebung(ns) {
+    const k = this.P.figur.k, f = 1 / ns.s; this.rumpf ||= ['brust', 'rumpf', 'becken'].map(n => ({ b: k[n], p: this.P.figur.satz.knochen[this.P.figur.satz.index[n]].pos, q: new Q(), i: new Q(), o: new V() }));
+    for (const r of this.rumpf) { r.b.matrixWorld.decompose(r.o, r.q, _kz); r.o.multiplyScalar(f); r.i.copy(r.q).invert(); }
+    const l = this.strecken; l.length = 0; const w = k.armbrust;
+    if (w) l.push({ a: SAEULE.von.clone().applyMatrix4(w.matrixWorld).multiplyScalar(f), b: SAEULE.bis.clone().applyMatrix4(w.matrixWorld).multiplyScalar(f), r: SAEULE.r });
+    for (const s of ['l', 'r']) l.push({ a: new V().setFromMatrixPosition(k['unterarm_' + s].matrixWorld).multiplyScalar(f), b: new V().setFromMatrixPosition(k['hand_' + s].matrixWorld).multiplyScalar(f), r: UNTERARM });
+    for (const e of l) { e.d = e.b.clone().sub(e.a); e.l2 = e.d.lengthSq(); }
+  }
+  _schiebe(s, q, n, d) { const a = q.i ? 1 - q.u : 0, b = q.u, g = d / (a * a + b * b); if (a) s.x[q.i].addScaledVector(n, g * a); s.x[q.i + 1].addScaledVector(n, g * b); }
+  _stoss(s, weichheit) {
+    for (const q of s.S.proben) {
+      for (const e of this.strecken) {                                      // Säule, Unterarme
+        _kv.copy(s.x[q.i]).lerp(s.x[q.i + 1], q.u); _kz.copy(_kv).sub(e.a); const u = klemme(_kz.dot(e.d) / e.l2); _kz.addScaledVector(e.d, -u); const d = _kz.length(), m = e.r + q.breit * weichheit; if (d < m && d > 1e-5) this._schiebe(s, q, _kz.multiplyScalar(1 / d), m - d);
+      }
+      // Vorderseite von Brust, Bauch, Gürtel: zurück in die Ruhelage rechnen (Anteile wie bei der Haut) und dort gegen das Höhenfeld prüfen
+      _kv.copy(s.x[q.i]).lerp(s.x[q.i + 1], q.u); const T = this.plan, R = this.rumpf, p = i => _kz.copy(_kv).sub(R[i].o).applyQuaternion(R[i].i).add(R[i].p);
+      p(0); const w1 = weich(T.yBrust - 0.09, T.yBrust + 0.09, _kz.y); let x = _kz.x * w1, y = _kz.y * w1, z = _kz.z * w1;
+      if (w1 < 1) { p(1); const w2 = weich(T.yRumpf - 0.075, T.yRumpf + 0.075, _kz.y) * (1 - w1), w3 = 1 - w1 - w2; x += _kz.x * w2; y += _kz.y * w2; z += _kz.z * w2; if (w3 > 0) { p(2); x += _kz.x * w3; y += _kz.y * w3; z += _kz.z * w3; } }
+      if (Math.abs(x) > FELD.b || z < -0.05) continue; feldWert(T, x, y, _fw); const n = Math.sqrt(1 + _fw.gx * _fw.gx + _fw.gy * _fw.gy), d = (_fw.z + q.soll - z) / n;
+      if (d > 0) this._schiebe(s, q, _kz.set(-_fw.gx / n, -_fw.gy / n, 1 / n).applyQuaternion(R[y > T.yBrust ? 0 : y > T.yRumpf ? 1 : 2].q), d);
+    }
+  }
+  schritt(h, t, ns, boe) {
+    const w = this.werte(ns), dl = Math.exp(-w.luft * h); if (this.neuEltern) { this._eltern(); this.neuEltern = false; } if (this.bild !== ns.bild) { this.bild = ns.bild; this._umgebung(ns); }
+    _kq.copy(this.eqAlt).slerp(this.eq, t); if (t >= 1) this.eqAlt.copy(this.eq); _kr.copy(_kq);
+    this.s.forEach((s, k) => {
+      s.a[0].copy(s.x[0]); this._anker(s, k, t); s.v[0].copy(s.x[0]).sub(s.a[0]).multiplyScalar(1 / h);
+      for (let i = 1; i < 4; i++) {
+        const p = s.x[i], v = s.v[i], o = w.omega[i - 1], wh = o * h, kf = wh * wh / (1 + wh * wh + 2 * w.daempfung * wh), dv = Math.exp(-2 * w.daempfung * o * h); s.a[i].copy(p);
+        _kv.copy(ns.wind).multiplyScalar(boe * 0.5); v.sub(_kv).multiplyScalar(dl).add(_kv); v.sub(s.v[0]).multiplyScalar(dv).add(s.v[0]); v.y -= w.schwere * h; p.addScaledVector(v, h);
+        _kz.copy(s.rel[i]).applyQuaternion(_kr).add(s.x[0]).sub(p); p.addScaledVector(_kz, kf);
+      }
+    });
+    for (let r = 0; r < 3; r++) {
+      for (const s of this.s) for (let i = 1; i < 4; i++) { _kv.copy(s.x[i]).sub(s.x[i - 1]); const l = _kv.length() || 1e-6, c = (l - s.l[i - 1]) / l, f = i === 1 ? 0 : 0.35; if (f) s.x[i - 1].addScaledVector(_kv, c * f); s.x[i].addScaledVector(_kv, -c * (1 - f)); }
+      for (const { a, b, l } of this.paare) for (let i = 1; i < 4; i++) { _kv.copy(b.x[i]).sub(a.x[i]); const d = _kv.length() || 1e-6, c = (d - l[i]) / d * 0.5 * (d < l[i] ? 0.8 : w.quer); a.x[i].addScaledVector(_kv, c); b.x[i].addScaledVector(_kv, -c); }
+      for (const s of this.s) this._stoss(s, w.weich);
+    }
+    const ih = 1 / h; for (const s of this.s) { for (let i = 1; i < 4; i++) { const v = s.v[i]; v.copy(s.x[i]).sub(s.a[i]).multiplyScalar(ih); if (v.lengthSq() > 64) v.setLength(8); } }
+  }
+  stelle(figur, im, s) {
+    _km.extractRotation(figur.k.kopf.matrixWorld); this.eq.setFromRotationMatrix(_km);
+    for (const S of this.s) {
+      _kq.copy(this.eq); for (let i = 0; i < 3; i++) {
+        _kz.copy(S.rel[i + 1]).sub(S.rel[i]).applyQuaternion(_kq).normalize(); _kv.copy(S.x[i + 1]).sub(S.x[i]).normalize(); _kr.setFromUnitVectors(_kz, _kv); _kq.premultiply(_kr); S.q[i].copy(_kq);
+        const b = figur.k[S.S.namen[i]]; _kv.copy(S.x[i]).multiplyScalar(s); _kz.setScalar(s); b.matrixWorld.compose(_kv, S.q[i], _kz); b.matrix.multiplyMatrices(im, b.matrixWorld); b.matrixWorldNeedsUpdate = true;
+      }
+    }
   }
 }
 const _km = new THREE.Matrix4(), _kq = new Q(), _kr = new Q(), _kv = new V(), _kz = new V(), EINS = new Q();

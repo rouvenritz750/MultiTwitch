@@ -12,10 +12,13 @@
 // Clip: { name, titel, dauer (s), schleife, meterProZyklus?, ereignisse:[{name, phase, genau?}], pose(phase, opt) } – reine Funktion,
 // opt = { rig, ziel:{hoehe, seite}, zeit }. genau: true → beim Melden steht die Figur exakt in der Haltung des Ereignisses.
 // Eine Pose darf `fuesse` (aus Haltung.fuss) enthalten: dann bleiben die Füße auch bei Treffern und beim Überblenden stehen.
+// Mit `armbrust` und `arme` (clips-zwerg.js) bleiben ebenso die Hände an der Waffe: Sie werden beim Überblenden im Rahmen der Waffe gemischt
+// und danach neu gelöst. Solange ein Clip `fest: [von, bis]` (Phasen) angibt, dreht sich die Figur nicht mit ihrem Objekt mit (Fuß im
+// Steigbügel) und holt die Drehung danach nach.
 import * as THREE from 'three';
 import { Haltung, klemme, weich, frakt, drehX, drehY, drehZ, GRAD } from './ik.js';
 
-const V = THREE.Vector3, Q = THREE.Quaternion, EINS = new Q();
+const V = THREE.Vector3, Q = THREE.Quaternion, EINS = new Q(), NULL = new V();
 const winkel = x => Math.atan2(Math.sin(x), Math.cos(x)), SCHRITT = 0.24, NACHLAUF = 0.7;
 // SCHRITT: Dauer eines Umsetzschritts beim Drehen auf der Stelle (s) · NACHLAUF: Zeit, in der beim Tod der Beckenversatz zur alten Haltung ausklingt (s)
 
@@ -29,7 +32,36 @@ export function mischePosen(a, b, t) {
   if (a.sehne !== b.sehne) p.sehne = t < 0.12 ? a.sehne : t > 0.88 ? b.sehne : null;
   if (a.fuesse && b.fuesse) { p.fuesse = {}; for (const s of ['l', 'r']) { const x = a.fuesse[s], y = b.fuesse[s]; p.fuesse[s] = { p: x.p.clone().lerp(y.p, t), q: x.q.clone().slerp(y.q, t), pol: x.pol.clone().lerp(y.pol, t).normalize(), zehen: l(x.zehen, y.zehen) }; } p.neuLoesen = true; }
   else delete p.fuesse;
+  if (a.armbrust && b.armbrust) mischeArmbrust(p, a, b, t); else if (a.armbrust || b.armbrust) { p.armbrust = haupt.armbrust; delete p.arme; }
   return p;
+}
+// Armbrust und Hände mischen: Handgelenke relativ zur Waffe, damit sie beim Überblenden nicht von ihr abrutschen
+function mischeArmbrust(p, a, b, t) {
+  const A = a.armbrust, B = b.armbrust, W = p.armbrust = { ...(t < 0.5 ? A : B), p: A.p.clone().lerp(B.p, t), q: A.q.clone().slerp(B.q, t) };
+  for (const n of ['sehne', 'breite', 'nuss', 'abzug']) W[n] = (A[n] || 0) + ((B[n] || 0) - (A[n] || 0)) * t;
+  p.amFuss = (a.amFuss || 0) + ((b.amFuss || 0) - (a.amFuss || 0)) * t;
+  if (!a.arme || !b.arme) { delete p.arme; return; }
+  const rel = (x, w) => { const i = w.q.clone().invert(); return { p: x.p.clone().sub(w.p).applyQuaternion(i), q: i.multiply(x.q) }; };
+  p.arme = {}; for (const s of ['l', 'r']) { const x = rel(a.arme[s], A), y = rel(b.arme[s], B); p.arme[s] = { p: x.p.lerp(y.p, t).applyQuaternion(W.q).add(W.p), q: W.q.clone().multiply(x.q.slerp(y.q, t)), pol: a.arme[s].pol.clone().lerp(b.arme[s].pol, t).normalize() }; }
+  const h = t < 0.5 ? a : b;                                                // Bolzen in der Hand: bleibt an derselben Stelle der Hand
+  if (h.pfeil === 'hand') bolzenMit(p, h.arme.r, p.arme.r, h);
+  p.armeLoesen = true;
+}
+function bolzenMit(p, vor, nach, quelle = p) { const d = nach.q.clone().multiply(vor.q.clone().invert()); p.pfeilP = quelle.pfeilP.clone().sub(vor.p).applyQuaternion(d).add(nach.p); p.pfeilQ = d.multiply(quelle.pfeilQ); }
+// Waffe, Hände und Bolzen starr mitbewegen: erst Drehung q um den Punkt um, dann Versatz
+function waffeMit(p, q, um, versatz) {
+  const o = x => x.clone().sub(um).applyQuaternion(q).add(um).add(versatz), n = { ...p, armbrust: { ...p.armbrust, p: o(p.armbrust.p), q: q.clone().multiply(p.armbrust.q) } };
+  if (p.arme) { n.arme = {}; for (const s of ['l', 'r']) { const a = p.arme[s]; n.arme[s] = { p: o(a.p), q: q.clone().multiply(a.q), pol: a.pol.clone().applyQuaternion(q) }; } n.armeLoesen = true; }
+  if (p.pfeil === 'hand') { n.pfeilP = o(p.pfeilP); n.pfeilQ = q.clone().multiply(p.pfeilQ); }
+  return n;
+}
+function armeLoesen(rig, pose) { const h = new Haltung(rig); h.lokal = pose.knochen; h.versetze(...pose.wurzel); for (const s of ['l', 'r']) { const a = pose.arme[s]; h.arm(s, a.p, a.pol, a.q); } }
+// Ganze Pose um die Hochachse des Figurraums drehen (Füße, Waffe, Hände, Bolzen eingeschlossen)
+function dreheGanz(rig, p, winkel) {
+  const q = drehY(winkel / GRAD), r = rig.p.becken, w = new V(...p.wurzel).add(r).applyQuaternion(q).sub(r), n = { ...(p.armbrust ? waffeMit(p, q, NULL, NULL) : p), wurzel: [w.x, w.y, w.z], knochen: { ...p.knochen, becken: q.clone().multiply(p.knochen.becken || EINS) } };
+  if (n.armeLoesen && !p.armeLoesen) delete n.armeLoesen;                    // alles dreht sich gemeinsam, die Arme passen schon
+  if (p.fuesse) { n.fuesse = {}; for (const s of ['l', 'r']) { const f = p.fuesse[s]; n.fuesse[s] = { ...f, p: f.p.clone().applyQuaternion(q), q: q.clone().multiply(f.q), pol: f.pol.clone().applyQuaternion(q) }; } }
+  return n;
 }
 // Beine nach Überblenden oder Treffer neu auf die Fußziele setzen: Füße bleiben stehen
 function beineLoesen(rig, pose) {
@@ -109,12 +141,20 @@ export class Spieler {
     if (this.stand && p.fuesse) p = this._fussDrehung(p);
     if (this.stoss.length) p = this._stoesse(p);
     if (p.neuLoesen && p.fuesse) beineLoesen(rig, p);
+    if (p.armeLoesen && p.arme) armeLoesen(rig, p);
+    if (this.gegen) p = dreheGanz(rig, p, this.gegen);
     return p;
   }
   // Drehen auf der Stelle: Füße behalten ihre Weltrichtung, bis der Unterschied zu groß wird, dann setzt einer nach dem anderen um
   _umsetzen(dt, c) {
     if (!this.umsetzen || dt <= 0) return; const o = this.figur.objekt; o.updateWorldMatrix(true, false);
-    const m = o.matrixWorld.elements, g = Math.atan2(m[8], m[10]); let s = this.stand;
+    const m = o.matrixWorld.elements; let g = Math.atan2(m[8], m[10]), s = this.stand;
+    // k = Richtung, in der die Figur wirklich steht: hält still, solange der Clip es verlangt (fest), und holt die Drehung danach nach
+    const echt = g, still = !!c.fest && this.phase >= c.fest[0] && this.phase < c.fest[1];
+    if (!s || this.tot || (!still && !this.halten)) this.k = g;
+    else if (still) this.halten = true;
+    else { const d = winkel(g - this.k); if (Math.abs(d) < 1e-3) { this.k = g; this.halten = false; } else this.k += klemme(d * (1 - Math.exp(-dt * 9)), -5 * dt, 5 * dt); }
+    g = this.k; this.gegen = winkel(g - echt);
     if (!s || this.tot || Math.abs(winkel(g - s.g)) > 1) { this.stand = { g, v: 0, an: null, t: 0, von: 0, l: g, r: g }; return; }
     s.v += (winkel(g - s.g) / dt - s.v) * (1 - Math.exp(-dt * 20)); s.g = g;
     if (c.meterProZyklus) { const f = Math.exp(-dt * 12); s.an = null; for (const b of ['l', 'r']) s[b] = g - winkel(g - s[b]) * f; return; }
@@ -130,7 +170,10 @@ export class Spieler {
       const f = p.fuesse[b], d = klemme(winkel(s[b] - s.g), -0.95, 0.95), hub = s.an === b ? Math.sin(Math.PI * s.t) : 0; if (Math.abs(d) < 1e-3 && !hub) { fuesse[b] = f; continue; }
       const q = drehY(d / GRAD); um = true; fuesse[b] = { ...f, p: f.p.clone().applyQuaternion(q).add(new V(0, hub * 0.05, 0)), q: q.clone().multiply(f.q).multiply(drehX(hub * 9)), pol: f.pol.clone().applyQuaternion(q) };
     }
-    return um ? { ...p, fuesse, neuLoesen: true } : p;
+    if (!um) return p;
+    let n = { ...p, fuesse, neuLoesen: true };
+    if (p.armbrust && p.amFuss > 0) { const d = klemme(winkel(s.l - s.g), -0.95, 0.95) * p.amFuss; if (Math.abs(d) > 1e-3) n = { ...waffeMit(n, drehY(d / GRAD), NULL, NULL), knochen: { ...p.knochen } }; }   // Waffe bleibt am linken Fuß
+    return n;
   }
   // Trefferzucken: Rumpf und Kopf geben in Schlagrichtung nach (steiler Anstieg, weiches Zurückfedern)
   _stoesse(p) {
@@ -139,12 +182,17 @@ export class Spieler {
     const m = Math.hypot(vor, sei), f = m > 1e-6 ? 1.5 * Math.tanh(m / 1.5) / m : 0; vor *= f; sei *= f;   // viele Treffer zugleich: Ausschlag bleibt begrenzt
     const a = m * f, zu = (n, g, dreh = 0) => { if (n in this.figur.rig.p) k[n] = drehX(vor * g).multiply(drehZ(-sei * g)).multiply(drehY(dreh * a)).multiply(k[n] || EINS); };
     zu('rumpf', 6.5); zu('brust', 10.5, 6); zu('hals', -5); zu('kopf', 13, -5); w[2] += vor * 0.032; w[0] += sei * 0.032; w[1] -= a * 0.012;
-    const n = { ...p, knochen: k, wurzel: w }; if (p.fuesse) n.neuLoesen = true; return n;
+    let n = { ...p, knochen: k, wurzel: w }; if (p.fuesse) n.neuLoesen = true;
+    if (p.armbrust && p.arme) {                                              // die Waffe folgt dem Brustkorb, außer sie steht am Fuß; die Hände bleiben an ihr
+      const lage = x => { const h = new Haltung(this.figur.rig); h.lokal = x.knochen; h.versetze(...x.wurzel); return h.welt('brust'); }, v = lage(p), j = lage(n), f = 1 - (p.amFuss || 0);
+      n = waffeMit(n, EINS.clone().slerp(j.q.clone().multiply(v.q.clone().invert()), f), v.p, j.p.clone().sub(v.p).multiplyScalar(f));
+    }
+    return n;
   }
   _stelle() { this.letzte = this._pose(); this.figur.anwenden(this.letzte); }
   // Standbild: Clip an fester Phase, Nachschwingen eingependelt (für Vorschau und Prüfbilder, wiederholbar)
   setzePhase(name, phase, einschwingen = 1.0) {
-    const c = this.clips[name]; this.name = name; this.alt = null; this.blende = 1; this.stoss = []; this.stand = null; this.nachlauf = null; Object.assign(this.zielIst, this.ziel);
+    const c = this.clips[name]; this.name = name; this.alt = null; this.blende = 1; this.stoss = []; this.stand = null; this.gegen = 0; this.halten = false; this.nachlauf = null; Object.assign(this.zielIst, this.ziel);
     const N = this.nachschwingen, n = N ? Math.round(einschwingen * 60) : 0, ph = p => c.schleife ? frakt(p) : klemme(p);
     for (let i = n; i >= 0; i--) { this.phase = ph(phase - i / 60 / c.dauer); this.zeit = this.phase * c.dauer; this._stelle(); if (N) { if (i === n) N.zuruecksetzen(); N.update(1 / 60); } }
     this.phase = phase; return this;
@@ -191,5 +239,5 @@ export class Spieler {
     const opt = { rig: this.figur.rig, ziel: this.zielIst, zeit: this.zeit, ...this.zusatz }, a = (this.alt.pose || c.pose(this.alt.phase, opt)).wurzel, b = this.clips[passend].pose(0, opt).wurzel;
     this.nachlauf = { t: 0, x: a[0] - b[0], z: a[2] - b[2] };
   }
-  belebe(name) { this.tot = false; this.zusatz = {}; this.stoss = []; this.stand = null; this.nachlauf = null; this.alt = null; this.name = null; if (name) this.spiele(name, { blende: 0 }); }
+  belebe(name) { this.tot = false; this.zusatz = {}; this.stoss = []; this.stand = null; this.gegen = 0; this.halten = false; this.nachlauf = null; this.alt = null; this.name = null; if (name) this.spiele(name, { blende: 0 }); }
 }

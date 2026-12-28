@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grenzwacht – Zwergen-Clips</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #2a2d33; color: #ece6d8; font: 14px/1.35 system-ui, sans-serif; overflow: hidden; }
+  canvas { display: block; touch-action: none; }
+  #oben { position: fixed; top: 0; left: 0; right: 0; padding: max(8px, env(safe-area-inset-top)) 12px 8px; pointer-events: none; }
+  #oben h1 { margin: 0; font-size: 17px; } #werte { font-size: 12px; opacity: .85; white-space: pre-line; }
+  #unten { position: fixed; left: 0; right: 0; bottom: 0; padding: 8px 8px max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; background: linear-gradient(transparent, #1c1f24cc 35%); }
+  .reihe { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; align-items: center; }
+  button { background: #33373f; color: #f0ece2; border: 1px solid #6b717d; border-radius: 8px; padding: 8px 11px; font: inherit; font-size: 13px; min-height: 38px; }
+  button.an { background: #556070; border-color: #c8d2e0; }
+  label { display: flex; align-items: center; gap: 6px; font-size: 12px; } input[type=range] { width: 120px; height: 28px; } #phase { width: min(60vw, 420px); }
+  body.bild #oben, body.bild #unten { display: none; }
+</style>
+<script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.js" } }</script>
+</head>
+<body>
+<div id="oben"><h1>Zwergen-Armbrustschützen – Clips</h1><div id="werte">lädt …</div></div>
+<div id="unten">
+  <div class="reihe"><label>Phase <input id="phase" type="range" min="0" max="1" step="0.001" value="0"></label><button id="pause">Pause</button><button id="lupe">Zeitlupe</button></div>
+  <div class="reihe"><label>Höhe <input id="hoehe" type="range" min="-45" max="20" step="1" value="0"></label><label>Seite <input id="seite" type="range" min="-50" max="50" step="1" value="0"></label><label>Drehen <input id="gier" type="range" min="-180" max="180" step="1" value="0"></label></div>
+  <div class="reihe" id="clips"></div>
+  <div class="reihe" id="stufen"></div>
+  <div class="reihe" id="ansichten"></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from '../../vendor/three/addons/controls/OrbitControls.js';
+import { ladeBausatz, neueFigur, LEUCHTEN } from '../animation/skelett.js';
+import * as IK from '../animation/ik.js';
+import { Spieler } from '../animation/spieler.js';
+import { erzeugeNachschwingen } from '../animation/nachschwingen.js';
+import { CLIPS } from '../animation/clips-zwerg.js';
+
+// URL: ?stufe=1|2|3 &clip=<name> &phase=0..1 (hält an) &ansicht=schraeg|seite|links|vorn|hinten|oben|spiel &hoehe= &seite= (Zielwinkel in Grad)
+//      &tempo= &stoff=0 (ohne Nachschwingen) &bild=1 (ohne Bedienung) &fassung=spiel|fern &modelle=<Ordner> &koerper=<glb> &teile=a.glb,b.glb &waffe=<glb>
+const params = new URLSearchParams(location.search), bildmodus = params.get('bild') === '1';
+if (bildmodus) document.body.classList.add('bild');
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.prepend(renderer.domElement);
+const szene = new THREE.Scene(); szene.background = new THREE.Color(0x3a3e46);
+const haupt = new THREE.DirectionalLight(0xfff0e0, 2.6); haupt.castShadow = true; haupt.shadow.mapSize.set(1024, 1024);
+Object.assign(haupt.shadow.camera, { left: -2.2, right: 2.2, top: 2.2, bottom: -2.2, near: 0.5, far: 14 }); haupt.shadow.bias = -0.0005; haupt.shadow.normalBias = 0.012;
+szene.add(haupt, haupt.target);
+const fuell = new THREE.DirectionalLight(0xc8d8ff, 1.2); fuell.position.set(-3, 2, 2); szene.add(fuell);
+const kante = new THREE.DirectionalLight(0xffffff, 1.4); kante.position.set(-1, 3, -4); szene.add(kante);
+szene.add(new THREE.HemisphereLight(0xdde4f0, 0x5a5044, 0.9));
+const kachel = document.createElement('canvas'); kachel.width = kachel.height = 128;
+{ const c = kachel.getContext('2d'); c.fillStyle = '#6a6e75'; c.fillRect(0, 0, 128, 128); c.fillStyle = '#5b5f66'; c.fillRect(0, 0, 64, 64); c.fillRect(64, 64, 64, 64); }
+const bodenTex = new THREE.CanvasTexture(kachel); bodenTex.colorSpace = THREE.SRGBColorSpace; bodenTex.wrapS = bodenTex.wrapT = THREE.RepeatWrapping; bodenTex.repeat.set(32, 32); bodenTex.anisotropy = 4;
+const boden = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.MeshStandardMaterial({ map: bodenTex, roughness: 0.95 })); boden.rotation.x = -Math.PI / 2; boden.receiveShadow = true; szene.add(boden);
+const kamera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.01, 60);
+const steuerung = new OrbitControls(kamera, renderer.domElement); steuerung.enableDamping = true;
+const M = [0, 0.66, 0.05];
+const ANSICHTEN = {
+  schraeg: ['Schräg', [2.1, 1.4, 3.4], M], vorn: ['Vorn', [0, 0.85, 4.1], M], seite: ['Rechts', [-4.1, 0.85, 0.05], M], links: ['Links', [4.1, 0.85, 0.05], M],
+  hinten: ['Hinten', [0, 1.0, -4.1], M], oben: ['Oben', [-0.5, 4.4, 0.2], [0, 0.6, 0.1]], schulter: ['Über die Schulter', [-0.75, 1.55, -1.0], [-0.05, 1.0, 0.5]], spiel: ['Spielkamera', [5.5, 9, 14], [0, 0.6, 0]],
+};
+const mark = (sel, f) => document.querySelectorAll(sel).forEach(b => b.classList.toggle('an', f(b)));
+function blick(pos, ziel, fov = 30) { kamera.fov = fov; kamera.updateProjectionMatrix(); steuerung.target.set(...ziel); kamera.position.set(...pos); kamera.lookAt(...ziel); }
+function ansicht(a) { const n = ANSICHTEN[a] || ANSICHTEN.schraeg, f = kamera.aspect < 0.8 ? 0.8 / kamera.aspect : 1; blick(n[1].map((x, i) => n[2][i] + (x - n[2][i]) * f), n[2]); mark('#ansichten [data-a]', b => b.dataset.a === a); }
+
+const basis = params.get('modelle') || '../modelle/zwerg/', gelenke = params.get('gelenke') || 'gelenke.json';
+let stufe = +(params.get('stufe') || 1), satz = null, figur = null, sp = null, stoff = null, clip = params.get('clip') || 'schuss', pause = false, lupe = false, tempo = +(params.get('tempo') || 1), meldung = '';
+const ziel = { hoehe: +(params.get('hoehe') || 0), seite: +(params.get('seite') || 0) }, el = id => document.getElementById(id);
+// Teile, die es noch nicht gibt, werden übersprungen (Modelle entstehen Schritt für Schritt)
+const gibtEs = async f => (await fetch(new URL(f, new URL(basis, location.href)), { method: 'HEAD' })).ok;
+async function lade(st) {
+  const fassung = params.get('fassung'); let quelle;
+  if (fassung) quelle = { basis, koerper: `zwerg${st}_${fassung}.glb`, gelenke };
+  else { const teile = params.has('teile') ? params.get('teile').split(',').filter(Boolean) : [`haare${st}.glb`, `kleidung${st}.glb`], da = await Promise.all(teile.map(gibtEs)), w = params.get('waffe') || `waffe${st}.glb`; quelle = { basis, koerper: params.get('koerper') || 'koerper.glb', gelenke, teile: teile.filter((_, i) => da[i]), waffe: await gibtEs(w) ? w : 'waffe1.glb' }; }
+  const neu = await ladeBausatz(quelle); figur?.entsorgen(); satz = neu; stufe = st; figur = neueFigur(satz); szene.add(figur.objekt);
+  stoff = params.get('stoff') === '0' ? null : erzeugeNachschwingen(figur); sp = new Spieler(figur, CLIPS, { nachschwingen: stoff }); Object.assign(sp.ziel, ziel); Object.assign(sp.zielIst, ziel); sp.auf('*', (n, d) => { meldung = `${n} (${(d.phase ?? 0).toFixed(2)})`; });
+  sp.spiele(CLIPS[clip] ? clip : 'schuss', { blende: 0, ab: 0 }); mark('#stufen [data-s]', b => +b.dataset.s === st);
+}
+function licht() { const z = steuerung.target; haupt.target.position.set(z.x, 0, z.z); haupt.position.set(z.x + 2.4, 4.4, z.z + 3); }
+function waehle(n) { clip = n; sp.spiele(n, { blende: 0.25, ab: n === 'schuss' ? 0 : null }); mark('#clips [data-c]', b => b.dataset.c === n); }
+const setzePause = p => { pause = p; el('pause').textContent = p ? 'Weiter' : 'Pause'; el('pause').classList.toggle('an', p); };
+el('pause').onclick = () => setzePause(!pause);
+el('lupe').onclick = () => { lupe = !lupe; el('lupe').classList.toggle('an', lupe); };
+el('phase').oninput = () => { setzePause(true); sp.setzePhase(clip, +el('phase').value, 0.6); };
+for (const n of ['hoehe', 'seite']) { el(n).value = ziel[n]; el(n).oninput = () => { sp.ziel[n] = ziel[n] = +el(n).value; }; }
+el('gier').oninput = () => { figur.objekt.rotation.y = el('gier').value * IK.GRAD; };
+try { await lade(stufe); } catch (e) { el('werte').textContent = 'Fehler: ' + e.message; throw e; }
+for (const n of Object.keys(CLIPS)) { const b = document.createElement('button'); b.dataset.c = n; b.textContent = CLIPS[n].titel || n; b.onclick = () => { waehle(n); setzePause(false); }; el('clips').append(b); }
+for (const [s, n] of [[1, 'Bergmann-Schütze'], [2, 'Klingenwacht'], [3, 'Runenmeister']]) { const b = document.createElement('button'); b.dataset.s = s; b.textContent = n; b.onclick = () => lade(s).catch(e => { meldung = 'Stufe ' + s + ' fehlt noch: ' + e.message; }); el('stufen').append(b); }
+for (const [a, n] of Object.entries(ANSICHTEN)) { const b = document.createElement('button'); b.dataset.a = a; b.textContent = n[0]; b.onclick = () => ansicht(a); el('ansichten').append(b); }
+mark('#clips [data-c]', b => b.dataset.c === clip); mark('#stufen [data-s]', b => +b.dataset.s === stufe);
+if (params.has('phase')) { setzePause(true); sp.setzePhase(clip, +params.get('phase')); }
+ansicht(params.get('ansicht') || 'schraeg');
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); kamera.aspect = innerWidth / innerHeight; kamera.updateProjectionMatrix(); });
+let letzt = performance.now(); const hand = bildmodus;
+function schleife(t) {
+  const dt = Math.min(0.05, (t - letzt) / 1000); letzt = t;
+  if (!hand) {
+    if (!pause) { const d = dt * (lupe ? 0.2 : 1); sp.tempo = tempo; sp.aktualisiere(d); el('phase').value = sp.phase; }
+    steuerung.update(); licht(); renderer.render(szene, kamera); const c = CLIPS[clip];
+    el('werte').textContent = `${c.titel} · Phase ${sp.phase.toFixed(2)} · ${c.dauer} s · Ziel ${Math.round(sp.zielIst.hoehe)}° hoch, ${Math.round(sp.zielIst.seite)}° seitlich\n${meldung ? 'Ereignis: ' + meldung : ''}`;
+  }
+  requestAnimationFrame(schleife);
+}
+licht(); if (bildmodus) { LEUCHTEN.zeit = 0; renderer.render(szene, kamera); }
+requestAnimationFrame(schleife);
+
+// ------------------------------------------------ Schnittstelle für Prüfskripte
+window.ZC = {
+  THREE, IK, CLIPS, szene, kamera, renderer, blick, ansicht, lade, LEUCHTEN,
+  get satz() { return satz; }, get figur() { return figur; }, get spieler() { return sp; },
+  phase(c, p, opt = {}, einschwingen = 0.6) { Object.assign(sp.ziel, { hoehe: 0, seite: 0 }, opt); sp.setzePhase(c, p, einschwingen); },
+  groesse(b, h) { renderer.setPixelRatio(1); renderer.setSize(b, h); },
+  zeichne(x, y, b, h) { licht(); const H = renderer.domElement.height; renderer.setViewport(x, H - y - h, b, h); renderer.setScissor(x, H - y - h, b, h); renderer.setScissorTest(true); kamera.aspect = b / h; kamera.updateProjectionMatrix(); renderer.render(szene, kamera); },
+  fertig: true,
+};
+</script>
+</body>
+</html>

@@ -17,7 +17,8 @@ import { klemme, weich, zerlege, anteil, hakenRuhe, handRahmen, rahmen } from '.
 export { hakenRuhe, handRahmen };
 
 const V = THREE.Vector3, Q = THREE.Quaternion;
-const SEITEN = ['l', 'r'], FINGER = ['zeige', 'mittel', 'ring', 'klein'];
+const SEITEN = ['l', 'r'], FINGER = ['zeige', 'mittel', 'ring', 'klein'], OBEN = new V(0, 1, 0), QUER = new V(1, 0, 0);
+const BART = { straenge: ['mitte', 'l', 'r'], stellen: [0.08, 0.36, 0.64, 0.98] };   // Gelenkstellen entlang der Stranglänge
 
 // ------------------------------------------------------------------ Gelenke → Rig
 // gelenke.json: Name → [x,y,z] in Sculta-Koordinaten (Meter, Z oben, Blick −Y). Fehlende Zusatzgelenke werden ergänzt.
@@ -127,7 +128,8 @@ export function gewichter(rig) {
     // Schulteranteil 0…1 (Mitte an der Achselebene; oben breiter als in der Achsel)
     // unterhalb der Achsel wandert die Grenze nach außen, damit Flanke und Hüfte nie am Arm hängen
     // weite > 1: breiterer Übergang für Überwürfe, die weiter vom Gelenk entfernt liegen (sonst stülpen sie sich vorn an der Schulter um)
-    const schulter = (pt, weite = 1) => { const b = (0.036 + 0.026 * weich(o.y - 0.12, o.y + 0.02, pt.y)) * weite; return weich(-b, b, eS(pt) - 0.55 * Math.max(0, o.y - 0.135 - pt.y)); };
+    const achsel = A.l1 < 0.22 ? [0.018, 0.044, 0.40, 0.080] : [0.036, 0.026, 0.55, 0.135];   // Zwerg: Oberarm liegt dicht am breiten Brustkorb, Übergang in der Achsel schmaler
+    const schulter = (pt, weite = 1) => { const b = (achsel[0] + achsel[1] * weich(o.y - 0.12, o.y + 0.02, pt.y)) * weite; return weich(-b, b, eS(pt) - achsel[2] * Math.max(0, o.y - achsel[3] - pt.y)); };
     arm[s] = { schulter,
       kette(G, pt, rest, tS, weit) {
         const a1 = st(tS, 0), a2 = st(tS, 1), a3 = st(tS, 2);
@@ -169,9 +171,9 @@ export function gewichter(rig) {
     const sg = s === 'l' ? 1 : -1, o = p['oberschenkel_' + s], k = p['unterschenkel_' + s], f = p['fuss_' + s], z = p['zehen_' + s];
     const eO = ebene(o, new V(sg * 0.60, -0.80, 0)), eK = ebene(k, ab('oberschenkel_' + s, 'unterschenkel_' + s).add(ab('unterschenkel_' + s, 'fuss_' + s)));
     const eF = ebene(f.clone().add(new V(0, 0.020, 0)), new V(0, -1, 0.12)), eZ = ebene(z, new V(0, 0, 1));
-    const st = (t, i) => klemme(t * 3 - i);
+    const st = (t, i) => klemme(t * 3 - i), kurz = p.rumpf.y - o.y < 0.145;   // Zwerg: kurze Hüfte, der Übergang muss vor der Naht zum Rumpf enden
     bein[s] = {
-      huefte: pt => weich(-0.075, 0.075, eO(pt)) * weich(-0.03, 0.05, sg * pt.x),
+      huefte: pt => weich(-0.075, 0.075, eO(pt)) * weich(-0.03, 0.05, sg * pt.x) * (kurz ? 1 - weich(p.rumpf.y - 0.050, p.rumpf.y - 0.008, pt.y) : 1),
       kette(G, pt, rest, tO, weit) {
         const a1 = st(tO, 0), a2 = st(tO, 1), a3 = st(tO, 2);
         G.push(['huefte1_' + s, (a1 - a2) * rest], ['huefte2_' + s, (a2 - a3) * rest]);
@@ -374,12 +376,14 @@ export function ketteFuer(name) {
   if (/^kiefer/.test(name)) return ['starr', 'kiefer'];
   if (/^kopf$/.test(name)) return ['rumpf'];
   if (/^rumpf_(koecher|schild)(_inschrift)?$/.test(name)) return ['starr', 'brust'];
+  if (/^rumpf_spitzhacke(_|$)/.test(name)) return ['starr', 'brust'];
   if (/^rumpf_gugel_zipfel/.test(name)) return ['zipfel'];
   if (/^rumpf_umhang(_saum)?$/.test(name)) return ['umhang'];
+  if (/^rumpf_umhang_fell/.test(name)) return ['cape'];                      // Fellkragen des Zwergs: wie der Schulterteil des Umhangs
   if (/^rumpf_koechergurt/.test(name)) return ['gurt'];
   if (/^becken_lendenschurz_(unten|vorn)(_flicken|_stiche)?$/.test(name)) return ['becken'];   // Ork: folgt den Beinen wie die Haut, sonst sticht der Oberschenkel beim Laufen durch
   if (/^rumpf_wappenrock|^becken_(wams|gambeson|kette|schurz|lendenschurz|guertel_(ende|loecher|zunge))/.test(name)) return ['rock'];
-  if (/^becken_(tasche|beutel|anhaenger)/.test(name)) return { block: ['rock'] };
+  if (/^becken_(tasche|bolzentasche|beutel|anhaenger)/.test(name)) return { block: ['rock'] };
   if (/^becken_/.test(name)) return ['rumpf'];
   if (/^becken$/.test(name)) return ['becken'];
   if (/^rumpf_gugel(_saum)?$/.test(name)) return ['cape'];
@@ -391,6 +395,10 @@ export function ketteFuer(name) {
   if (/^hand_._griff/.test(name)) return ['hand', s, 'griff'];
   if (/^hand_/.test(name)) return ['hand', s];
   if (/^(oberschenkel|unterschenkel|fuss)_/.test(name)) return ['bein', s];
+  if (/^armbrust_buegel_[lr]/.test(name)) return ['buegel', s];
+  if (/^armbrust_(nuss|abzug)/.test(name)) return ['starr', /nuss/.test(name) ? 'armbrust_nuss' : 'armbrust_abzug'];
+  if (/^armbrust(_|$)/.test(name)) return ['starr', 'armbrust'];
+  if (/^bart_(mitte|l|r)(_|$)/.test(name)) return ['bart', /^bart_(mitte|l|r)/.exec(name)[1]];
   if (/^bogen(_inschrift)?$/.test(name)) return ['starr', 'bogen'];
   if (/^bogen_(oben|unten)/.test(name)) return ['wurfarm', /oben/.test(name) ? 'oben' : 'unten'];
   if (/^pfeil/.test(name)) return ['starr', 'pfeil'];
@@ -414,6 +422,8 @@ const EINZUG = [
   { wenn: 'rumpf_umhang', teile: /^oberarm_._(schulter|kette)$/, tiefe: 0.011, y: [1.34, 1.40] },
   { wenn: 'rumpf_umhang', teile: /^(rumpf_gambeson|rumpf_aketon|hals_gambeson|hals_aketon|oberarm_._aermel|oberarm_._aermel_naehte)$/, tiefe: 0.017, y: [1.33, 1.40], x: [0.065, 0.105] },
 ];
+// Die Höhen gelten für den Menschen (Schultergelenk 1,445 m); bei anderen Figuren wandern sie mit deren Schultergelenk mit.
+const SCHULTER = 1.445, hoeheFuer = (rig, y) => { const o = rig.p.oberarm_l.y; return Math.abs(o - SCHULTER) < 1e-6 || rig.p.kiefer ? y : o + y - SCHULTER; };
 // Umhang über Schulterstücken: rund um das Schultergelenk etwas weiter
 const WEITE = { wenn: 'oberarm_l_schulter', teile: /^rumpf_umhang(_saum)?$/, um: 0.010 };
 // Doppellagiger Stoff (Umhang, Gugel): halbe Stoffstärke = halber Abstand zur gegenüberliegenden Lage (Median aus Stichproben).
@@ -433,7 +443,10 @@ function klasse(m, name) {
   if (/gugel|wams|hose|gambeson|aketon|leinen|wolle|stoff|filz|gamasche|naht|kordel/.test(n)) return 'stoff';
   return 'fest';
 }
-function stoffe() {
+// Leuchtende Teile (nur Runen des Zwergs und Grubenlampe): eigene Punktwerte rgb = Leuchtfarbe, a = Anteil des Pulsierens
+const LEUCHTET = /_runen(_|$)|^kopf_lampe/;
+export const LEUCHTEN = { staerke: 1.5, zeit: null };                       // zeit: feste Zeit in Sekunden für Prüfbilder, sonst läuft die Uhr
+function stoffe(leuchtet = false) {
   const punktwerte = m => {                       // Metall und Rauheit je Punkt
     m.onBeforeCompile = sh => {
       sh.vertexShader = 'attribute vec2 pbr; varying vec2 vPbr;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vPbr = pbr;');
@@ -452,8 +465,21 @@ function stoffe() {
     auge: P({ clearcoat: 1, clearcoatRoughness: 0.03 }),
     stoff: P({ sheen: 0.25, sheenRoughness: 0.8, sheenColor: c(0.5, 0.48, 0.44) }),
     stoff2: P({ sheen: 0.25, sheenRoughness: 0.8, sheenColor: c(0.5, 0.45, 0.42), side: THREE.DoubleSide }),
-    fest: punktwerte(new THREE.MeshStandardMaterial(grund)),
+    fest: leuchtet ? glutwerte(punktwerte(new THREE.MeshStandardMaterial({ ...grund, emissive: c(1, 1, 1) }))) : punktwerte(new THREE.MeshStandardMaterial(grund)),
   };
+}
+// Leuchten je Punkt im gemeinsamen Material „fest“: kein zusätzlicher Zeichenaufruf, jede Figur pulsiert für sich
+function glutwerte(m) {
+  const pbr = m.onBeforeCompile, uhr = { value: 0 }, kraft = { value: LEUCHTEN.staerke };
+  m.onBeforeCompile = (sh, r) => {
+    pbr(sh, r); sh.uniforms.uUhr = uhr; sh.uniforms.uKraft = kraft;
+    sh.vertexShader = 'attribute vec4 glut; varying vec3 vGlut; uniform float uUhr;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+ float gPhase = uUhr + modelMatrix[3].x * 1.7 + modelMatrix[3].z * 2.3; vGlut = glut.rgb * (1.0 + glut.a * (0.20 * sin(gPhase * 1.9 + position.y * 6.0) + 0.06 * sin(gPhase * 5.3)));`);
+    sh.fragmentShader = 'varying vec3 vGlut; uniform float uKraft;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vGlut * uKraft;');
+  };
+  m.customProgramCacheKey = () => 'grenzwacht-pbr-glut';
+  m.onBeforeRender = () => { uhr.value = LEUCHTEN.zeit ?? performance.now() / 1000 % 3600; kraft.value = LEUCHTEN.staerke; };
+  return m;
 }
 
 // Normalen deckungsgleicher Randpunkte mitteln (nur ähnlich gerichtete), damit Schnittkanten unsichtbar bleiben
@@ -537,6 +563,16 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
     bogen.sehnenlaenge = 2 * sehnenHaelfte(bogen, 0, null).laenge;
   }
   const hatPfeil = !!alle.pfeil, pfeilLaenge = hatPfeil ? box(punkte('pfeil')).max.z : 0.8; if (hatPfeil) neu('pfeil', null, new V());
+  // --- Armbrust: eigenes Koordinatensystem wie der Bolzen, Ursprung = Nuss, +Z Schussrichtung, +Y oben. Der Clip gibt Ort und Drehung vor.
+  const armbrust = alle.armbrust ? ARMBRUST : null; rig.armbrust = armbrust;
+  if (armbrust) {
+    neu('armbrust', null, new V()); neu('armbrust_nuss', 'armbrust', new V(...armbrust.nuss)); neu('armbrust_abzug', 'armbrust', new V(...armbrust.abzug));
+    for (const s of SEITEN) armbrust.stufen.forEach((x, i) => neu(`buegel_${s}${i + 1}`, i ? `buegel_${s}${i}` : 'armbrust', new V(s === 'l' ? x : -x, armbrust.mitte.y, buegelZ(armbrust, x))));
+  }
+  if (alle.becken_bolzentasche) {                                            // Bolzentasche: Mitte der Öffnung, Achse nach oben, oberstes Ende der Bolzen
+    const e = punkte('becken_bolzentasche'), bb = box(e), H = bb.max.y - bb.min.y, oben = box(e.filter(q => q.y > bb.max.y - 0.05)).getCenter(new V()), unten = box(e.filter(q => q.y < bb.min.y + 0.05)).getCenter(new V());
+    rig.tasche = { oben, achse: oben.clone().sub(unten).normalize(), hoehe: H };
+  }
   // Angaben für die Clips: Bogenmaße, Köcher (Nocke eines Pfeils und Achse nach oben, Ruhepose)
   rig.bogen = bogen; rig.pfeilLaenge = pfeilLaenge;
   if (alle.rumpf_koecher) {
@@ -554,6 +590,15 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
     const b = punkte('rumpf_gugel_zipfel'), bb = box(b), H = bb.max.y - bb.min.y, q = i => { const y = bb.max.y - H * i, r = b.filter(k => Math.abs(k.y - y) < 0.02); return box(r).getCenter(new V()); };
     const a = [0.14, 0.42, 0.7].map(q); a.forEach((pos, i) => neu('zipfel' + (i + 1), i ? 'zipfel' + i : 'brust', pos));
     federn.zipfel = { punkte: [...a, q(0.98)] };
+  }
+  // Hängender Bart: je Strang (Mitte, links, rechts) eine Kette entlang seiner Mittellinie; oben ist er fest am Kinn
+  for (const s of BART.straenge) if (alle['bart_' + s]) {
+    const b = punkte('bart_' + s), bb = box(b), H = bb.max.y - bb.min.y, q = t => { const y = bb.max.y - H * t, r = b.filter(k => Math.abs(k.y - y) < 0.012 + H * 0.02), c = box(r.length ? r : b).getCenter(new V()); c.y = y; return c; };
+    const a = BART.stellen.map(q); a.slice(0, -1).forEach((pos, i) => neu(`bart_${s}${i + 1}`, i ? `bart_${s}${i}` : 'kopf', pos));
+    // Halbmesser der Stränge an jeder Stelle (Breite und Dicke), für die Berührung mit Brust und Armbrust
+    const mass = BART.stellen.map((t, i) => { const r = b.filter(k => Math.abs(k.y - a[i].y) < 0.015), m = box(r.length ? r : b).getSize(new V()); return [m.x / 2, m.z / 2]; });
+    (federn.bart ||= {})[s] = { punkte: a, mass };
+    (rig.bart ||= {})[s] = { oben: a[0], unten: a[a.length - 1], vorn: y => { let i = 0; while (i < a.length - 2 && y < a[i + 1].y) i++; const u = klemme((a[i].y - y) / (a[i].y - a[i + 1].y)); return a[i].z + mass[i][1] + (a[i + 1].z + mass[i + 1][1] - a[i].z - mass[i][1]) * u; } };   // vorn(y): Vorderseite des Strangs, für die Hand am Bart
   }
   if (alle.rumpf_umhang) {
     const b = punkte('rumpf_umhang'), bb = box(b), oben = rig.p.brust.y + 0.03, unten = bb.min.y, R = 5, S = 5;
@@ -595,6 +640,12 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
       }
       return r;
     },
+    buegel: (pt, GL, s) => { const x = Math.abs(pt.x), r = []; let t = 0; for (const h of armbrust.stufen) t += klemme((x - h) / 0.05 + 0.5); lerpKette(r, ['armbrust', ...armbrust.stufen.map((_, i) => `buegel_${s}${i + 1}`)], t); return r; },
+    bart: (pt, GL, s) => {
+      const a = federn.bart[s]?.punkte || federn.bart[BART.straenge.find(k => federn.bart[k])].punkte, n = a.length - 1, r = []; let t = 0;
+      for (let i = 0; i < n; i++) { const w = (a[i].y - a[i + 1].y) * 0.5; t += klemme((a[i].y - pt.y) / (2 * w) + (i ? 0.5 : 0.35)); }
+      lerpKette(r, ['kopf', ...a.slice(1).map((_, i) => `bart_${s}${i + 1}`)], t); return r;
+    },
     wurfarm: (pt, GL, seite) => {
       const d = pt.clone().sub(bogen.g), h = d.dot(bogen.hoch) * (seite === 'oben' ? 1 : -1), st = bogen.stufen, r = [];
       let t = 0; for (const s of st) t += klemme((h - s.h) / 0.10 + 0.5);
@@ -613,14 +664,16 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
     for (const q of punkte('rumpf_schild')) { let nah = false; for (let a = -1; a < 2 && !nah; a++) for (let b = -1; b < 2 && !nah; b++) for (let c = -1; c < 2 && !nah; c++) nah = !!l.get(k(f(q.x) + a, f(q.y) + b, f(q.z) + c))?.some(x => x.distanceToSquared(q) < z * z); if (nah) ringe.push(q); }
   }
   const amRing = q => { let d = 1; for (const r of ringe) d = Math.min(d, r.distanceTo(q)); return weich(0.045, 0.012, d); };
-  const eimer = {}, bereiche = {}, ab = new V(), pt = new V(), GL = [], acht = new Float64Array(knochen.length);
+  const leuchtet = namen.some(n => LEUCHTET.test(n)), eimer = {}, bereiche = {}, ab = new V(), pt = new V(), GL = [], acht = new Float64Array(knochen.length);
   for (const name of namen) {
     let k = ketteVon(name), fest = null;
     if (k && k.block) { const b = box(punkte(name)), c = b.getCenter(new V()); c.y = b.max.y; const grund = alle.becken_tasche && /^becken_tasche/.test(name) ? box(punkte('becken_tasche')) : b; grund.getCenter(c); c.y = grund.max.y - 0.03; fest = G(k.block, c, []).map(x => [...x]); }
-    const ein = EINZUG.filter(z => alle[z.wenn] && z.teile.test(name)), weite = !!alle[WEITE.wenn] && WEITE.teile.test(name), von = Object.fromEntries(Object.entries(eimer).map(([c, e]) => [c, e.n]));
+    const ein = EINZUG.filter(z => alle[z.wenn] && z.teile.test(name)).map(z => ({ ...z, y: z.y.map(y => hoeheFuer(rig, y)) })), weite = !!alle[WEITE.wenn] && WEITE.teile.test(name), von = Object.fromEntries(Object.entries(eimer).map(([c, e]) => [c, e.n]));
     const halb = /^rumpf_(umhang|gugel)$/.test(name) ? halbeStaerke(alle[name].map(x => x.geo)) : 0; if (halb) info.stoffstaerke = +(halb * 2000).toFixed(1);
     for (const { geo, mat } of alle[name]) {
-      const kl = klasse(mat, name), e = eimer[kl] ||= { pos: [], nor: [], far: [], pbr: [], ski: [], skw: [], ix: [], n: 0 };
+      const glut = leuchtet && LEUCHTET.test(name) && Math.max(...(mat.leuchten || [0])) > 0 ? [...mat.leuchten, /^kopf_lampe/.test(name) ? 0.25 : 1] : null;
+      const kl = glut ? 'fest' : klasse(mat, name), e = eimer[kl] ||= { pos: [], nor: [], far: [], pbr: [], ski: [], skw: [], ix: [], n: 0 };
+      if (leuchtet && kl === 'fest') e.glut ||= [];
       if (!geo.attributes.normal) geo.computeVertexNormals();
       const wieHaut = folge && AUF_HAUT.test(name) ? folge(geo, name) : null;
       if (wieHaut && ringe.length && /^rumpf_brustriemen/.test(name)) for (let i = 0; i < wieHaut.length; i++) { const f = amRing(pt.fromBufferAttribute(geo.attributes.position, i)); if (f > 0 && wieHaut[i]) wieHaut[i] = [['brust', f], ...wieHaut[i].map(([n, w]) => [n, w * (1 - f)])]; }
@@ -635,7 +688,7 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
           if (weite) { const o = rig.p[pt.x > 0 ? 'oberarm_l' : 'oberarm_r'], d = rig.arm[pt.x > 0 ? 'l' : 'r'].d1; ab.subVectors(pt, o); ab.addScaledVector(d, -Math.max(0, ab.dot(d))); const w = WEITE.um * weich(0.09, 0.15, Math.abs(pt.x)) * weich(0.20, 0.13, ab.length()); ab.normalize(); px += ab.x * w; py += ab.y * w; pz += ab.z * w; }
           e.pos.push(px, py, pz); e.nor.push(N.getX(i), N.getY(i), N.getZ(i));
           if (C) e.far.push(mat.farbe[0] * C.getX(i), mat.farbe[1] * C.getY(i), mat.farbe[2] * C.getZ(i)); else e.far.push(mat.farbe[0], mat.farbe[1], mat.farbe[2]);
-          e.pbr.push(mat.metall, mat.rauheit);
+          e.pbr.push(mat.metall, mat.rauheit); if (e.glut) { if (glut) e.glut.push(...glut); else e.glut.push(0, 0, 0, 0); }
           const g = fest || wieHaut?.[i] || rechne(k, pt, GL);
           // gleiche Knochen zusammenzählen, vier stärkste behalten
           const da = []; for (const [n, w] of g) if (w > 1e-4) { const b = index[n]; if (b == null) throw new Error('Knochen fehlt: ' + n); if (!acht[b]) da.push(b); acht[b] += w; }
@@ -654,13 +707,14 @@ export async function ladeBausatz({ basis = './', koerper, gelenke, teile = [], 
     const g = new THREE.BufferGeometry(), f = (a, n) => new THREE.BufferAttribute(new Float32Array(a), n);
     g.setAttribute('position', f(e.pos, 3)); g.setAttribute('normal', f(e.nor, 3)); g.setAttribute('color', f(e.far, 3));
     g.setAttribute('pbr', f(e.pbr, 2)); g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(e.ski), 4)); g.setAttribute('skinWeight', f(e.skw, 4));
+    if (e.glut) g.setAttribute('glut', f(e.glut, 4));
     g.setIndex(new THREE.BufferAttribute(e.n > 65535 ? new Uint32Array(e.ix) : new Uint16Array(e.ix), 1));
     g.boundingSphere = new THREE.Sphere(new V(0, 1, 0), 2.2);
     netze.push({ klasse: kl, geo: g }); info.dreiecke += e.ix.length / 3;
   }
   // Sohlenhöhe: so weit wird die Figur angehoben, damit Schuhe auf dem Boden stehen
   let sohle = 0; for (const n of namen) if (/^fuss_/.test(n)) sohle = Math.min(sohle, box(punkte(n)).min.y);
-  return { rig, knochen, index, hilfe, netze, stoffe: stoffe(), bogen, federn, hatPfeil, pfeilLaenge, sohle, bereiche, info };
+  return { rig, knochen, index, hilfe, netze, stoffe: stoffe(leuchtet), bogen, armbrust, federn, hatPfeil, pfeilLaenge, sohle, bereiche, info };
 }
 
 // ------------------------------------------------------------------ Bogenbiegung (ebene Rechnung im Bogenrahmen)
@@ -677,6 +731,27 @@ function sehnenHaelfte(b, beta, N, vz = 1) {
   // Sehnenbrücke: greift, solange die gerade Linie M–K dort vor der Brücke (näher am Bogen) läge
   if (B) { const t = (B.h - M.h) / (K.h - M.h), linie = M.v + (K.v - M.v) * t; if (linie > B.v - 1e-5) return { laenge: Math.hypot(B.h - M.h, B.v - M.v) + Math.hypot(K.h - B.h, K.v - B.v), K, B, M }; }
   return { laenge: Math.hypot(K.h - M.h, K.v - M.v), K, B: null, M };
+}
+
+// ------------------------------------------------------------------ Armbrust
+// Maße in Metern (alle drei Stufen gleich). Bügel: Kreisbogen um z = mitte.z − radius, ab |x| = stufen[0] biegt er sich an fünf Stellen.
+// Die Sehne ist ein Seil fester Länge zwischen den Kerben; je weiter sie zurückliegt, desto stärker biegt sich der Bügel.
+export const ARMBRUST = {
+  nuss: [0, -0.014, 0.004], nussWeg: 80, abzug: [0, -0.030, -0.030], abzugWeg: 7, mitte: { y: -0.026, z: 0.255 }, radius: 0.453, kerbe: { x: 0.290, z: 0.150 },
+  stufen: [0.045, 0.095, 0.145, 0.195, 0.245], ruhe: 0.150, sehne: 0.290, dicke: 0.003, nussBreite: 0.009,
+  ablage: { p: new V(-0.62, 0.362, 0.10), q: new Q().setFromAxisAngle(new V(1, 0, 0), Math.PI / 2) },   // ohne Vorgabe steht die Waffe senkrecht neben der Figur
+};
+const buegelZ = (A, x) => A.mitte.z - A.radius + Math.sqrt(A.radius * A.radius - x * x);
+function kerbeBei(A, beta) {                                                // linke Kerbe (x, z) bei Gesamtwinkel beta
+  let x = A.kerbe.x, z = A.kerbe.z; const n = A.stufen.length, c = Math.cos(beta / n), s = Math.sin(beta / n);
+  for (let i = n - 1; i >= 0; i--) { const u = A.stufen[i], w = buegelZ(A, u), dx = x - u, dz = z - w; x = u + dx * c + dz * s; z = w - dx * s + dz * c; }
+  return { x, z };
+}
+// Biegung, bei der die Sehne genau von Kerbe zu Kerbe reicht. Sie läuft über zwei Punkte (±breite, z), zwischen ihnen gerade.
+function biegungFuer(A, z, breite) {
+  let lo = 0, hi = 1.2; const frei = A.sehne - breite;
+  for (let i = 0; i < 24; i++) { const b = (lo + hi) / 2, k = kerbeBei(A, b); if (Math.hypot(k.x - breite, k.z - z) > frei) lo = b; else hi = b; }
+  return hi < 1e-5 ? 0 : hi;
 }
 
 // ------------------------------------------------------------------ Figur
@@ -701,11 +776,13 @@ class Figur {
     this.haupt = Object.keys(satz.rig.eltern);
     this.wurzelRuhe = satz.rig.p.becken.clone();
     this.pfeilModus = null;
-    if (satz.bogen) this.sehne = this._sehneBauen();
+    if (satz.bogen || satz.armbrust) this.sehne = this._sehneBauen();
     this.ruhe();
   }
   ruhe() { for (const { name } of this.satz.knochen) this.k[name].quaternion.identity(); this.k.becken.position.copy(this.wurzelRuhe); this._hilfe(); this.bogenRuhe(); }
   // pose: { wurzel:[x,y,z], knochen:{name:Quaternion}, bogenDreh?:Grad, pfeil?:'sehne'|'hand'|null, sehne?:'hand'|null }
+  // Armbrust: pose.armbrust = { p, q (Figurraum, Ursprung Nuss), sehne: z der Sehnenmitte (0 = gespannt, 0,15 = Ruhe), breite: halber gerader Teil der Sehne,
+  //   nuss: 0 hält … 1 gelöst, abzug: 0 … 1 gedrückt } und pose.pfeil = 'rille' | 'hand' (dann pfeilP, pfeilQ im Figurraum) | null
   anwenden(pose) {
     const w = pose.wurzel; this.k.becken.position.set(this.wurzelRuhe.x + w[0], this.wurzelRuhe.y + w[1], this.wurzelRuhe.z + w[2]);
     for (const n of this.haupt) { const q = pose.knochen[n]; if (q) this.k[n].quaternion.copy(q); else this.k[n].quaternion.identity(); }
@@ -726,9 +803,24 @@ class Figur {
     const a = this.punkt(`finger_zeige3_${s}`, hakenRuhe(this.rig, s, 'zeige')), b = this.punkt(`finger_mittel3_${s}`, hakenRuhe(this.rig, s, 'mittel'));
     return ziel.copy(a).add(b).multiplyScalar(0.5);
   }
-  bogenRuhe() { if (this.sehne) { this.innen.updateWorldMatrix(true, true); this._bogenBiegen(null, 0); this.pfeilZeigen(false); } }
+  bogenRuhe() { if (this.satz.armbrust) { this.innen.updateWorldMatrix(true, true); this._armbrustStellen({}); return; } if (this.sehne) { this.innen.updateWorldMatrix(true, true); this._bogenBiegen(null, 0); this.pfeilZeigen(false); } }
   pfeilZeigen(an) { if (this.k.pfeil) { this.k.pfeil.scale.setScalar(an ? 1 : 1e-4); if (!an) this.k.pfeil.position.set(0, 0.5, 0); } }
+  _armbrustStellen(pose) {
+    const A = this.satz.armbrust, a = pose.armbrust || A.ablage, k = this.k, w = k.armbrust, z = a.sehne ?? A.ruhe, breite = Math.max(A.nussBreite, a.breite || 0), n = A.stufen.length;
+    w.position.copy(a.p); w.quaternion.copy(a.q);
+    const beta = this.biegung = biegungFuer(A, Math.min(z, A.ruhe), breite);
+    for (let i = 1; i <= n; i++) { k['buegel_l' + i].quaternion.setFromAxisAngle(OBEN, beta / n); k['buegel_r' + i].quaternion.setFromAxisAngle(OBEN, -beta / n); }
+    k.armbrust_nuss.quaternion.setFromAxisAngle(QUER, (a.nuss || 0) * A.nussWeg * Math.PI / 180); k.armbrust_abzug.quaternion.setFromAxisAngle(QUER, (a.abzug || 0) * A.abzugWeg * Math.PI / 180);
+    w.updateMatrixWorld(true);
+    const K = kerbeBei(A, beta), P = (x, z) => new V(x, 0, z).applyQuaternion(a.q).add(a.p);
+    this.nock = P(0, z); this.sehnenLinie = [P(-K.x, K.z), P(-breite, z), P(breite, z), P(K.x, K.z)]; this._sehneZeichnen(this.sehnenLinie, A.dicke);
+    const modus = pose.pfeil || null, pf = k.pfeil; this.pfeilModus = modus; this.pfeilZeigen(!!modus); if (!pf) return;
+    if (modus === 'rille') { pf.position.set(0, 0, a.bolzen || 0).applyQuaternion(a.q).add(a.p); pf.quaternion.copy(a.q); }
+    else if (modus) { pf.position.copy(pose.pfeilP); pf.quaternion.copy(pose.pfeilQ); }
+    pf.updateMatrixWorld(true);
+  }
   _requisiten(pose) {
+    if (this.satz.armbrust) { this._armbrustStellen(pose); return; }
     if (!this.sehne) return;
     const b = this.satz.bogen, bo = this.k.bogen, lok = q => { const m = bo.worldToLocal(this.innen.localToWorld(q.clone())); return { h: m.dot(b.hoch), v: m.dot(b.vorn), x: m.dot(b.quer) }; };
     let N = null; const H = this.haken('r');
