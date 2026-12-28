@@ -38,9 +38,9 @@ function drehkurve(liste) {
 const HANDDICKE = 0.0165;                                                   // Handgelenkebene bis Handfläche
 // Fingerhaltungen (Grad je Glied, vierter Wert = Spreizen)
 export const FINGER = {
-  griff: { zeige: [-9, 8, 14, 0], mittel: [48, 61.6, 59.5, 0], ring: [40, 70.4, 49.7, 0], klein: [26, 44, 38.5, 0], daumen: [-15, 24.7, 23, -20] },
-  gezogen: { zeige: [-9, 8, 14, 0], mittel: [63, 52.8, 40.6, 0], ring: [48, 61.6, 49, 0], klein: [40, 52.8, 30.1, 0], daumen: [-15, 24.7, 23, -20] },
-  stuetze: { zeige: [-9, 6, 6, 0], mittel: [8, 52.8, 53.9, 0], ring: [24, 52.8, 56, 0], klein: [40, 44, 23.1, 0], daumen: [9, 31.3, 11.8, 10] },
+  griff: { zeige: [-9, 8, 14, 0], mittel: [40, 71.5, 58.8, 0], ring: [40, 70.4, 45.5, 0], klein: [26, 44, 44.8, 0], daumen: [-15, 26.9, 6.2, -20] },
+  gezogen: { zeige: [-9, 8, 14, 0], mittel: [56, 61.6, 40.6, 0], ring: [48, 61.6, 46.2, 0], klein: [40, 52.8, 34.3, 0], daumen: [-15, 26.9, 6.2, -20] },
+  stuetze: { zeige: [-9, 3, 0, 0], mittel: [0, 52.8, 59.5, 0], ring: [32, 44, 42.7, 0], klein: [40, 44, 28, 0], daumen: [9, 21.4, 16.7, 10] },
   haken: { zeige: [12, 72, 44], mittel: [20, 74, 42], ring: [22, 74, 42], klein: [34, 66, 40], daumen: [12, 26, 40, -20] },
   zange: { zeige: [44, 44, 26], mittel: [48, 48, 30], ring: [54, 56, 34], klein: [58, 60, 36], daumen: [18, 20, 20, -30] },
   offen: { zeige: [6, 14, 10, -6], mittel: [8, 16, 12, -1], ring: [10, 20, 14, 3], klein: [14, 24, 16, 8], daumen: [2, 6, 10] },
@@ -68,8 +68,8 @@ export function griffe(rig) {
   // Handgelenk, Fingerrichtung und Zeigefingerseite; so gesucht, dass die Haut die Säule berührt (Werkzeug griffsuche)
   const fest = (s, p, lang, hoch) => ({ p: v(...p), q: rahmen(v(...lang), v(...hoch)).multiply(handMass(rig, s).basis) });
   c = {
-    abzug: fest('r', [-0.0526, 0.0238, -0.1724], [0.2849, -0.7394, 0.61], [-0.1176, 0.6047, 0.7878]),
-    stuetze: fest('l', [0.0511, -0.0793, 0.0785], [-0.5487, 0.1323, 0.8255], [0.8349, 0.0349, 0.5494]),
+    abzug: fest('r', [-0.053, 0.0216, -0.1791], [0.2941, -0.7114, 0.6383], [-0.1058, 0.6396, 0.7614]),
+    stuetze: fest('l', [0.046, -0.081, 0.0618], [-0.5093, 0.1438, 0.8485], [0.8575, 0.0021, 0.5144]),
     sehne: z => ({ l: a('l', 'haken', v(0.072, 0, z), n(-0.05, 0.12, 1), v(-1, 0, 0)), r: a('r', 'haken', v(-0.072, 0, z), n(0.05, 0.12, 1), v(1, 0, 0)) }),
   };
   griffCache.set(rig, c); return c;
@@ -137,8 +137,8 @@ const S = {
   ziel: K([0, 0.6], [0.40, 1], [Z.halt, 1], [1.40, 0], [2.95, 0], [3.5, 0.6]), // so viel der Zielrichtung macht der Körper mit
   //          drehen, neigen, kippen
   becken: K([0, [-35, 2, 0]], [Z.an, [-36, 3, 0]], [Z.halt, [-36, 3, 0]], [1.60, [2, 32, 0]], [Z.zug, [2, 34, 0]], [Z.rast, [2, 24, 0]], [2.42, [0, 22, 1]], [2.76, [-20, 5, 2]], [3.14, [-22, 4, 0]]),
-  brust: K([0, [-44, 6, 1]], [Z.an, [-46, 5, 4]], [Z.halt, [-45, 7, 3]], [1.60, [3, 45, 0]], [Z.zug, [3, 47, 0]], [Z.rast, [3, 36, 0]], [2.42, [0, 38, 2]], [2.76, [-26, 12, 5]], [2.95, [-25, 10, 0]], [3.18, [-23, 10, 0]]),
-  x: K([0, 0], [Z.an, 0.010], [Z.halt, 0.006], [1.60, -0.005], [Z.rast, 0], [2.76, -0.012], [3.2, -0.004]),
+  brust: K([0, [-44, 6, 1]], [Z.an, [-46, 5, 4]], [Z.halt, [-45, 7, 3]], [1.60, [3, 45, 0]], [Z.zug, [3, 47, 0]], [Z.rast, [3, 47, 0]], [2.42, [0, 46, 2]], [2.76, [-26, 12, 5]], [2.95, [-25, 10, 0]], [3.18, [-23, 10, 0]]),
+  x: K([0, 0], [Z.an, 0.010], [Z.halt, 0.006], [1.60, -0.005], [Z.rast, 0.020], [2.42, 0.016], [2.76, -0.012], [3.2, -0.004]),
   y: K([0, -0.034], [Z.an, -0.030], [Z.halt, -0.034], [1.60, -0.215], [Z.zug, -0.222], [Z.rast, -0.138], [2.42, -0.158], [2.76, -0.040], [3.2, -0.036]),
   z: K([0, -0.018], [Z.an, 0.000], [Z.los, -0.002], [Z.los + 0.09, -0.010], [Z.halt, -0.004], [1.60, -0.270], [Z.zug, -0.275], [Z.rast, -0.235], [2.44, -0.215], [2.76, -0.040], [3.2, -0.020]),
   kopf: K([0, [0, 6, 0]], [Z.an, [2, 17, 17]], [Z.los, [2, 17, 17]], [Z.halt, [2, 13, 12]], [1.36, [4, 34, 4]], [1.62, [4, 66, 0]], [Z.zug, [4, 64, 0]], [Z.rast, [5, 50, 0]], [2.44, [2, 22, 0]], [2.64, [-34, 36, 4]], [2.80, [-22, 28, 2]], [3.06, [4, 34, 0]], [3.22, [2, 26, 0]], [3.42, [0, 8, 0]]),
@@ -155,8 +155,8 @@ const S = {
 };
 const sehnenZug = kurve([[Z.zug - 0.04, AB.ruhe], [Z.zug, AB.ruhe - 0.004], [Z.zug + 0.10, 0.118], [Z.rast - 0.07, 0.016], [Z.rast, -0.005], [Z.rast + 0.04, 0], [Z.frei, 0]]);
 // ab: Versatz des Kolbens gegen die Schulter; neig, dreh, roll in Grad
-const BEREIT = { ab: v(0.000, -0.030, 0.006), neig: 18, dreh: 4, roll: -3 };     // Kolben an der rechten Schulter, Bug gesenkt
-const LADEN = { nuss: v(-0.202, 0.934, 0.302), neig: -2, dreh: 13, roll: -4 };           // Bolzen auflegen: Kolben seitlich am Brustkorb (Werkzeug lagesuche)
+const BEREIT = { ab: v(0.000, -0.030, 0.006), neig: 18, dreh: 4, roll: 8 };     // Kolben an der rechten Schulter, Bug gesenkt
+const LADEN = { nuss: v(-0.202, 0.934, 0.302), neig: -2, dreh: 13, roll: 10 };           // Bolzen auflegen: Kolben seitlich am Brustkorb (Werkzeug lagesuche)
 // Absetzen und Aufnehmen dicht vor dem Bauch: Zeit, Nuss x y z, neig, dreh, roll (Werkzeug wegsuche)
 const WEG = [[1.13, -0.203, 0.940, 0.423, 5, 2, 5], [1.21, -0.150, 0.846, 0.460, 20, 5, 6], [1.29, -0.095, 0.711, 0.445, 40, 4, 6], [1.37, -0.050, 0.590, 0.400, 58, -2, 6], [1.46, -0.005, 0.470, 0.325, 74, -6, 5], [1.55, 0.030, 0.400, 0.235, 86, -7, 2],
   [2.52, 0.030, 0.500, 0.310, 80, -4, 0], [2.60, -0.020, 0.623, 0.380, 64, -1, 0], [2.68, -0.090, 0.753, 0.412, 45, 3, 0], [2.78, -0.165, 0.880, 0.385, 20, 6, 0]];
@@ -211,11 +211,11 @@ function schussPose(phase, opt, leben = null) {                                /
   const beiTasche = handAn(rig, 'r', 'zange', taP, ta(v(0.30, -0.80, -0.32)).normalize(), ta(v(0.35, 0.45, -0.75))), vorTasche = { p: beiTasche.p.clone().addScaledVector(taA, 0.07).add(ta(v(-0.02, 0, 0.05))), q: beiTasche.q };
   const seitlich = { p: h.punkt('becken', v(-0.385, 0.760, 0.060)), q: hakR.q.clone().slerp(beiTasche.q, 0.6) };
   const gezogen = { p: beiTasche.p.clone().addScaledVector(taA, 0.17).add(ta(v(-0.075, 0, 0.14))), q: handAn(rig, 'r', 'zange', taP, ta(v(0.42, -0.62, 0.25)).normalize(), ta(v(0.1, 0.65, 0.55))).q };
-  const RL = (d, u, o) => handAn(rig, 'r', 'zange', W.punkt(v(0, 0, zb).add(o)), vq(d.normalize(), W.q), vq(u, W.q)), auflegen = RL(v(0.16, -0.50, 0.85), v(0.10, 0.85, 0.50), v()), ueber = RL(v(0.22, -0.42, 0.88), v(0.10, 0.88, 0.42), v(-0.030, 0.080, 0.030));
+  const RL = (d, u, o) => handAn(rig, 'r', 'zange', W.punkt(v(0, 0, zb).add(o)), vq(d.normalize(), W.q), vq(u, W.q)), auflegen = RL(v(0.10, -0.72, 0.69), v(0.10, 0.85, 0.50), v()), ueber = RL(v(0.16, -0.62, 0.77), v(0.10, 0.88, 0.42), v(-0.030, 0.080, 0.030));
   const rechts = hand([[0, gAbzug], [1.34, gAbzug], [1.46, versetzt({ p: gAbzug.p.clone().lerp(hakR.p, 0.45), q: gAbzug.q.clone().slerp(hakR.q, 0.4) }, -0.075, 0.03, 0.01)], [1.66, versetzt(hakR, -0.050, 0.030, 0.015)], [Z.haken, hakR], [Z.frei, hakR], [2.39, versetzt(hakR, -0.10, 0.01, -0.07)], [2.50, seitlich], [Z.griff - 0.07, vorTasche], [Z.griff, beiTasche], [Z.griff + 0.04, beiTasche], [Z.heraus, gezogen], [Z.auf - 0.09, ueber], [Z.auf, auflegen], [Z.auf + 0.03, auflegen], [3.28, versetzt({ p: gAbzug.p.clone().lerp(auflegen.p, 0.5), q: gAbzug.q.clone().slerp(auflegen.q, 0.5) }, -0.05, 0.05, 0)], [Z.hand, gAbzug], [T_SCHUSS, gAbzug]]);
   // Ellbogen
-  const polL = kurve([[0, vq(v(0.70, -0.70, 0.05), sq)], [Z.an, vq(v(0.55, -0.82, 0.10), sq)], [Z.halt, vq(v(0.55, -0.82, 0.10), sq)], [1.6, bh(v(0.95, 0.10, -0.25))], [Z.zug, bh(v(0.95, 0.05, -0.30))], [Z.rast, bh(v(0.90, -0.10, -0.45))], [2.7, bh(v(0.75, -0.60, -0.10))], [T_SCHUSS, vq(v(0.70, -0.70, 0.05), sq)]])(t);
-  const polR = kurve([[0, vq(v(-0.62, -0.45, -0.62), sq)], [Z.an, vq(v(-0.80, -0.58, -0.10), sq)], [Z.halt, vq(v(-0.80, -0.58, -0.10), sq)], [1.6, bh(v(-0.95, 0.10, -0.25))], [Z.zug, bh(v(-0.95, 0.05, -0.30))], [Z.rast, bh(v(-0.90, -0.10, -0.45))], [Z.griff, bh(v(-0.72, 0.10, -0.68))], [Z.heraus, bh(v(-0.85, 0.10, -0.50))], [Z.auf, bh(v(-0.90, 0.05, -0.35))], [T_SCHUSS, vq(v(-0.62, -0.45, -0.62), sq)]])(t);
+  const polL = kurve([[0, vq(v(0.90, -0.30, 0.10), sq)], [Z.an, vq(v(0.55, -0.82, 0.10), sq)], [Z.halt, vq(v(0.55, -0.82, 0.10), sq)], [1.6, bh(v(0.95, 0.10, -0.25))], [Z.zug, bh(v(0.95, 0.05, -0.30))], [Z.rast, bh(v(0.90, -0.10, -0.45))], [2.7, bh(v(0.90, -0.30, 0.10))], [T_SCHUSS, vq(v(0.90, -0.30, 0.10), sq)]])(t);
+  const polR = kurve([[0, vq(v(-0.62, -0.45, -0.62), sq)], [Z.an, vq(v(-0.80, -0.58, -0.10), sq)], [Z.halt, vq(v(-0.80, -0.58, -0.10), sq)], [1.20, vq(v(-0.95, 0.10, -0.30), sq)], [1.6, bh(v(-0.95, 0.10, -0.25))], [Z.zug, bh(v(-0.95, 0.05, -0.30))], [Z.rast, bh(v(-0.90, -0.10, -0.45))], [Z.griff, bh(v(-0.72, 0.10, -0.68))], [Z.heraus, bh(v(-0.85, 0.10, -0.50))], [Z.auf, bh(v(-0.86, 0.30, -0.35))], [T_SCHUSS, vq(v(-0.62, -0.45, -0.62), sq)]])(t);
   arme(h, { l: { ...links, pol: polL }, r: { ...rechts, pol: polR } });
   // Finger
   const fl = weich(1.62, 1.70, t) * (1 - weich(2.40, 2.48, t)), fh = weich(1.72, Z.haken, t) * (1 - weich(Z.frei - 0.02, 2.36, t));
@@ -257,7 +257,7 @@ const ST = {
   frei: kurve([[0, 0], [0.555, 0], [0.62, 1], [0.835, 1], [0.905, 0]], 1),        // rechte Hand vom Griff gelöst
   tief: kurve([[0, 0], [0.61, 0], [0.635, 0.02], [0.715, 1], [0.745, 0.55], [0.76, 0.5], [0.825, 1.05], [0.90, 1]], 1), // Weg der Hand am Bart hinab
 };
-const TRAGE = { ab: v(0.000, -0.034, 0.006), neig: 30, dreh: 5, roll: -5 }, TRAGE_RUTSCH = 0.6;
+const TRAGE = { ab: v(0.000, -0.034, 0.006), neig: 23, dreh: 5, roll: 10 }, TRAGE_RUTSCH = 0.6;
 function stehenPose(phase, { rig }) {
   const h = new Haltung(rig), last = ST.last(phase), atem = welle(phase, 3, 0.1), auf = welle(phase, 3, 0.22), b = ST.blick(phase), los = ST.frei(phase);
   koerper(h, { ort: [last * 0.012 - 0.004, -0.030 - Math.abs(last) * 0.003, -0.012 + last * 0.020], becken: [-34 - last * 3 + b * 0.03, 2, -last * 2.6], brust: [-43 + b * 0.06, 5 - atem * 1.2, last * 2.0] });
@@ -270,7 +270,7 @@ function stehenPose(phase, { rig }) {
   const amBart = handAn(rig, 'r', 'flaeche', am(tief), vq(v(0.86, 0.42 - 0.50 * tief, 0.04).normalize(), bq), vq(v(-0.40, 0.90, -0.10).normalize(), bq));
   const weg = Math.sin(Math.PI * los), rechts = { p: gR.p.clone().lerp(amBart.p, los).add(vq(v(-0.050, -0.015, 0.075).multiplyScalar(weg), bq)), q: gR.q.clone().slerp(amBart.q, los) };
   const bd = d => vq(d, bq);
-  arme(h, { l: { ...anWaffe(W, gL), pol: bd(v(0.80, -0.55, -0.15)) }, r: { ...rechts, pol: bd(v(-0.80, -0.42, -0.42).lerp(v(-0.70, -0.70, 0.05), los)) } });
+  arme(h, { l: { ...anWaffe(W, gL), pol: bd(v(0.90, -0.30, 0.10)) }, r: { ...rechts, pol: bd(v(-0.90, -0.10, -0.40).lerp(v(-0.70, -0.70, 0.05), los)) } });
   h.finger('l', FINGER.stuetze); h.finger('r', mischFinger(FINGER.griff, mischFinger(FINGER.offen, FINGER.streich, weich(0.7, 1, los)), weich(0, 0.35, los)));
   return h.fertig({ armbrust: { p: W.p, q: W.q, sehne: 0, breite: 0, nuss: 0, abzug: 0 }, amFuss: 0, pfeil: 'rille', nock: W.p.toArray() });
 }
